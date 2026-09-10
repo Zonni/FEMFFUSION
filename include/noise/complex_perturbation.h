@@ -60,7 +60,10 @@ class ComplexPerturbation
     const bool verbose = false);
 
   /**
-   *
+   * @brief Read the complex cross-section perturbations from @p dxs_file.
+   *        @p xsec_type selects the file layout (XS2G, XSEC, ...) and
+   *        @p pert_type how the entries are indexed (for instance "Cell_Wise"
+   *        versus per material).
    */
   void reinit (const std::string &dxs_file,
     const std::string &xsec_type,
@@ -79,12 +82,14 @@ class ComplexPerturbation
   unsigned int get_n_mats () const;
 
   /**
-   *
+   * @brief Set the perturbation frequency in Hz. The noise solvers use it for
+   *        the i*omega/v term, so it must be set before the operators are
+   *        assembled.
    */
   void set_frequency (const double freq);
 
   /**
-   *
+   * @brief Get the perturbation frequency in Hz.
    */
   double get_frequency () const;
 
@@ -133,7 +138,8 @@ class ComplexPerturbation
     const unsigned int mat) const;
 
   /**
-   *
+   * @brief Get the complex perturbation of the @p groupi -> @p groupj scattering
+   *        cross section in material @p mat.
    */
   std::complex<double> get_delta_sigma_s (const unsigned int groupi,
     const unsigned int groupj,

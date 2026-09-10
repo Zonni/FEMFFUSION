@@ -325,7 +325,8 @@ void define_sdpn_coeffs (std::string &sdpn_type,
 using namespace dealii;
 
 /**
- *
+ * @brief Constructor: keep references to the DoFHandler and constraints; no
+ *        storage is allocated until reinit().
  */
 template <int dim, int n_fe_degree>
   TransportMatrixSDPN<dim, n_fe_degree>::TransportMatrixSDPN (const MPI_Comm &comm,
@@ -343,7 +344,9 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Allocate and assemble the SDPN (Simplified Double-PN) transport
+ * operator for this @p materials, order @p spn and boundary
+ * configuration.
  */
 template <int dim, int n_fe_degree>
   void TransportMatrixSDPN<dim, n_fe_degree>::reinit (const Materials &materials,
@@ -402,7 +405,8 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief non_diagonal setup: assemble only the diagonal blocks, keep the
+ * coupling blocks matrix-free.
  */
 template <int dim, int n_fe_degree>
   void TransportMatrixSDPN<dim, n_fe_degree>::reinit_non_diagonal (
@@ -513,7 +517,7 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief full_matrixfree setup: keep every block matrix-free.
  */
 template <int dim, int n_fe_degree>
   void TransportMatrixSDPN<dim, n_fe_degree>::reinit_full_matrixfree (
@@ -654,7 +658,8 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Map an (energy group, SDPN moment) pair to its block index,
+ * n_moments * group + moment.
  */
 template <int dim, int n_fe_degree>
   unsigned int TransportMatrixSDPN<dim, n_fe_degree>::gm_to_b (
@@ -665,7 +670,7 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Assemble only the diagonal blocks of the SDPN operator.
  */
 template <int dim, int n_fe_degree>
   void TransportMatrixSDPN<dim, n_fe_degree>::assemble_diagonal_matrices (
@@ -796,7 +801,11 @@ template <int dim, int n_fe_degree>
   }
 
 /**
+ * @brief Assemble every block of the SDPN operator as a PETSc sparse matrix.
  *
+ * As in the SPN case the blocks run over (group, moment) pairs (see gm_to_b()),
+ * but the moment coupling and the boundary conditions follow the double-PN
+ * closure selected by SPDN_Type (Damian or Nazari).
  */
 template <int dim, int n_fe_degree>
   void TransportMatrixSDPN<dim, n_fe_degree>::assemble_full_matrices (
@@ -957,7 +966,7 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Bytes held by this operator (see TransportMatrix::memory_consumption()).
  */
 template <int dim, int n_fe_degree>
   std::size_t TransportMatrixSDPN<dim, n_fe_degree>::memory_consumption () const
@@ -1168,7 +1177,8 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Map an (energy group, moment) pair to its block index,
+ *        n_moments * group + moment.
  */
 template <int dim, int n_fe_degree>
   unsigned int FisionMatrixSDPN<dim, n_fe_degree>::gm_to_b (
@@ -1179,7 +1189,7 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Bytes held by this operator.
  */
 template <int dim, int n_fe_degree>
   std::size_t FisionMatrixSDPN<dim, n_fe_degree>::memory_consumption () const

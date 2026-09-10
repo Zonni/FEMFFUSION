@@ -14,24 +14,8 @@
 #include  <matio.h>
 
 /**
- *
- */
-void load_matlab_matrix (
-                         mat_t *matlab_fp,
-                         const std::string var_name,
-                         std::vector<double> &data);
-
-/**
- *
- */
-void load_matlab_xs (
-                     mat_t *matlab_fp,
-                     const std::string xs_name,
-                     const unsigned int size,
-                     std::vector<double> &xs);
-
-/**
- *
+ * @brief Read one complex cross-section perturbation array named @p xs_name
+ *        from an open MATLAB file into @p dxs (@p size entries).
  */
 void load_matlab_dxs (
                       mat_t *matfp,
@@ -40,23 +24,8 @@ void load_matlab_dxs (
                       std::vector<std::complex<double> > &xs);
 
 /**
- *
- */
-void load_matlab_num (
-                      mat_t *matfp,
-                      const std::string var_name,
-                      double &num);
-
-/**
- *
- */
-void load_matlab_dimension (
-                            mat_t *matfp,
-                            const std::string xs_name,
-                            std::vector<unsigned int> &assem_per_dim);
-
-/**
- *
+ * @brief Write a real array to the open MATLAB file @p matfp under
+ *        @p var_name, reshaped to @p dimensions.
  */
 void write_matlab_matrix (
                           mat_t *&matfp,
@@ -65,7 +34,9 @@ void write_matlab_matrix (
                           const Vector<double> &data);
 
 /**
- *
+ * @brief Write a complex array to the open MATLAB file @p matfp under
+ *        @p var_name, taking the real and imaginary parts from two separate
+ *        vectors and reshaping to @p dimensions.
  */
 void write_matlab_matrix (
                           mat_t *&matfp,
@@ -75,7 +46,8 @@ void write_matlab_matrix (
                           const Vector<double> &data_imag);
 
 /**
- *
+ * @brief Write a single complex number to the open MATLAB file @p matfp under
+ *        @p var_name.
  */
 void write_matlab_number (
                           mat_t *&matfp,
@@ -83,7 +55,8 @@ void write_matlab_number (
                           const std::complex<double> &num);
 
 /**
- *
+ * @brief Write a single real number to the open MATLAB file @p matfp under
+ *        @p var_name.
  */
 void write_matlab_number (
                           mat_t *&matfp,

@@ -55,7 +55,12 @@
 using namespace dealii;
 
 /**
+ * @brief Reduced-order steady-state solver.
  *
+ * Projects the static eigenproblem onto a basis built from snapshots of full
+ * solutions (POD, or one of the LUPOD variants selected by LUPOD_Type), then
+ * solves the much smaller reduced problem. N_Test controls how many parameter
+ * points the reduced model is evaluated at.
  */
 template <int dim, int n_fe_degree>
   class ROMStatic

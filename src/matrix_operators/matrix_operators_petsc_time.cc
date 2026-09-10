@@ -35,7 +35,8 @@
 using namespace dealii;
 
 /**
- *
+ * @brief Constructor: keep references to the DoFHandler and constraints; no
+ *        storage is allocated until reinit().
  */
 
 template <int dim, int n_fe_degree>
@@ -55,7 +56,9 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Allocate and assemble the time-step system matrix for this
+ * @p materials and boundary configuration, in whichever MatrixFreeType
+ * was selected.
  */
 
 template <int dim, int n_fe_degree>
@@ -128,7 +131,8 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief non_diagonal setup: assemble only the diagonal blocks, keep the
+ * off-diagonal ones matrix-free.
  */
 
 template <int dim, int n_fe_degree>
@@ -233,7 +237,7 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief full_matrixfree setup: keep every block matrix-free.
  */
 
 template <int dim, int n_fe_degree>
@@ -362,7 +366,7 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Assemble only the diagonal blocks of the time-step operator.
  */
 
 template <int dim, int n_fe_degree>
@@ -582,7 +586,14 @@ template <int dim, int n_fe_degree>
   }
 
 /**
+ * @brief Assemble the full implicit time-step operator.
  *
+ * Each diagonal block gets the steady-state transport terms plus the time
+ * derivative 1 / (delta_t * v) and minus the prompt fission source; the
+ * off-diagonal blocks get minus the scattering and prompt fission. Under the
+ * implicit-exponential scheme the analytically integrated precursor
+ * contribution exp(-lambda * delta_t) is folded in as well, which is why this
+ * operator depends on delta_t and must be rebuilt whenever the step changes.
  */
 template <int dim, int n_fe_degree>
   void SystemMatrixTime<dim, n_fe_degree>::assemble_full_matrices (
@@ -804,7 +815,8 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Bytes held by this operator: sparsity pattern, allocated blocks and
+ * matrix-free data, depending on the MatrixFreeType.
  */
 template <int dim, int n_fe_degree>
   std::size_t SystemMatrixTime<dim, n_fe_degree>::memory_consumption () const
@@ -850,7 +862,8 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Allocate and assemble the matrix associated to this materials and fission
+ * cross sections.
  */
 template <int dim, int n_fe_degree>
   void FisionMatrixTime<dim, n_fe_degree>::reinit (const Materials &materials,
@@ -937,7 +950,7 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief
  */
 template <int dim, int n_fe_degree>
   void FisionMatrixTime<dim, n_fe_degree>::assemble_full_matrices (
@@ -998,7 +1011,7 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief
  */
 template <int dim, int n_fe_degree>
   std::size_t FisionMatrixTime<dim, n_fe_degree>::memory_consumption () const
@@ -1037,7 +1050,8 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Allocate and assemble the matrix associated to this materials and fission
+ * cross sections.
  */
 template <int dim, int n_fe_degree>
   void MassMatrixTime<dim, n_fe_degree>::reinit (const Materials &materials,
@@ -1138,7 +1152,7 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief
  */
 template <int dim, int n_fe_degree>
   void MassMatrixTime<dim, n_fe_degree>::assemble_full_matrices (
@@ -1198,7 +1212,7 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief
  */
 template <int dim, int n_fe_degree>
   std::size_t MassMatrixTime<dim, n_fe_degree>::memory_consumption () const

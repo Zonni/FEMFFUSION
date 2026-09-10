@@ -260,7 +260,8 @@ template <int dim>
   }
 
 /**
- *
+ * @brief 2D specialisation: build the single square cell of a box-shaped pin
+ *        of the given @p pitch centred at @p center.
  */
 template <>
   void pin_box (Triangulation<2> & tria,
@@ -329,39 +330,9 @@ template <>
   }
 
 /**
- *
- */
-template <int dim>
-  void print_pin (const Triangulation<dim> & tria)
-  {
-    std::ofstream eps_out("grid_pin.eps");
-    GridOut gridout;
-    gridout.write_eps(tria, eps_out);
-
-    std::ofstream vtk_out("grid_pin.vtk");
-
-    DoFHandler<dim> dof_handler(tria);
-    static const FE_DGQ<dim> fe(1);
-    dof_handler.distribute_dofs(fe);
-
-    DataOut<dim> data_out;
-    data_out.attach_dof_handler(dof_handler);
-
-    Vector<double> mat_id_cells(tria.n_active_cells());
-    unsigned int j = 0;
-    typename Triangulation<dim>::active_cell_iterator cell;
-    for (cell = tria.begin_active(); cell != tria.end(); ++cell, ++j)
-    {
-      unsigned int cell_mat = cell->material_id();
-      mat_id_cells[j] = static_cast<double>(cell_mat);
-    }
-    data_out.add_data_vector(mat_id_cells, "material");
-    data_out.build_patches();
-    data_out.write_vtk(vtk_out);
-  }
-
-/**
- *
+ * @brief Attach a cylindrical manifold to every pin in @p tria so that the
+ * fuel/clad boundaries stay curved under refinement. Manifold ids are
+ * handed out from @p first_manifold onwards, one per pin type.
  */
 template <int dim>
   void
@@ -428,7 +399,9 @@ template <int dim>
   }
 
 /**
- *
+ * @brief Refine an assembly triangulation @p n_ref times, either uniformly or
+ * only around the pin boundaries, according to @p refinement_model
+ * ("local" or "uniform").
  */
 template <int dim>
   void refine_assembly (
@@ -526,7 +499,9 @@ double calculate_effective_radius (const double radius,
 }
 
 /**
- *
+ * @brief Stack the 2D plane triangulations in @p tria_in into the 3D assembly
+ * @p tria_out, giving each plane the axial thickness listed in
+ * @p z_lengths.
  */
 template <int dim>
   void
@@ -539,7 +514,9 @@ template <int dim>
   }
 
 /**
- *
+ * @brief Stack the 2D plane triangulations in @p tria_in into the 3D assembly
+ * @p tria_out, giving each plane the axial thickness listed in
+ * @p z_lengths.
  */
 template <>
   void create_assembly (Triangulation<2> & tria_out,
@@ -557,7 +534,9 @@ template <>
   }
 
 /**
- *
+ * @brief Stack the 2D plane triangulations in @p tria_in into the 3D assembly
+ * @p tria_out, giving each plane the axial thickness listed in
+ * @p z_lengths.
  */
 template <>
   void
@@ -611,7 +590,8 @@ template <>
   }
 
 /**
- *
+ * @brief Attach the pin manifolds and then refine, in the order the two steps
+ * have to happen so that new vertices land on the curved boundaries.
  */
 template <int dim>
   void set_manifold_and_refine (Triangulation<dim> & /* tria */,
@@ -625,7 +605,8 @@ template <int dim>
   }
 
 /**
- *
+ * @brief Attach the pin manifolds and then refine, in the order the two steps
+ * have to happen so that new vertices land on the curved boundaries.
  */
 template <>
   void set_manifold_and_refine (Triangulation<2> & tria,
@@ -661,7 +642,8 @@ template <>
   }
 
 /**
- *
+ * @brief Attach the pin manifolds and then refine, in the order the two steps
+ * have to happen so that new vertices land on the curved boundaries.
  */
 template <>
   void set_manifold_and_refine (Triangulation<3> & tria,
@@ -698,7 +680,10 @@ template <>
   }
 
 /**
- *
+ * @brief Set the standard boundary ids on a rectangular triangulation spanning
+ * @p p1 to @p p2, so that the six faces can be given different boundary
+ * conditions. @p epsilon is the tolerance used to decide whether a face
+ * lies on a given side.
  */
 template <int dim>
   void colorize_rectangular_triangulation (Triangulation<dim> & tria,
@@ -742,7 +727,8 @@ template <int dim>
   }
 
 /**
- *
+ * @brief Print the area of every pin in @p tria, used to check that
+ *        calculate_effective_radius() preserved the fuel area after refinement.
  */
 template <int dim>
   void pin_area (const Triangulation<dim> & tria)
@@ -762,7 +748,8 @@ template <int dim>
   }
 
 /**
- *
+ * @brief Build the triangulation for a Composed geometry, assembling the
+ * planes and assemblies described by @p geom into @p tria.
  */
 template <int dim>
   void make_composed_geometry (

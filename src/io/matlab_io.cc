@@ -12,109 +12,8 @@ using namespace dealii;
 
 
 /**
- *
- */
-void load_matlab_matrix (
-  mat_t* matfp,
-  const std::string var_name,
-  std::vector<double>& data)
-{
-  matvar_t *matvar;
-  matvar = Mat_VarRead(matfp, var_name.c_str());
-  AssertRelease(NULL != matvar, "Variable " + var_name +
-                                " not found, or error reading MAT file");
-  //AssertRelease(!matvar->isComplex, "Complex XS " + var_name);
-  //AssertRelease(matvar->rank == 3, var_name + " must have rank 3");
-
-  double* data_array = static_cast<double*>(matvar->data);
-  unsigned data_array_size = sizeof(data_array) / sizeof(double);
-
-  data.insert(data.end(), &data_array[0], &data_array[data_array_size]);
-  Mat_VarFree(matvar);
-}
-
-/**
- *
- */
-void load_matlab_num (
-  mat_t* matfp,
-  const std::string var_name,
-  double& num)
-{
-  matvar_t *matvar;
-  matvar = Mat_VarRead(matfp, var_name.c_str());
-
-  AssertRelease(NULL != matvar,
-    "Variable " + var_name + " not found, or error reading MAT file");
-  AssertRelease(!matvar->isComplex, "Complex XS " + var_name);
-  AssertRelease(matvar->rank == 2, var_name + " must have rank 2 to be a number");
-
-  double* data_array = static_cast<double*>(matvar->data);
-  //unsigned data_array_size = sizeof(data_array) / sizeof(int);
-  //AssertRelease(data_array_size == 1, var_name + " must be a number");
-  num = data_array[0];
-
-  Mat_VarFree(matvar);
-}
-
-/**
- *
- */
-void load_matlab_xs (
-  mat_t* matfp,
-  const std::string xs_name,
-  const unsigned int size,
-  std::vector<double>& xs)
-{
-  Assert(xs.size() == 0, ExcMessage("The xs must be empty"));
-  matvar_t *matvar;
-  matvar = Mat_VarRead(matfp, xs_name.c_str());
-  AssertRelease(NULL != matvar, "Variable " + xs_name +
-                                " not found, or error reading MAT file");
-
-  AssertRelease(!matvar->isComplex, "Complex XS " + xs_name);
-  //AssertRelease(matvar->rank == 3, xs_name + " must have rank 3");
-
-  double* dataArray = static_cast<double*>(matvar->data);
-
-  unsigned int size_test = 1;
-  for (int r = 0; r < matvar->rank; r++)
-    size_test *= matvar->dims[r];
-  AssertRelease(size_test == size, "Error in size of " + xs_name);
-
-  xs.insert(xs.begin(), &dataArray[0], &dataArray[size]);
-  Mat_VarFree(matvar);
-}
-
-/**
- *
- */
-void load_matlab_dimension (
-  mat_t* matfp,
-  const std::string xs_name,
-  std::vector<unsigned int>& assem_per_dim)
-{
-  matvar_t *matvar;
-  matvar = Mat_VarReadInfo(matfp, xs_name.c_str());
-
-  AssertRelease(NULL != matvar, "Error reading variable " + xs_name);
-  // TODO
-  //AssertRelease(!matvar->isComplex, "Complex number " + xs_name);
-  //AssertRelease(matvar->rank == 3, xs_name + " must have rank 3");
-  assem_per_dim.resize(3);
-  for (int d = 0; d < 3; d++)
-  {
-    if (d < matvar->rank)
-      assem_per_dim[d] = matvar->dims[d];
-    else
-      assem_per_dim[d] = 1;
-  }
-
-  Mat_VarFree(matvar);
-}
-
-/**
- *
+ * @brief Read one complex cross-section perturbation array named @p xs_name
+ *        from an open MATLAB file into @p dxs (@p size entries).
  */
 void load_matlab_dxs (
   mat_t* matfp,
@@ -160,7 +59,8 @@ void load_matlab_dxs (
 }
 
 /**
- *
+ * @brief Write a real array to the open MATLAB file @p matfp under
+ * @p var_name, reshaped to @p dimensions.
  */
 void write_matlab_matrix (
   mat_t* &matfp,
@@ -208,7 +108,9 @@ void write_matlab_matrix (
 }
 
 /**
- *
+ * @brief Write a complex array to the open MATLAB file @p matfp under
+ * @p var_name, taking the real and imaginary parts from two separate
+ * vectors and reshaping to @p dimensions.
  */
 void write_matlab_matrix (
   mat_t* &matfp,
@@ -259,7 +161,8 @@ void write_matlab_matrix (
 }
 
 /**
- *
+ * @brief Write a single complex number to the open MATLAB file @p matfp under
+ * @p var_name.
  */
 void write_matlab_number (
   mat_t* &matfp,
@@ -298,7 +201,8 @@ void write_matlab_number (
 }
 
 /**
- *
+ * @brief Write a single real number to the open MATLAB file @p matfp under
+ * @p var_name.
  */
 void write_matlab_number (
   mat_t* &matfp,

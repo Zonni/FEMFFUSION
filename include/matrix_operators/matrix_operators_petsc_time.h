@@ -77,7 +77,9 @@ public:
 			const AffineConstraints<double> &constraints);
 
 	/**
-	 *
+	 * @brief Allocate and assemble the time-step system matrix for this
+	 *        @p materials and boundary configuration, in whichever MatrixFreeType
+	 *        was selected.
 	 */
 	void reinit(const Materials &materials,
 			const std::vector<unsigned int> &boundary_conditions,
@@ -87,7 +89,8 @@ public:
 			bool listen_to_material_id = false);
 
 	/**
-	 *
+	 * @brief Bytes held by this operator: sparsity pattern, allocated blocks and
+	 *        matrix-free data, depending on the MatrixFreeType.
 	 */
 	std::size_t memory_consumption() const;
 
@@ -107,7 +110,8 @@ public:
 
 private:
 	/**
-	 *
+	 * @brief non_diagonal setup: assemble only the diagonal blocks, keep the
+	 *        off-diagonal ones matrix-free.
 	 */
 	void reinit_non_diagonal(const Materials &materials,
 			bool listen_to_material_id,
@@ -115,7 +119,7 @@ private:
 			const std::vector<double> &albedo_factors);
 
 	/**
-	 *
+	 * @brief full_matrixfree setup: keep every block matrix-free.
 	 */
 	void reinit_full_matrixfree(const Materials &materials,
 			bool listen_to_material_id,
@@ -123,14 +127,21 @@ private:
 			const std::vector<double> &albedo_factors);
 
 	/**
+	 * @brief Assemble the full implicit time-step operator.
 	 *
+	 * Each diagonal block gets the steady-state transport terms plus the time
+	 * derivative 1 / (delta_t * v) and minus the prompt fission source; the
+	 * off-diagonal blocks get minus the scattering and prompt fission. Under the
+	 * implicit-exponential scheme the analytically integrated precursor
+	 * contribution exp(-lambda * delta_t) is folded in as well, which is why this
+	 * operator depends on delta_t and must be rebuilt whenever the step changes.
 	 */
 	void assemble_full_matrices(const Materials &materials,
 			const std::vector<unsigned int> &boundary_conditions,
 			const std::vector<double> &albedo_factors);
 
 	/**
-	 *
+	 * @brief Assemble only the diagonal blocks of the time-step operator.
 	 */
 	void assemble_diagonal_matrices(const Materials &materials,
 			const std::vector<unsigned int> &boundary_conditions,
@@ -149,7 +160,11 @@ private:
 // -------------------------------------------------------------------------------------------------------//
 
 /**
+ * @brief Fission operator used by the time-dependent solvers.
  *
+ * Block (gi, gj) is chi(gi) * nu_sigma_f(gj), the same total fission source as
+ * FisionMatrix, kept separate so the transient can evaluate the source at the
+ * previous time level.
  */
 template<int dim, int n_fe_degree>
 class FisionMatrixTime: public FisionMatrixBase<dim, n_fe_degree> {
@@ -196,7 +211,8 @@ private:
 // -------------------------------------------------------------------------------------------------------//
 
 /**
- *
+ * @brief Inverse-velocity mass matrix used by the time-dependent solvers,
+ *        block-diagonal with entries (1 / v(g)) * phi_i * phi_j.
  */
 template<int dim, int n_fe_degree>
 class MassMatrixTime: public FisionMatrixBase<dim, n_fe_degree> {

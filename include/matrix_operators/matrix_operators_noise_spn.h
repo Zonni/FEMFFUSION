@@ -91,7 +91,9 @@ template <int dim, int n_fe_degree>
       const AffineConstraints<double> &constraints);
 
     /**
-     *
+     * @brief Allocate and assemble the complex SPN noise operator A(omega) for
+     *        this @p materials, complex perturbation @p pert and boundary
+     *        configuration.
      */
     void reinit (
       const Materials &materials,
@@ -102,14 +104,15 @@ template <int dim, int n_fe_degree>
       const MatrixFreeType &matrix_free_type = non_diagonal);
 
     /**
-     *
+     * @brief Map an (energy group, SPN moment) pair to its block index,
+     *        n_moments * group + moment.
      */
     unsigned int gm_to_b (
       const unsigned int group,
       const unsigned int moment) const;
 
     /**
-     *
+     * @brief Bytes held by this operator, real and imaginary blocks included.
      */
     std::size_t memory_consumption () const;
 
@@ -136,7 +139,8 @@ template <int dim, int n_fe_degree>
 
 
     /**
-     *
+     * @brief non_diagonal setup: assemble only the diagonal blocks, keep the
+     *        coupling blocks matrix-free.
      */
     void reinit_non_diagonal (
       const Materials &materials,
@@ -154,7 +158,7 @@ template <int dim, int n_fe_degree>
       std::vector<std::vector<std::vector<std::vector<complex> > > > &A_factor);
 
     /**
-     *
+     * @brief full_matrixfree setup: keep every block matrix-free.
      */
     void reinit_full_matrixfree (
       const Materials &materials,
@@ -163,7 +167,11 @@ template <int dim, int n_fe_degree>
       const std::vector<double> &albedo_factors);
 
     /**
+     * @brief Assemble every block of the SPN A(omega) as a PETSc sparse matrix.
      *
+     * The SPN transport and moment coupling, plus the frequency term i*omega/v on
+     * the diagonal; stored in the equivalent real form described in
+     * TransportMatrixComplexBase::is_block_real().
      */
     void assemble_full_matrices (
       const Materials &materials,
@@ -172,7 +180,7 @@ template <int dim, int n_fe_degree>
       const std::vector<double> &albedo_factors);
 
     /**
-     *
+     * @brief Assemble only the diagonal blocks of the SPN A(omega).
      */
     void assemble_diagonal_matrices (
       const Materials &materials,
@@ -187,7 +195,9 @@ template <int dim, int n_fe_degree>
 // -------------------------------------------------------------------------------------------------------//
 
 /**
+ * @brief Right-hand-side operator of the SPN frequency-domain noise problem.
  *
+ * As NoiseBMatrix, indexed over (group, moment) blocks.
  */
 template <int dim, int n_fe_degree>
   class NoiseBMatrixSPN : public MassMatrixComplexBase<dim, n_fe_degree>
@@ -237,7 +247,8 @@ template <int dim, int n_fe_degree>
     unsigned int n_groups;
 
     /**
-     *
+     * @brief Map an (energy group, SPN moment) pair to its block index,
+     *        n_moments * group + moment.
      */
     unsigned int gm_to_b (
       const unsigned int group,
@@ -251,14 +262,15 @@ template <int dim, int n_fe_degree>
       const ComplexPerturbation &pert);
 
     /**
-     *
+     * @brief Assemble the noise source contributed by a vibrating boundary between
+     *        two materials, integrating over the faces that move.
      */
     void assemble_full_rhs_borders (
       const Materials &materials,
       const ComplexPerturbation &pert);
 
     /**
-     *
+     * @brief As assemble_full_rhs_borders(), for hexagonal geometries.
      */
     void assemble_full_rhs_bordershex (
       const Materials &materials,

@@ -37,7 +37,8 @@
 using namespace dealii;
 
 /**
- *
+ * @brief Constructor: keep references to the DoFHandler and constraints; no
+ *        storage is allocated until reinit().
  */
 template <int dim, int n_fe_degree>
   SystemMatrixTimeSPN<dim, n_fe_degree>::SystemMatrixTimeSPN (const MPI_Comm &comm,
@@ -55,7 +56,8 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Allocate and assemble the SPN time-step system matrix for this
+ *        @p materials, SPN order and boundary configuration.
  */
 template <int dim, int n_fe_degree>
   void SystemMatrixTimeSPN<dim, n_fe_degree>::reinit (const Materials &materials,
@@ -124,7 +126,8 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief non_diagonal setup: assemble only the diagonal blocks, keep the
+ * coupling blocks matrix-free.
  */
 template <int dim, int n_fe_degree>
   void SystemMatrixTimeSPN<dim, n_fe_degree>::reinit_non_diagonal (
@@ -277,7 +280,7 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief full_matrixfree setup: keep every block matrix-free.
  */
 template <int dim, int n_fe_degree>
   void SystemMatrixTimeSPN<dim, n_fe_degree>::reinit_full_matrixfree (
@@ -445,7 +448,8 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Map an (energy group, SPN moment) pair to its block index,
+ * n_moments * group + moment.
  */
 template <int dim, int n_fe_degree>
   unsigned int SystemMatrixTimeSPN<dim, n_fe_degree>::gm_to_b (
@@ -456,7 +460,7 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Assemble only the diagonal blocks of the SPN time-step operator.
  */
 template <int dim, int n_fe_degree>
   void SystemMatrixTimeSPN<dim, n_fe_degree>::assemble_diagonal_matrices (
@@ -588,7 +592,10 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Assemble the full implicit SPN time-step operator: the SPN transport
+ * and moment coupling, plus the time derivative 1 / (delta_t * v) and
+ * minus the prompt fission source on the zeroth moment. Depends on
+ * delta_t, so it must be rebuilt whenever the step changes.
  */
 template <int dim, int n_fe_degree>
   void SystemMatrixTimeSPN<dim, n_fe_degree>::assemble_full_matrices (
@@ -815,7 +822,7 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Bytes held by this operator.
  */
 template <int dim, int n_fe_degree>
   std::size_t SystemMatrixTimeSPN<dim, n_fe_degree>::memory_consumption () const
@@ -1031,7 +1038,8 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Map an (energy group, moment) pair to its block index,
+ *        n_moments * group + moment.
  */
 template <int dim, int n_fe_degree>
   unsigned int FisionMatrixTimeSPN<dim, n_fe_degree>::gm_to_b (
@@ -1042,7 +1050,7 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief
  */
 template <int dim, int n_fe_degree>
   std::size_t FisionMatrixTimeSPN<dim, n_fe_degree>::memory_consumption () const
@@ -1276,7 +1284,8 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Map an (energy group, moment) pair to its block index,
+ *        n_moments * group + moment.
  */
 template <int dim, int n_fe_degree>
   unsigned int MassMatrixTimeSPN<dim, n_fe_degree>::gm_to_b (
@@ -1287,7 +1296,7 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief
  */
 template <int dim, int n_fe_degree>
   std::size_t MassMatrixTimeSPN<dim, n_fe_degree>::memory_consumption () const

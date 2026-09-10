@@ -61,11 +61,9 @@
 
 //#include "matrix_operators_pn.h"
 
-/**
- *
- */
 using namespace dealii;
 
+/** @brief Highest SPN order the coefficient table below covers. */
 static const unsigned int max_n = 4;
 
 static const double spn_coeff[max_n][max_n] =
@@ -97,7 +95,6 @@ template <int dim, int n_fe_degree>
     void run ();
 
     // Parse input files
-    void parse_xsec_ext_file (std::string);
     void parse_bar_file (std::string);
     void get_parameters_from_command_line ();
 
@@ -109,10 +106,6 @@ template <int dim, int n_fe_degree>
     // Assemble
     void make_dofs ();
     void assemble_system ();
-    void block_to_moment_comp_group (unsigned int block,
-      unsigned int &moment,
-      unsigned int &comp,
-      unsigned int &group);
     void block_to_moment_group (unsigned int block,
       unsigned int &moment,
       unsigned int &group);

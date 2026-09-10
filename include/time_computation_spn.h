@@ -52,19 +52,10 @@
 #include "static_spn.h"
 #include "eps_solvers/preconditioner.h"
 
-/**
- *
- */
-
 using namespace dealii;
 
 template <int dim, int n_fe_degree>
   void shell_time_matrix_spn (Mat shell_mat,
-    Vec src_,
-    Vec dst_);
-
-template <int dim, int n_fe_degree>
-  PetscErrorCode gauss_seidel_apply_spn (PC pc,
     Vec src_,
     Vec dst_);
 
@@ -95,7 +86,6 @@ template <int dim, int n_fe_degree>
     void assemble_matrices ();
     void assemble_small_time_decay_matrix ();
     //    void assemble_small_fission_matrices();
-    void assemble_small_delayed_fission_matrices ();
     void assemble_spectrum_matrices ();
     void assemble_small_mass_matrix ();
     void assemble_small_decay_matrix ();

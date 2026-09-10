@@ -64,7 +64,7 @@ void test_compute_eigenvalues ();
 void test_lower_case ();
 
 /**
- *
+ * @brief Unit test of the copy_to_Vec() / copy_to_BlockVector() helpers.
  */
 void test_copy_to ();
 /**

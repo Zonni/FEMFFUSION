@@ -62,7 +62,12 @@ typedef LinearAlgebra::distributed::Vector<double, MemorySpace::Host> ParallelVe
 typedef LinearAlgebra::distributed::BlockVector<double> ParallelBlockVector;
 
 /**
+ * @brief The small delayed-fission matrices, one per precursor group.
  *
+ * These carry the delayed fission source chi_d * beta_k * nu_sigma_f that the
+ * transient solvers need to advance the precursor concentrations alongside the
+ * flux. They are "small" in the sense that only the fission-active blocks are
+ * ever formed.
  */
 template <int dim, int n_fe_degree>
   class SmallDelayedFissionMatrices : public Subscriptor
@@ -79,14 +84,15 @@ template <int dim, int n_fe_degree>
       const AffineConstraints<double> &constraints);
 
     /**
-     *
+     * @brief Allocate and assemble one matrix per precursor group for this
+     *        @p materials, in the given MatrixFreeType.
      */
     void reinit (const Materials &materials,
       const MatrixFreeType &matrix_free_type = non_diagonal,
       bool listen_to_material_id = false);
 
     /**
-     *
+     * @brief Bytes held by these matrices.
      */
     std::size_t memory_consumption () const;
 
@@ -145,7 +151,8 @@ template <int dim, int n_fe_degree>
     // ------------------ PETScWrappers::MPI::Vector ------------------- //
     // ----------------------------------------------------------------- //
     /**
-     *
+     * @brief Single-block product for precursor block (row, col):
+     *        dst = C(row, col) * src.
      */
     void vmult (const unsigned int row,
       const unsigned int col,
@@ -153,7 +160,8 @@ template <int dim, int n_fe_degree>
       const PETScWrappers::MPI::Vector &src) const;
 
     /**
-     *
+     * @brief Single-block accumulation for precursor block (row, col):
+     *        dst += C(row, col) * src.
      */
 
     void vmult_add (const unsigned int row,
@@ -175,7 +183,8 @@ template <int dim, int n_fe_degree>
     // ------------------------ ParallelVector ------------------------- //
     // ----------------------------------------------------------------- //
     /**
-     *
+     * @brief Single-block accumulation on deal.II distributed vectors:
+     *        dst += C(row, col) * src.
      */
 
     void vmult_add (const unsigned int row,
@@ -216,12 +225,12 @@ template <int dim, int n_fe_degree>
     private:
 
     /**
-     *
+     * @brief full_matrixfree setup: keep every block matrix-free.
      */
     void reinit_full_matrixfree (const Materials &materials);
 
     /**
-     *
+     * @brief Assemble every block as a PETSc sparse matrix.
      */
     void assemble_full_matrices (const Materials &materials);
 

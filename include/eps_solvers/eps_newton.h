@@ -122,7 +122,9 @@ template <int dim, int n_fe_degree>
       PETScWrappers::MPI::BlockVector &out);
 
     /**
-     *
+     * @brief Bi-orthogonalise the direct modes @p phi against the adjoint modes
+     *        @p phiadj with a modified Gram-Schmidt sweep, so that
+     *        phiadj[i] * phi[j] = delta_ij.
      */
     void gram_schmidt_bior (
       std::vector<

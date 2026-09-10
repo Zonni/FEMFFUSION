@@ -364,7 +364,12 @@ void LUPOD (
 }
 
 /**
+ * @brief LUPOD-extended point selection: pick @p n_points rows and the
+ *        snapshots that justify them by LU factorisation with full pivoting of
+ *        the snapshot matrix @p S.
  *
+ * Pass block == static_cast<unsigned int>(-1) to consider every block of @p S
+ * together rather than one energy group at a time.
  */
 void get_points_LUPOD_extended (
   const std::vector<PETScWrappers::MPI::BlockVector> &S,
@@ -512,7 +517,11 @@ void find_max_index (
 }
 
 /**
+ * @brief Build a LUPOD basis over all blocks at once (monolithic).
  *
+ * @p epsilon_M truncates the retained rows and @p epsilon_N the retained modes;
+ * the surviving rows are returned in @p points_per_block and the basis both in
+ * full and in row-restricted form.
  */
 void compute_LUPOD_basis_monolithic (
   std::vector<PETScWrappers::MPI::BlockVector> &snapshots,
@@ -576,7 +585,8 @@ void compute_LUPOD_basis_monolithic (
 }
 
 /**
- *
+ * @brief Build a LUPOD basis one energy group at a time (ROM_Group_Wise =
+ *        Group_Wise), so each group gets its own points and modes.
  */
 void compute_LUPOD_basis_group_wise (
   std::vector<PETScWrappers::MPI::BlockVector> &snapshots,
@@ -666,7 +676,11 @@ void compute_LUPOD_basis_group_wise (
 }
 
 /**
+ * @brief Build a LUPOD-extended basis over all blocks at once.
  *
+ * Unlike compute_LUPOD_basis_monolithic() the number of points is given
+ * directly by @p n_points and the number of modes by @p M_req / @p epsilon_M,
+ * which decouples the point count from the basis size.
  */
 void compute_LUPODext_basis_monolithic (
   std::vector<PETScWrappers::MPI::BlockVector> &S,
@@ -752,7 +766,8 @@ void compute_LUPODext_basis_monolithic (
 }
 
 /**
- *
+ * @brief Build a LUPOD-extended or SOPT basis one energy group at a time; the
+ *        variant is chosen by @p LUPOD_type.
  */
 void compute_LUPODext_basis_group_wise (
   const std::string &LUPOD_type,
@@ -944,7 +959,7 @@ void compute_LUPODext_basis_group_wise (
  }*/
 
 /**
- *
+ * @brief
  */
 void compute_POD_basis_monolithic (
   std::vector<PETScWrappers::MPI::BlockVector> &snapshots,
@@ -1092,7 +1107,7 @@ void petsc_svd (
 }
 
 /**
- *
+ * @brief
  */
 void compute_POD_basis_group_wise (
   std::vector<PETScWrappers::MPI::BlockVector> &snapshots,
@@ -1161,7 +1176,7 @@ void compute_POD_basis_group_wise (
 }
 
 /**
- *
+ * @brief
  */
 void get_unique_random_integers (
   const unsigned int n_max,
@@ -1192,7 +1207,9 @@ void get_unique_random_integers (
 }
 
 /**
- *
+ * @brief Pick @p n_points degrees of freedom at random per block (LUPOD_Type =
+ * Random) and build the corresponding reduced snapshot basis. Serves as
+ * the baseline the LUPOD and SOPT point selections are compared against.
  */
 void compute_random_points_group_wise (
   std::vector<PETScWrappers::MPI::BlockVector> &snapshots,
@@ -1288,7 +1305,8 @@ void compute_random_points_group_wise (
 }
 
 /**
- *
+ * @brief Pick the reduced points as the degree-1 FEM nodes of @p dof_handler
+ *        (LUPOD_Type = FEM1) and build the corresponding reduced basis.
  */
 template <int dim>
   void compute_points_FEM1 (

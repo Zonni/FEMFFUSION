@@ -60,7 +60,8 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Allocate and assemble one matrix per precursor group for this
+ * @p materials, in the given MatrixFreeType.
  */
 template <int dim, int n_fe_degree>
   void SmallDelayedFissionMatrices<dim, n_fe_degree>::reinit (
@@ -175,7 +176,7 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief full_matrixfree setup: keep every block matrix-free.
  */
 template <int dim, int n_fe_degree>
   void SmallDelayedFissionMatrices<dim, n_fe_degree>::reinit_full_matrixfree (
@@ -345,7 +346,8 @@ template <int dim, int n_fe_degree>
 // ------------------ PETScWrappers::MPI::Vector ------------------- //
 // ----------------------------------------------------------------- //
 /**
- *
+ * @brief Single-block product for precursor block (row, col):
+ * dst = C(row, col) * src.
  */
 template <int dim, int n_fe_degree>
   void SmallDelayedFissionMatrices<dim, n_fe_degree>::vmult (const unsigned int row,
@@ -364,7 +366,8 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Single-block accumulation for precursor block (row, col):
+ * dst += C(row, col) * src.
  */
 template <int dim, int n_fe_degree>
   void SmallDelayedFissionMatrices<dim, n_fe_degree>::vmult_add (const unsigned int row,
@@ -411,7 +414,8 @@ template <int dim, int n_fe_degree>
 // ------------------------ ParallelVector ------------------------- //
 // ----------------------------------------------------------------- //
 /**
- *
+ * @brief Single-block accumulation on deal.II distributed vectors:
+ * dst += C(row, col) * src.
  */
 template <int dim, int n_fe_degree>
   void SmallDelayedFissionMatrices<dim, n_fe_degree>::vmult_add (const unsigned int row,
@@ -440,7 +444,8 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Single-block product for precursor block (row, col):
+ *        dst = C(row, col) * src.
  */
 template <int dim, int n_fe_degree>
   void SmallDelayedFissionMatrices<dim, n_fe_degree>::vmult (const unsigned int row,

@@ -380,7 +380,7 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Solve the eigenvalue problem.
  */
 template <int dim, int n_fe_degree>
   void ComplexSolver<dim, n_fe_degree>::solve (

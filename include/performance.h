@@ -25,8 +25,10 @@ double test_mf_performance_2D(
   const unsigned int block_row,
   const unsigned int block_col);
 
-/*
- *
+/**
+ * @brief Cross-check the matrix-free product of block (block_row, block_col)
+ *        against the assembled one for the given 2D @p input_file, and return
+ *        the resulting error norm.
  */
 
 template <int fe_degree>

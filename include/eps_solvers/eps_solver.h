@@ -67,13 +67,9 @@ template <int dim, int n_fe_degree>
       std::vector<PETScWrappers::MPI::BlockVector> &phi_adj);
     void solve_slepc_2g (std::vector<double> &eigenvalues,
       std::vector<PETScWrappers::MPI::BlockVector> &phi);
-    void solve_slepc_7g (std::vector<double> &eigenvalues,
-      std::vector<PETScWrappers::MPI::BlockVector> &phi);
     void solve_power_it (std::vector<double> &eigenvalues,
       std::vector<PETScWrappers::MPI::BlockVector> &phi);
     void solve_gd (std::vector<double> &eigenvalues,
-      std::vector<PETScWrappers::MPI::BlockVector> &phi);
-    void solve_ks (std::vector<double> &eigenvalues,
       std::vector<PETScWrappers::MPI::BlockVector> &phi);
     void solve_bifpam (std::vector<double> &eigenvalues,
       std::vector<PETScWrappers::MPI::BlockVector> &phi,

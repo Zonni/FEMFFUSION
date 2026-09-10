@@ -29,7 +29,8 @@
 using namespace dealii;
 
 /**
- *
+ * @brief Constructor: keep references to the DoFHandler and constraints; no
+ *        storage is allocated until reinit().
  */
 template <int dim, int n_fe_degree>
   TransportMatrixSPN<dim, n_fe_degree>::TransportMatrixSPN (const MPI_Comm &comm,
@@ -47,7 +48,8 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Allocate and assemble the SPN transport operator for this
+ * @p materials, SPN order @p spn and boundary configuration.
  */
 template <int dim, int n_fe_degree>
   void TransportMatrixSPN<dim, n_fe_degree>::reinit (const Materials &materials,
@@ -106,7 +108,8 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief non_diagonal setup: assemble only the diagonal (within group and
+ * moment) blocks, keep the coupling blocks matrix-free.
  */
 template <int dim, int n_fe_degree>
   void TransportMatrixSPN<dim, n_fe_degree>::reinit_non_diagonal (
@@ -215,7 +218,7 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief full_matrixfree setup: keep every block matrix-free.
  */
 template <int dim, int n_fe_degree>
   void TransportMatrixSPN<dim, n_fe_degree>::reinit_full_matrixfree (
@@ -353,7 +356,8 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Map an (energy group, SPN moment) pair to its block index,
+ * n_moments * group + moment.
  */
 template <int dim, int n_fe_degree>
   unsigned int TransportMatrixSPN<dim, n_fe_degree>::gm_to_b (
@@ -364,7 +368,7 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Assemble only the diagonal blocks of the SPN operator.
  */
 template <int dim, int n_fe_degree>
   void TransportMatrixSPN<dim, n_fe_degree>::assemble_diagonal_matrices (
@@ -484,7 +488,12 @@ template <int dim, int n_fe_degree>
   }
 
 /**
+ * @brief Assemble every block of the SPN operator as a PETSc sparse matrix.
  *
+ * The unknowns are the SPN angular moments of every energy group, so the block
+ * index runs over (group, moment) pairs as given by gm_to_b(); the blocks carry
+ * both the within-moment transport terms and the moment-to-moment coupling of
+ * the SPN system.
  */
 template <int dim, int n_fe_degree>
   void TransportMatrixSPN<dim, n_fe_degree>::assemble_full_matrices (
@@ -636,7 +645,7 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Bytes held by this operator (see TransportMatrix::memory_consumption()).
  */
 template <int dim, int n_fe_degree>
   std::size_t TransportMatrixSPN<dim, n_fe_degree>::memory_consumption () const
@@ -848,7 +857,8 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Map an (energy group, moment) pair to its block index,
+ *        n_moments * group + moment.
  */
 template <int dim, int n_fe_degree>
   unsigned int FisionMatrixSPN<dim, n_fe_degree>::gm_to_b (
@@ -859,7 +869,7 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Bytes held by this operator.
  */
 template <int dim, int n_fe_degree>
   std::size_t FisionMatrixSPN<dim, n_fe_degree>::memory_consumption () const

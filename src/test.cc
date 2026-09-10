@@ -1095,7 +1095,7 @@ void test_keff_problem (const std::string &input_file,
 }
 
 /**
- *
+ * @brief
  */
 void chek_output_vector (const std::string &out_file,
   const std::string &headline,
@@ -1556,7 +1556,8 @@ void test_round ()
 }
 
 /**
- *
+ * @brief Unit test of child_pos(), the helper that maps a child cell index to
+ *        its position within the parent for 1D, 2D and 3D refinement.
  */
 void test_child_pos ()
 {
@@ -1637,7 +1638,8 @@ void test_child_pos ()
 }
 
 /**
- *
+ * @brief Unit test of child_at_face(), which decides whether a given child
+ *        cell touches a given face of its parent.
  */
 void test_child_at_face ()
 {

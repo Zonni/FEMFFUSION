@@ -4,111 +4,203 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What FEMFFUSION Is
 
-FEMFFUSION is a C++ finite element method (FEM) code for nuclear reactor neutronics. It solves the multigroup neutron transport equation using diffusion or SPN (Simplified Spherical Harmonics) approximations in 1D, 2D, and 3D. It is built on top of deal.II, PETSc, and SLEPc.
+FEMFFUSION is a C++ finite element code for nuclear reactor neutronics. It solves the multigroup
+neutron transport equation with the diffusion or SPN approximations in 1D, 2D and 3D, using
+continuous Galerkin FEM on top of deal.II, PETSc and SLEPc. The core problem is the generalized
+eigenvalue problem `L·phi = (1/keff)·M·phi`; everything else (transients, frequency-domain noise,
+reduced-order models) is built on that static solve.
 
 ## Build and Run
 
-**Dependencies (Ubuntu 24.04):**
+**Dependencies (Ubuntu 24.04):** deal.II 9.5.1, PETSc 3.19, SLEPc 3.19, OpenMP.
 ```bash
 sudo apt-get install libdeal.ii-dev petsc-dev slepc-dev cmake gmsh
 ```
 
 **Build:**
 ```bash
-cmake .
-make release
+cmake .            # re-run whenever a .cc/.h file is ADDED or RENAMED (see note below)
+make release       # or: make debug   — switches build type, then rebuilds
 make -j$(nproc)
 ```
+
+`CMakeLists.txt` uses `FILE(GLOB_RECURSE TARGET_SRC "*.cc")` over the **whole repository**, so
+new source files are only picked up after re-running `cmake .`, and stray `.cc` files anywhere in
+the tree (including reactor data directories) will be compiled into the binary. `make` is
+deal.II's autopilot Makefile: `release`, `debug`, `run`, `info`, `clean`, `distclean`.
 
 **Run a problem:**
 ```bash
 ./femffusion.exe -f examples/2D_BIBLIS/biblis_SP3.prm
 ```
 
-**Run all tests** (must build in Release mode first):
+**Flags:** `-f <file.prm>`, `-t`/`--test`, `-v`/`--verbose`, `-s`/`--silent`, `-p`/`--performance`.
+
+**Parallel core control** (the code otherwise grabs all cores):
 ```bash
-./femffusion.exe -t
+export OMP_NUM_THREADS=1     # or: mpirun -n 1 ./femffusion.exe ...
 ```
 
-**Run all examples:**
+## Testing
+
 ```bash
-./run_examples.sh
+./femffusion.exe -t          # runs the entire suite
 ```
 
-**Flags:**
-- `-f <file.prm>` — specify input parameter file
-- `-t` / `--test` — run the test suite
-- `-v` / `--verbose` — verbose output
-- `-s` / `--silent` — suppress output
-- `-p` / `--performance` — run performance benchmarks
+- **Tests only run in Release mode.** `run_tests()` aborts immediately under `#ifdef DEBUG`.
+- The suite is a hardcoded sequential list in `src/test.cc::run_tests()` — there is no filter flag
+  and no test framework. Each entry names a `.prm` under `test/` plus its expected value:
+  - `test_keff_problem(prm, keff, tol=2e-5)` — static eigenvalue check
+  - `test_power_evolution(prm, power_vector, tol=1e-4)` — transient
+  - `test_noise_problem(prm, l2norm_delta_phi, tol=1e-2)` — frequency-domain noise
+  - `chek_output_vector(out_file, headline, values)` — greps a labelled block out of the `.out` file
+  - `run_test_static_rom(prm, n_tests)`, plus pure unit tests `run_tests_utils()` and the
+    ROM/LUPOD tests (`test_POD_groupwise`, `test_LUPOD_extended`, `test_SOPT`, …)
+- **To run a single test case**, run its `.prm` directly and compare by hand:
+  `./femffusion.exe -f test/2D_biblis_test/biblis_FE3.prm` — reference numbers live next to the
+  call in `src/test.cc`. Temporarily commenting out the rest of `run_tests()` is the only way to
+  narrow `-t` itself.
+- `test/**/*.out` files are **generated**, not committed (`.gitignore` excludes `*.out`, `*.vtk`,
+  `*.log`, `*.sta`). Reference values live in `src/test.cc`, not in files.
+- Adding a test = add a `test/<case>/` directory with `.prm` + cross sections, then add a call in
+  `run_tests()`.
 
-**Parallel core control** (if code uses too many cores unintentionally):
-```bash
-export OMP_NUM_THREADS=1
-# or
-mpirun -n 1 ./femffusion.exe -f file.prm
-```
+Run the reactor examples end-to-end with `./run_examples.sh` (stops at first error).
 
 ## Code Formatting
 
-Uses `.clang-format` (LLVM-based with tabs, indent width 4):
+`.clang-format` is LLVM-based, tabs, indent width 4:
 ```bash
 clang-format -i src/**/*.cc include/**/*.h
 ```
 
 ## Architecture
 
-### Template Pattern
+### The template dispatch tree
 
-All solver classes are templated on two integers: `dim` (spatial dimension: 1, 2, or 3) and `n_fe_degree` (FEM polynomial degree: 1–5). This means all 15 combinations are compiled explicitly. The `main()` function in `src/femffusion.cc` is a large dispatch tree that reads `Dimension` and `FE_Degree` from the `.prm` file and constructs the right template instantiation.
+Every solver class is templated on `<int dim, int n_fe_degree>` (dim 1–3, degree 1–5), and all 15
+combinations are **explicitly instantiated** at the bottom of each `.cc` file
+(`template class StaticDiffusion<1,1>; …`). Because the template arguments must be compile-time
+constants, `main()` in `src/femffusion.cc` is a huge nested `if` tree over
+`Transport_Appr` × `dim` × `FE_Degree` that constructs exactly one instantiation.
+`src/test.cc::test_keff_problem()` duplicates the same tree.
 
-### Solver Hierarchy
+Consequences to keep in mind:
+- Adding a new templated solver class means adding its explicit instantiation block, *and* new
+  branches in the `femffusion.cc` dispatch tree (and possibly in `test.cc`).
+- Full rebuilds are slow and the binary is large (~400 MB) — this is expected.
 
-Each problem type has a **static solver** that is constructed first. The static solver computes the steady-state eigenvalue problem (k-eigenvalue or α-eigenvalue). Downstream solvers take a reference to a completed static solver:
+### Solver layering
+
+A **static solver** is always constructed first and computes the steady-state eigenproblem
+(lambda / alpha / gamma modes). Downstream solvers take a reference to the completed static solver:
 
 ```
-StaticDiffusion<dim, deg>     — diffusion approximation
-StaticSPN<dim, deg>           — SPN approximation
-StaticSDPN<dim, deg>          — Simplified Double-PN approximation
-StaticFullSPN<dim, deg>       — Full SPN approximation
-
-TimeNeutronDiffusion<dim, deg>(prm, static_prob)  — time-dependent diffusion
-TimeNeutronSPN<dim, deg>(prm, static_prob)        — time-dependent SPN
-NoiseDiffusion<dim, deg>(prm, static_prob)        — frequency-domain noise
-NoiseSPN<dim, deg>(prm, static_prob)              — noise with SPN
-NoiseFullSPN<dim, deg>(prm, static_prob)          — noise with Full SPN
-ROMKinetics<dim, deg>(prm, static_prob)           — reduced-order model kinetics
-ROMStatic<dim, deg>(prm, static_prob)             — reduced-order model static
+StaticDiffusion<dim,deg>  |  StaticSPN  |  StaticSDPN  |  StaticFullSPN
+   ↓ (passed by reference)
+TimeNeutronDiffusion / TimeNeutronSPN   — time domain      (Transient = true)
+NoiseDiffusion / NoiseSPN / NoiseFullSPN — frequency domain (Noise_Calculation = true)
+ROMKinetics / ROMStatic                  — reduced order    (ROM_Transient / ROM_Static = true)
 ```
 
-### Key Subdirectories
+Only one downstream mode runs per invocation; the dispatch in `main()` picks it via `else if`.
 
-- `src/eps_solvers/` — eigenvalue problem solvers: `eps_bifpam`, `eps_newton`, `eps_power_it`, `eps_gd`, `eps_solver_2g`, plus preconditioners
-- `src/matrix_operators/` — PETSc matrix assembly and matrix-free implementations; separate variants for diffusion, SPN, SDPN, noise (complex), time-dependent, and ROM (LUPOD)
-- `src/io/` — cross-section input (`materials.cc`, formats: XS2G, XSEC, XML, Valkin), geometry (`input_geom.cc`, `prob_geom.cc`), perturbations, and output (`printing.cc`, `matlab_io.cc`)
-- `src/noise/` — frequency-domain neutron noise solvers with complex arithmetic
-- `src/rom/` — reduced-order models using POD/LUPOD snapshot methods
+### Matrix operators
 
-### Input Parameter Files (`.prm`)
+`include/matrix_operators/matrix_operators_base.h` defines the two abstract bases
+`TransportMatrixBase` (the L operator) and `FisionMatrixBase` (M, plus mass/velocity/gamma/delayed
+variants). Concrete implementations are selected by the `Matrix_Free_Type` enum:
 
-All configuration is read via deal.II's `ParameterHandler` from `.prm` files. Key parameters:
+| Value | Meaning |
+|---|---|
+| `full_allocated` | all blocks assembled as PETSc sparse matrices |
+| `non_diagonal` (default) | diagonal blocks allocated, off-diagonal applied matrix-free |
+| `full_matrixfree` | everything applied matrix-free via deal.II `MatrixFree` |
+
+Each approximation has its own operator file: `_petsc` (diffusion), `_spn`, `_sdpn`,
+`_noise_diff`/`_noise_spn` (complex arithmetic, on `matrix_operators_complex_base.h`),
+`_petsc_time`/`_spn_time`/`_small_time_mat` (transients), `_lupod` (ROM). When changing the
+operator interface, all of these must be updated together.
+
+### Eigenvalue solvers
+
+`src/eps_solvers/eps_solver.cc` dispatches on `Solver_Type`:
+`power_it`, `slepc_2g`, `slepc_7g`, `gd`, `bifpam` (default), `newton`, `ks`, `hybrid`.
+Preconditioners live in `preconditioner.cc` and `pc_multilevel.cc` (a multilevel PC that coarsens
+in FE degree and/or transport order — see `-n_fe_coarse`, `-transport_coarse`, `-pc_coarse`).
+
+### I/O layer (`src/io/`)
+
+- `materials.cc` — the `Materials` class, all cross-section I/O and runtime XS modification
+  (`modify_xsec`, `add_perturbation_xsec`, `make_critical`, `create_new_mixed_mat`, …).
+  Formats selected by `XSEC_Type`: `XS2G` (2-group `.xs2g`), `XSEC` (multigroup `.xsec`),
+  `XML` (FOREST-style), `Valkin`.
+- `input_geom.cc` / `prob_geom.cc` — geometry. `Geometry_Type` is `Rectangular`, `Hexagonal`,
+  `Unstructured` (GMsh `.msh` via `Mesh_Filename`) or `Composed` (an XML geometry file via
+  `Geometry_Filename`; for Composed the boundary conditions come from that file, not the `.prm`).
+- `perturbation.cc` / `input_complex_pert.cc` — time-dependent and complex (noise) perturbations.
+- `printing.cc` / `matlab_io.cc` — `.out` text output, `.vtk` for ParaView, `.mat` for MATLAB.
+
+### Frequency-domain noise (`src/noise/`)
+
+Complex-valued solve of `delta_phi` at a single `Frequency`. Needs three companion files beyond
+the `.prm`: `DYN_Filename` (`.dyn.prm` — neutron velocities, frequency, beta/lambda effective),
+`DS_Filename` (`.dxs` — per-material complex cross-section perturbations, real/imag pairs), and
+optionally `RESULTS_Filename` for `.mat` output. `complex_solver.cc` holds the shared complex
+linear-algebra machinery.
+
+### ROM (`src/rom/`)
+
+POD-based reduced order models. `LUPOD_Type` selects the snapshot-reduction technique
+(`POD`, `LUPOD`, `LUPOD_ext`, `SOPT`, `Random`, `FEM1`) with `Epsilon_N` / `Epsilon_M` /
+`N_LUPOD_Points` as its knobs; `ROM_Group_Wise` chooses monolithic vs per-energy-group bases.
+`rom_utils.cc` holds the snapshot/basis algorithms (and is what the ROM unit tests exercise).
+
+## Input Files
+
+All configuration goes through deal.II's `ParameterHandler`. **Every parameter must be declared in
+`prm_declare_entries()` in `src/femffusion.cc`** (~100 entries) — an undeclared `set` in a `.prm`
+is an error, and that function is the single authoritative list of options with their allowed
+values. `prm_dyn_entries()` does the same for the noise `.dyn.prm` file.
+
+Main switches:
 
 | Parameter | Options |
 |---|---|
-| `Transport_Appr` | `Diffusion`, `SPN`, `SDPN`, `Full_SPN` |
+| `Transport_Appr` | `Diffusion`, `SPN`, `SDPN`, `Full_SPN` (+ `N_SPN`, `SPDN_Type`) |
 | `Geometry_Type` | `Rectangular`, `Hexagonal`, `Unstructured`, `Composed` |
 | `Solver_Type` | `bifpam`, `power_it`, `slepc_2g`, `slepc_7g`, `newton`, `gd`, `ks` |
 | `Matrix_Free_Type` | `full_allocated`, `non_diagonal`, `full_matrixfree` |
-| `Transient` | `true`/`false` — enables time-dependent mode |
-| `Noise_Calculation` | `true`/`false` — enables frequency-domain noise |
-| `ROM_Transient` / `ROM_Static` | `true`/`false` — enables ROM |
+| `Spatial_Modes` | `lambda`, `alpha`, `gamma` |
+| `Transient` / `Noise_Calculation` / `ROM_Transient` / `ROM_Static` | `true`/`false` — pick the downstream solver |
+| `Type_Perturbation` | `Rods`, `Mechanical_Vibration`, `Single_Material`, `Flux_Distributed`, `Out_Of_Phase`, `Ramp_Two_Mats`, `Step_Change_Material`, `AECL`, `Read_XS_File`, `Read_XML_File`, `C5G7-TD1.1`, `Random_XS`, `None` |
 
-The `.prm` files in `examples/` subdirectories are the best reference for valid parameter combinations.
+Companion files referenced from a `.prm`: `.xsec`/`.xs2g`/`.xml` cross sections
+(`XSECS_Filename`), `.bar` rod movement (`Bar_Filename`), `.prec` precursors (`PREC_Filename`),
+`.dyn.prm` + `.dxs` for noise, `.sta` saved static solution (`STA_Filename` / `Save_Static`),
+`Reinit_File` for saving/loading transient state.
 
-### Cross-Section Files
+### Command-line overrides
 
-Materials are read from separate cross-section files (`.xs2g`, `.xsec`, `.xml`), referenced by `XSECS_Filename` in the `.prm`. The `Materials` class (`include/io/materials.h`) handles all XS I/O.
+Most parameters can be overridden at run time via PETSc-style options parsed by
+`get_*_from_options()` in `src/utils.cc`, without editing the `.prm`:
 
-### Output
+```bash
+./femffusion.exe -f case.prm -solver_type bifpam -fe_degree 3 -n_eigenvalues 4 -out_file res.out
+```
 
-Results are written to text files and optionally `.vtk` files (for ParaView visualization). For noise calculations, `.mat` (MATLAB) output is supported via `RESULTS_Filename`.
+Roughly 70 such keys exist (`-transport`, `-transient`, `-n_refinements`, `-tol_eps`, `-tol_ksp`,
+`-frequency`, `-dim_rom`, `-lupod_type`, `-print_matrices_matlab`, …). To find them all:
+`grep -o '"-[a-z_0-9]*"' src/**/*.cc | sort -u`, or look at
+`get_parameters_from_command_line()` in each solver.
+
+## Conventions
+
+- `AssertRelease(condition, message)` (`include/utils.h`) is the project's assertion — unlike
+  deal.II's `Assert` it stays active in Release builds; use it for all user-input validation.
+- `verbose_cout` / `cout` are `ConditionalOStream`s gated by the `-v` and `-s` flags.
+- Reactor cases live both in `examples/` (curated, exercised by `run_examples.sh`) and in
+  top-level `<dim>_<name>/` directories (working benchmark data, e.g. `3D_Seaborg/`,
+  `2D_C5G7_noise/`). The `.prm` files under `examples/` and `test/` are the best reference for
+  valid parameter combinations.
+- `postprocess/` holds Python scripts for plotting and comparing results (`.out`, `.vtk`, MATLAB).

@@ -56,7 +56,6 @@ class Preconditioner {
 
   // Setup the initial preconditioners
   void pc_gs_setup();
-  void pc_gsilu_setup();
   void pc_diagonal_setup();
 
   // Setup the updated preconditioners
@@ -81,9 +80,6 @@ class Preconditioner {
   void apply_fixed_preconditioner(Vec src, Vec dst);
   void apply_good_broyden(Vec src, Vec dst);
   void apply_bad_broyden(Vec src, Vec dst);
-  void apply_multilevel_preconditioner(Vec src, Vec dst);
-
-
   void apply_P0(
       PETScWrappers::MPI::BlockVector &out,
       PETScWrappers::MPI::BlockVector &in);

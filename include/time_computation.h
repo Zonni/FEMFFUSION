@@ -55,7 +55,9 @@
 using namespace dealii;
 
 /**
- *
+ * @brief PETSc MatShell callback: apply the implicit time-step operator
+ *        SystemMatrixTime to a vector. The shell context is the
+ *        TimeNeutronDiffusion object.
  */
 template <int dim, int n_fe_degree>
   void shell_time_matrix (Mat shell_mat,
@@ -63,7 +65,8 @@ template <int dim, int n_fe_degree>
     Vec dst_);
 
 /**
- *
+ * @brief PETSc PCShell callback: apply the preconditioner selected by
+ *        Type_Time_Preconditioner to the time-step system.
  */
 template <int dim, int n_fe_degree>
   PetscErrorCode apply_preconditioner (PC pc,
@@ -71,7 +74,11 @@ template <int dim, int n_fe_degree>
     Vec dst_);
 
 /**
+ * @brief Time-domain neutron diffusion solver.
  *
+ * Takes a completed StaticDiffusion as its steady state and marches the
+ * multigroup diffusion equations plus the delayed-neutron precursor equations
+ * in time, following the Distributed_Time_Scheme selected in the .prm file.
  */
 template <int dim, int n_fe_degree>
   class TimeNeutronDiffusion

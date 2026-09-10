@@ -68,12 +68,14 @@ enum MatrixFreeType
 };
 
 /**
- *
+ * @brief Convert the Matrix_Free_Type string from the .prm file into the enum.
+ * Accepts "non_diagonal", "full_matrixfree" and "full_allocated"
+ * (case insensitive); anything else aborts.
  */
 MatrixFreeType string_to_enum (std::string matrix_free_string);
 
 /**
- *
+ * @brief Inverse of string_to_enum(), used when echoing the configuration.
  */
 std::string enum_to_string (MatrixFreeType matrix_free);
 
@@ -104,7 +106,9 @@ template <int dim, int n_fe_degree>
       const AffineConstraints<double> &constraints);
 
     /**
-     *
+     * @brief Free every allocated block and matrix-free operator. Which structures
+     *        exist depends on the MatrixFreeType, so the blocks must be released
+     *        through this method rather than deleted directly.
      */
     void clear ();
 
@@ -139,25 +143,33 @@ template <int dim, int n_fe_degree>
     unsigned int get_n_moments () const;
 
     /**
+     * @brief Direct access to the assembled (i, j) block.
      *
+     * Only valid where the block is really allocated: any block in full_allocated
+     * mode, and only the diagonal blocks in non_diagonal mode. Aborts otherwise.
      */
     PETScWrappers::MPI::SparseMatrix& block (
       unsigned int i,
       unsigned int j);
 
     /**
-     *
+     * @brief Get the inverse of the diagonal of the (group, group) block, used to
+     *        build the diagonal and Gauss-Seidel preconditioners. In
+     *        full_matrixfree mode the diagonal is computed on first use and cached.
      */
     void get_inv_diagonal (const unsigned int group,
       PETScWrappers::MPI::Vector &inv_diagonal);
 
-    /*
-     *
+    /**
+     * @brief Get the inverse of the diagonal of every diagonal block at once, one
+     *        block of @p inv_mat per energy group / moment.
      */
     void get_inv_diagonal (
       PETScWrappers::MPI::BlockVector &inv_mat);
     /**
-     *
+     * @brief As the other get_inv_diagonal() overloads, but wrapped in a deal.II
+     *        DiagonalMatrix so it can be handed straight to a solver as a
+     *        preconditioner.
      */
     void get_inv_diagonal (const unsigned int group,
       DiagonalMatrix<PETScWrappers::MPI::Vector> &inv_diagonal);
@@ -268,7 +280,7 @@ template <int dim, int n_fe_degree>
     // ------------------ PETScWrappers::MPI::Vector ------------------- //
     // ----------------------------------------------------------------- //
     /**
-     *
+     * @brief Single-block product: dst = A(row, col) * src.
      */
     void vmult (
       const unsigned int row,
@@ -277,7 +289,7 @@ template <int dim, int n_fe_degree>
       const PETScWrappers::MPI::Vector &src) const;
 
     /**
-     *
+     * @brief Single-block accumulation: dst += A(row, col) * src.
      */
     void vmult_add (
       const unsigned int row,
@@ -296,7 +308,11 @@ template <int dim, int n_fe_degree>
       const PETScWrappers::MPI::Vector &v3) const;
 
     /**
+     * @brief Accumulate only row @p dst_row of the block product into the scalar
+     *        @p dst: dst += (A(row, col) * src)[dst_row].
      *
+     * Used by the solvers that need one entry of the residual without forming the
+     * whole product.
      */
     void vmult_add_row (
       const unsigned int row,
@@ -310,7 +326,7 @@ template <int dim, int n_fe_degree>
     // ----------------------------- Vec ------------------------------- //
     // ----------------------------------------------------------------- //
     /**
-     *
+     * @brief Single-block product on raw PETSc vectors: dst = A(row, col) * src.
      */
     void vmult (
       const unsigned int row,
@@ -319,7 +335,8 @@ template <int dim, int n_fe_degree>
       const Vec &src) const;
 
     /**
-     *
+     * @brief Single-block accumulation on raw PETSc vectors:
+     *        dst += A(row, col) * src.
      */
     void vmult_add (
       const unsigned int row,
@@ -342,7 +359,8 @@ template <int dim, int n_fe_degree>
     // ------------------------ Vector<double> ------------------------- //
     // ----------------------------------------------------------------- //
     /**
-     *
+     * @brief Single-block product on deal.II distributed vectors:
+     *        dst = A(row, col) * src.
      */
     void vmult (
       const unsigned int row,
@@ -351,7 +369,8 @@ template <int dim, int n_fe_degree>
       const ParallelVector &src) const;
 
     /**
-     *
+     * @brief Single-block accumulation on deal.II distributed vectors:
+     *        dst += A(row, col) * src.
      */
     void vmult_add (
       const unsigned int row,
@@ -394,7 +413,13 @@ template <int dim, int n_fe_degree>
 // -------------------------------------------------------------------------------------------------------//
 
 /**
+ * @brief Base class for the right-hand-side (fission-like) block operators.
  *
+ * Holds the M operator of the L*phi = (1/keff) * M*phi eigenproblem and its
+ * relatives: the mass, velocity, gamma and delayed-fission matrices. Same
+ * block/matrix-free layout as TransportMatrixBase, but the blocks are rank-one
+ * in energy (chi(g) * nu_sigma_f(g')) rather than a discretised operator, so
+ * the assembled and matrix-free paths differ.
  */
 template <int dim, int n_fe_degree>
   class FisionMatrixBase : public Subscriptor
@@ -572,7 +597,7 @@ template <int dim, int n_fe_degree>
     // ----------------------------------------------------------------- //
 
     /**
-     *
+     * @brief Single-block product: dst = M(row, col) * src.
      */
     void vmult (
       const unsigned int row,
@@ -581,7 +606,7 @@ template <int dim, int n_fe_degree>
       const PETScWrappers::MPI::Vector &src) const;
 
     /**
-     *
+     * @brief Single-block accumulation: dst += M(row, col) * src.
      */
     void vmult_add (
       const unsigned int row,
@@ -590,7 +615,8 @@ template <int dim, int n_fe_degree>
       const PETScWrappers::MPI::Vector &src) const;
 
     /**
-     *
+     * @brief Accumulate only row @p dst_row of the block product into the scalar
+     *        @p dst: dst += (M(row, col) * src)[dst_row].
      */
     void vmult_add_row (
       const unsigned int row,
@@ -615,7 +641,7 @@ template <int dim, int n_fe_degree>
     // ----------------------------------------------------------------- //
 
     /**
-     *
+     * @brief Single-block product on raw PETSc vectors: dst = M(row, col) * src.
      */
     void vmult (
       const unsigned int row,
@@ -624,7 +650,8 @@ template <int dim, int n_fe_degree>
       const ParallelVector &src) const;
 
     /**
-     *
+     * @brief Single-block accumulation on raw PETSc vectors:
+     *        dst += M(row, col) * src.
      */
     void vmult_add (
       const unsigned int row,

@@ -24,6 +24,10 @@
 
 #include <omp.h>
 
+// Weak symbol for OpenBLAS thread control. The pthreads build of OpenBLAS
+// (Ubuntu default) ignores OMP_NUM_THREADS and requires this call directly.
+extern "C" void openblas_set_num_threads (int) __attribute__((weak));
+
 /**
  * Print the FEMFFUSION logo.
  */
@@ -137,8 +141,8 @@ void prm_declare_entries (ParameterHandler &prm)
       " | Minimum_degree | King_Ordering | None)");
   prm.declare_entry("Solver_Type", "bifpam",
     Patterns::Selection(
-      "power_it | bifpam | slepc_2g | slepc_7g | ks | gd | newton"),
-    "Solver Type (power_it | bifpam | slepc_2g | slepc_7g | ks | gd | newton)");
+      "power_it | bifpam | slepc_2g | gd | newton | hybrid"),
+    "Solver Type (power_it | bifpam | slepc_2g | gd | newton | hybrid)");
   prm.declare_entry("EPS_Tolerance", "1e-7", Patterns::Double(),
     "Relative tolerance of the Eigenvalue problem solver");
   prm.declare_entry("KSP_Tolerance", "1e-9", Patterns::Double(),
@@ -204,8 +208,9 @@ void prm_declare_entries (ParameterHandler &prm)
     Patterns::Selection("fixed | good-broyden | bad-broyden "),
     "Time Preconditioner defined fixed | good-broyden | bad-broyden");
   prm.declare_entry("Initial_Time_Preconditioner", "gs-cgilu",
-    Patterns::Selection("gs-cgilu | gs-ilu | diagonal"),
-    "Initial_Time_Preconditioner defined gs-cgilu | gs-ilu | diagonal");
+    Patterns::Selection("gs-cgilu | diagonal | multilevel | chebyshev"),
+    "Initial_Time_Preconditioner defined gs-cgilu | diagonal | multilevel | chebyshev\n"
+      "(chebyshev is only implemented for the diffusion time solver)");
   prm.declare_entry("Print_Time_Dependent_Data", "false", Patterns::Bool(),
     "True/ false - Print Radial Output data each time step");
 
@@ -335,6 +340,14 @@ int main (int argc,
   {
     using namespace dealii;
     deallog.depth_console(0);
+
+    // Default to a single thread to avoid unexpected CPU saturation.
+    // Set OMP_NUM_THREADS or OPENBLAS_NUM_THREADS in the environment to use more threads.
+    if (getenv("OMP_NUM_THREADS") == nullptr)
+      omp_set_num_threads(1);
+    // The pthreads build of OpenBLAS (Ubuntu default) ignores OMP_NUM_THREADS.
+    if (getenv("OPENBLAS_NUM_THREADS") == nullptr && openblas_set_num_threads != nullptr)
+      openblas_set_num_threads(1);
 
     bool verbose = false;
     bool silent = false;

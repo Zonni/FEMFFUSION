@@ -65,7 +65,9 @@ template <int dim, int n_fe_degree>
     Vec y);
 
 /**
- *
+ * @brief SLEPc EPS monitor callback: record the residual estimates of each
+ *        iteration so the convergence history can be printed with
+ *        -show_eps_convergence.
  */
 template <int dim, int n_fe_degree>
   PetscErrorCode residual_monitor (EPS eps,
@@ -107,11 +109,6 @@ template <int dim, int n_fe_degree>
       std::vector<PETScWrappers::MPI::BlockVector>& phi);
 
     /**
-     *
-     */
-    void set_ones_guess ();
-
-    /**
      * @brief Solve the eigenvalue problem.
      */
     void solve (std::vector<double> &eigenvalues,
@@ -135,11 +132,6 @@ template <int dim, int n_fe_degree>
      * @brief Get the total number of iterations per one block ksp.
      */
     unsigned int get_n_inner_iterations () const;
-
-    /**
-     * @brief Get the number of times the Gauss Seidel preconditioner is applied.
-     */
-    unsigned int get_gs_applied () const;
 
     void validate (
       PETScWrappers::MPI::BlockVector& Z,

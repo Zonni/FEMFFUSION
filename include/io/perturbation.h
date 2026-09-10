@@ -109,9 +109,6 @@ template <int dim>
 
     void mechanical_vibration_static ();
 
-    void move_read_xml_file (double sim_time,
-      double t_end);
-
     void move_bars (double sim_time);
 
     void move_bar_volume_homogenized (unsigned int bar_plant_pos,
@@ -162,8 +159,6 @@ template <int dim>
       const unsigned int perturbed_mat);
 
     void save_initial_xsec ();
-
-    void save_n_mats_init ();
 
     void modify_xsec_c5g7_td11 (double sim_time);
 

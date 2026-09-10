@@ -45,11 +45,11 @@ set Out_Refinements     = 0
 
 # FILEAMES
 # Filename where it is stored the material cross section
-set XSECS_Filename      = 3D_Langenbuch/3D_Langenbuch_static.xsec
+set XSECS_Filename      = 3D_Langenbuch/static/3D_Langenbuch_static.xsec
 
 
 # Filename where will be written the output
-set Output_Filename     = 3D_Langenbuch/3D_Langenbuch_static.out
+set Output_Filename     = 3D_Langenbuch/static/3D_Langenbuch_static.out
 
 
 

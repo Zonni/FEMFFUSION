@@ -22,7 +22,8 @@
 using namespace dealii;
 
 /**
- *
+ * @brief Construct the perturbation object and read the perturbation settings
+ *        (Type_Perturbation and its parameters) from the .prm file.
  */
 template <int dim>
   Perturbation<dim>::Perturbation (ParameterHandler &prm,
@@ -91,7 +92,8 @@ template <int dim>
   }
 
 /**
- *
+ * @brief Keep a copy of the unperturbed cross sections, so that a perturbation
+ *        applied at one time step can be undone at the next.
  */
 template <int dim>
   void Perturbation<dim>::save_initial_xsec ()
@@ -259,7 +261,9 @@ template <int dim>
   }
 
 /**
- *
+ * @brief C5G7-TD style perturbation: modulate the seven-group cross sections
+ *        of material @p pert_mat sinusoidally in time with the given
+ *        @p amplitudes.
  */
 template <int dim>
   void Perturbation<dim>::modify_xsec_C5G7_7g (std::string xsec_type,
@@ -1890,50 +1894,6 @@ template <int dim>
           materials.set_sigma_s(sigma_12, 0, 1, pert_mat);
         }
       }
-  }
-
-/*
- * @brief
- */
-template <int dim>
-  void Perturbation<dim>::move_read_xml_file (double sim_time,
-    double t_end)
-  {
-    double frac;
-
-    double sigma_tr, sigma_r, sigma_f, nu_sigma_f, sigma_s, sigma_t;
-    std::cout << "KEFF: " << materials.keff << std::endl;
-    frac = sim_time / t_end;
-    verbose_cout << "Update XS...   t= " << sim_time << ", " << frac << std::endl;
-    for (unsigned int mat = 0; mat < materials.get_n_mats(); mat++)
-      for (unsigned int gr = 0; gr < materials.get_n_groups(); gr++)
-      {
-
-        sigma_t = (1.0 - frac) * init_sigma_t[gr][mat]
-                  + frac * final_sigma_t[gr][mat];
-        sigma_tr = (1.0 - frac) * init_sigma_tr[gr][mat]
-                   + frac * final_sigma_tr[gr][mat];
-        sigma_r = (1.0 - frac) * init_sigma_r[gr][mat]
-                  + frac * final_sigma_r[gr][mat];
-        sigma_f = (1.0 - frac) * init_sigma_f[gr][mat]
-                  + frac * final_sigma_f[gr][mat] / materials.keff;
-        nu_sigma_f = (1.0 - frac) * init_nu_sigma_f[gr][mat]
-                     + frac * final_nu_sigma_f[gr][mat] / materials.keff;
-
-        materials.set_sigma_tr(sigma_tr, gr, mat);
-        materials.set_sigma_t(sigma_t, gr, mat);
-        materials.set_sigma_r(sigma_r, gr, mat);
-        materials.set_nu_sigma_f(nu_sigma_f, gr, mat);
-        materials.set_sigma_f(sigma_f, gr, mat);
-
-        for (unsigned int gr2 = 0; gr2 < materials.get_n_groups(); gr2++)
-        {
-          sigma_s = (1.0 - frac) * init_sigma_s[gr][gr2][mat]
-                    + frac * final_sigma_s[gr][gr2][mat];
-          materials.set_sigma_s(sigma_s, gr, gr2, mat);
-        }
-      }
-
   }
 
 /*

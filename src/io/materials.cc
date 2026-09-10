@@ -27,7 +27,8 @@
 using namespace dealii;
 
 /**
- *
+ * @brief Constructor. Only stores the output stream; the tables stay empty
+ *        until one of the reinit() overloads runs.
  */
 Materials::Materials (ConditionalOStream &verbose_cout) :
     verbose_cout(verbose_cout)
@@ -46,7 +47,11 @@ Materials::Materials (ConditionalOStream &verbose_cout) :
 }
 
 /**
+ * @brief Read the cross sections from @p xsec_file and size every table.
  *
+ * Dispatches on @p xsec_type (XS2G, XSEC, XML, Valkin), builds the geometry
+ * matrix from @p geo_ps and, when @p precursors_file is given, reads the
+ * delayed-neutron precursor data as well.
  */
 void Materials::reinit (const std::string &xsec_file,
   const std::string &xsec_type,
@@ -113,36 +118,9 @@ void Materials::reinit (const std::string &xsec_file,
 }
 
 /**
- *
- */
-void Materials::reinit_xsec (
-  std::string xs_name,
-  unsigned int _n_mats,
-  unsigned int _n_groups,
-  std::vector<unsigned int> _materials_vector,
-  std::vector<std::vector<double> > _new_xsec)
-{
-  n_mats = _n_mats;
-  n_groups = _n_groups;
-  materials_vector = _materials_vector;
-
-  if (xs_name == "sigma_f")
-  {
-    nu_sigma_f = _new_xsec;
-    chi.resize(n_groups, std::vector<double>(n_mats));
-    chi[0].assign(n_mats, 1.0);
-    chi[1].assign(n_mats, 0.0);
-  }
-  else if (xs_name == "sigma_a")
-  {
-    sigma_r = _new_xsec;
-  }
-  else
-    AssertRelease(false, "Invalid type of xs_name");
-}
-
-/**
- *
+ * @brief Re-create the material tables in memory from cross sections that
+ * were computed elsewhere, bypassing any file. @p _new_xsec holds the
+ * non-scattering data and @p _new_xsec_s the group-to-group scattering.
  */
 void Materials::reinit (unsigned int _n_mats,
   unsigned int _n_groups,
@@ -227,7 +205,7 @@ double Materials::get_delayed_fraction_sum (unsigned int mat) const
 }
 
 /**
- *
+ * @brief Get the neutron velocity (cm/s) of a group in a material.
  */
 double Materials::get_velocity (
   const unsigned int mat,
@@ -238,7 +216,8 @@ double Materials::get_velocity (
 }
 
 /**
- *
+ * @brief Set the number of delayed-neutron precursor groups and resize the
+ * precursor tables accordingly.
  */
 void Materials::set_n_precursors (const unsigned int n_prec)
 {
@@ -259,7 +238,7 @@ void Materials::set_n_precursors (const unsigned int n_prec)
 }
 
 /**
- *
+ * @brief Set the neutron velocity of an energy group (cm/s).
  */
 void Materials::set_velocity (const unsigned int group,
   double vel)
@@ -277,7 +256,7 @@ void Materials::set_velocity (const unsigned int group,
 }
 
 /**
- *
+ * @brief Set the decay constant of a delayed-neutron precursor group (1/s).
  */
 void Materials::set_lambda_prec (const unsigned int group,
   double lambda)
@@ -319,7 +298,7 @@ void Materials::set_default_spectra ()
 }
 
 /**
- *
+ * @brief Set the delayed-neutron fraction of a precursor group.
  */
 void Materials::set_beta_prec (const unsigned int group,
   double beta)
@@ -335,7 +314,7 @@ void Materials::set_beta_prec (const unsigned int group,
   }
 }
 /**
- *
+ * @brief Get the decay constant lambda (1/s) of a precursor group in a material.
  */
 double Materials::get_delayed_decay_constant (const unsigned int mat,
   const unsigned int precursor) const
@@ -345,7 +324,7 @@ double Materials::get_delayed_decay_constant (const unsigned int mat,
 }
 
 /**
- *
+ * @brief Get the delayed-neutron fraction beta of a precursor group in a material.
  */
 double Materials::get_delayed_fraction (const unsigned int mat,
   const unsigned int precursor) const
@@ -355,7 +334,8 @@ double Materials::get_delayed_fraction (const unsigned int mat,
 }
 
 /**
- *
+ * @brief Get the delayed-neutron fission spectrum: the fraction of neutrons
+ * from @p precursor that are born in energy group @p group.
  */
 double Materials::get_delayed_spectra (const unsigned int mat,
   const unsigned int precursor,
@@ -366,7 +346,8 @@ double Materials::get_delayed_spectra (const unsigned int mat,
 }
 
 /**
- *
+ * @brief Get the prompt fission spectrum, i.e. the fraction of prompt
+ * neutrons born in energy group @p group.
  */
 double Materials::get_prompt_spectra (const unsigned int mat,
   const unsigned int group) const
@@ -376,7 +357,8 @@ double Materials::get_prompt_spectra (const unsigned int mat,
 }
 
 /**
- *
+ * @brief Drop all delayed-neutron precursor data and set n_precursors to zero,
+ * turning the problem into a prompt-only one.
  */
 void Materials::remove_precursors ()
 {
@@ -390,7 +372,7 @@ void Materials::remove_precursors ()
 }
 
 /**
- *
+ * @brief Get a constant reference to materials_vector.
  */
 const std::vector<unsigned int>& Materials::get_materials_vector () const
 {
@@ -398,7 +380,8 @@ const std::vector<unsigned int>& Materials::get_materials_vector () const
 }
 
 /**
- *
+ * @brief Get the material id of a cell given by its reference.
+ * @return material_id
  */
 template <int dim>
   unsigned int Materials::get_material_id (
@@ -423,7 +406,8 @@ template unsigned int Materials::get_material_id<3> (
   typename DoFHandler<3>::cell_iterator&) const;
 
 /**
- *
+ * @brief Get the original (before any vibration) material id of a cell given by its reference.
+ * @return material_id
  */
 template <int dim>
   unsigned int Materials::get_original_material_id (
@@ -444,7 +428,8 @@ unsigned int Materials::get_original_material_id<3> (
   typename DoFHandler<3>::active_cell_iterator&) const;
 
 /**
- *
+ * @brief Override the material id assigned to one cell, addressed by its
+ * cell user index.
  */
 void Materials::set_materials_id (
   const unsigned int cell_user_index,
@@ -456,7 +441,8 @@ void Materials::set_materials_id (
 }
 
 /**
- *
+ * @brief Get the transport cross section sigma_tr (1/cm) of a group in a
+ *        material.
  */
 double Materials::get_sigma_tr (
   unsigned int group,
@@ -468,7 +454,8 @@ double Materials::get_sigma_tr (
 }
 
 /**
- *
+ * @brief Get the total cross section given energy group and the material id.
+ * @return sigma_t
  */
 double Materials::get_sigma_t (
   unsigned int group,
@@ -481,7 +468,7 @@ double Materials::get_sigma_t (
 }
 
 /**
- *
+ * @brief Get the transport cross section of an energy group for every material.
  */
 std::vector<double> Materials::get_sigma_tr (const unsigned int group) const
 {
@@ -490,7 +477,8 @@ std::vector<double> Materials::get_sigma_tr (const unsigned int group) const
 }
 
 /**
- *
+ * @brief Get the fission spectrum chi: the fraction of fission neutrons born
+ * in energy group @p group.
  */
 double Materials::get_chi (
   unsigned int group,
@@ -502,7 +490,8 @@ double Materials::get_chi (
 }
 
 /**
- *
+ * @brief Get the removal cross section sigma_r (1/cm), i.e. absorption plus
+ *        out-scattering from @p group.
  */
 double Materials::get_sigma_r (
   const unsigned int group,
@@ -514,7 +503,7 @@ double Materials::get_sigma_r (
 }
 
 /**
- *
+ * @brief Get the removal cross section of an energy group for every material.
  */
 std::vector<double> Materials::get_sigma_r (const unsigned int group) const
 {
@@ -523,7 +512,7 @@ std::vector<double> Materials::get_sigma_r (const unsigned int group) const
 }
 
 /**
- *
+ * @brief Get the fission cross section of an energy group for every material.
  */
 std::vector<double> Materials::get_sigma_f (const unsigned int group) const
 {
@@ -532,7 +521,7 @@ std::vector<double> Materials::get_sigma_f (const unsigned int group) const
 }
 
 /**
- *
+ * @brief Get the group_i -> group_j scattering cross section for every material.
  */
 std::vector<double> Materials::get_sigma_s (
   const unsigned int group_i,
@@ -543,7 +532,9 @@ std::vector<double> Materials::get_sigma_s (
 }
 
 /**
- *
+ * @brief Get the fission production term chi(to_group) * nu_sigma_f(from_group),
+ * i.e. the contribution of fissions induced in @p from_group to the
+ * neutron source in @p to_group.
  */
 double Materials::get_xi_nu_sigma_f (
   const unsigned int from_group,
@@ -559,7 +550,7 @@ double Materials::get_xi_nu_sigma_f (
 }
 
 /**
- *
+ * @brief Get the fission production cross section nu*sigma_f (1/cm).
  */
 double Materials::get_nu_sigma_f (
   const unsigned int group,
@@ -573,7 +564,7 @@ double Materials::get_nu_sigma_f (
 }
 
 /**
- *
+ * @brief Get the fission cross section sigma_f (1/cm).
  */
 double Materials::get_sigma_f (const unsigned int group,
   const unsigned int mat) const
@@ -584,7 +575,7 @@ double Materials::get_sigma_f (const unsigned int group,
 }
 
 /**
- *
+ * @brief Get chi(to_group) * nu_sigma_f(from_group) for every material.
  */
 std::vector<double> Materials::get_xi_nu_sigma_f (const unsigned int from_group,
   const unsigned int to_group) const
@@ -600,7 +591,7 @@ std::vector<double> Materials::get_xi_nu_sigma_f (const unsigned int from_group,
 }
 
 /**
- *
+ * @brief Get nu*sigma_f of an energy group for every material.
  */
 std::vector<double> Materials::get_nu_sigma_f (const unsigned int group) const
 {
@@ -613,7 +604,7 @@ std::vector<double> Materials::get_nu_sigma_f (const unsigned int group) const
 }
 
 /**
- *
+ * @brief Get the scattering cross section from @p from_group to @p to_group (1/cm).
  */
 double Materials::get_sigma_s (
   const unsigned int from_group,
@@ -627,7 +618,7 @@ double Materials::get_sigma_s (
 }
 
 /**
- *
+ * @brief Get the diffusion coefficient D = 1 / (3 * sigma_tr) (cm).
  */
 double Materials::get_diffusion_coefficient (
   const unsigned int group,
@@ -649,7 +640,7 @@ void Materials::set_sigma_f (
 }
 
 /**
- *
+ * @brief Set nu*sigma_f of an energy group in one material.
  */
 void Materials::set_nu_sigma_f (
   const double nu_sigma_f_coeff,
@@ -662,20 +653,7 @@ void Materials::set_nu_sigma_f (
 }
 
 /**
- *
- */
-void Materials::set_chi (
-  const double chi_coeff,
-  const unsigned int group,
-  const unsigned int mat)
-{
-  AssertIndexRange(group, chi.size());
-  AssertIndexRange(mat, chi[group].size());
-  chi[group][mat] = chi_coeff;
-}
-
-/**
- *
+ * @brief Set the @p from_group -> @p to_group scattering cross section of one material.
  */
 void Materials::set_sigma_s (const double sigma_s_coeff,
   const unsigned int from_group,
@@ -689,7 +667,7 @@ void Materials::set_sigma_s (const double sigma_s_coeff,
 }
 
 /**
- *
+ * @brief Set the removal cross section of an energy group in one material.
  */
 void Materials::set_sigma_r (const double sigma_r_coeff,
   unsigned int group,
@@ -701,7 +679,7 @@ void Materials::set_sigma_r (const double sigma_r_coeff,
 }
 
 /**
- *
+ * @brief Set the transport cross section of an energy group in one material.
  */
 void Materials::set_sigma_tr (
   const double sigma_tr_coeff,
@@ -714,7 +692,7 @@ void Materials::set_sigma_tr (
 }
 
 /**
- *
+ * @brief Set the total cross section of an energy group in one material.
  */
 void Materials::set_sigma_t (
   const double sigma_t_coeff,
@@ -737,7 +715,10 @@ void Materials::change_mat_value (std::vector<unsigned int> material_changing)
 }
 
 /**
- *
+ * @brief Volume-weighted rod cusping treatment (Rod_Cusping_Method = volhom).
+ * Append, or overwrite, material @p new_mat with the linear mix
+ * frac * mat_bar + (1 - frac) * mat_no_bar, and assign it to the cell with
+ * user index @p user_index. Two energy groups only.
  */
 void Materials::create_new_mixed_mat (const unsigned int new_mat,
   const double frac,
@@ -829,7 +810,11 @@ void Materials::create_new_mixed_mat (const unsigned int new_mat,
 }
 
 /**
+ * @brief Flux-weighted rod cusping treatment (Rod_Cusping_Method = fluxwei).
  *
+ * As create_new_mixed_mat(), but weights the rodded and unrodded materials by
+ * the local fluxes @p flux_bar and @p flux_nobar as well as by @p frac.
+ * Two energy groups only.
  */
 void Materials::create_new_mixed_mat_flux (
   const unsigned int new_mat,
@@ -1013,35 +998,6 @@ void Materials::modify_xsec (
 }
 
 /**
- *  TODO HERE oR IN PERTURBATION?
- */
-void Materials::modify_xsec_all (
-  std::string xsec_type,
-  unsigned int mat,
-  std::vector<std::vector<double>> &new_xsec)
-{
-
-  AssertRelease(xsec_type == "all", "This function is for change all xsecs");
-
-  for (unsigned int ng = 0; ng < n_groups; ng++)
-  {
-    // sigma t
-    sigma_tr[ng][mat] = new_xsec[0][ng];
-    // sigma_a
-    sigma_r[ng][mat] = new_xsec[1][ng];
-    // nu*sigma_f
-    double nu = nu_sigma_f[ng][mat] / sigma_f[ng][mat];
-    sigma_f[ng][mat] = new_xsec[2][ng];
-    nu_sigma_f[ng][mat] = nu * sigma_f[ng][mat];
-
-  }
-  // sigma_s
-  sigma_s[0][1][mat] = new_xsec[3][0];
-
-  return;
-}
-
-/**
  * FIXME Is this function necessary?
  */
 void Materials::create_new_added_mat (
@@ -1093,7 +1049,9 @@ void Materials::create_new_added_mat (
 }
 
 /**
- *
+ * @brief Add @p delta_xsec (one value per energy group) to a cross section of
+ * material @p mat. @p xsec_type is "sigma_f" or "sigma_a"; for
+ * "sigma_f" nu is held constant so that sigma_f follows nu_sigma_f.
  */
 void Materials::add_perturbation_xsec (
   std::string xsec_type,
@@ -1125,7 +1083,7 @@ void Materials::add_perturbation_xsec (
 }
 
 /**
- *
+ * @brief Add a per-group @p delta_xsec to a cross section of every material.
  */
 void Materials::add_perturbation_xsec (std::string xsec_type,
   std::vector<double> &delta_xsec)
@@ -1158,7 +1116,7 @@ void Materials::add_perturbation_xsec (std::string xsec_type,
 }
 
 /**
- *
+ * @brief Add the same @p coeff to a cross section of every material and group.
  */
 void Materials::add_perturbation_xsec (
   std::string xsec_type,
@@ -1191,7 +1149,8 @@ void Materials::add_perturbation_xsec (
 }
 
 /**
- *
+ * @brief Undo the matching add_perturbation_xsec() on material @p mat,
+ * restoring the unperturbed cross sections.
  */
 void Materials::remove_perturbation_xsec (std::string xsec_type,
   unsigned int mat,
@@ -1222,7 +1181,7 @@ void Materials::remove_perturbation_xsec (std::string xsec_type,
 }
 
 /**
- *
+ * @brief Undo the matching per-group add_perturbation_xsec() on every material.
  */
 void Materials::remove_perturbation_xsec (std::string xsec_type,
   std::vector<double> &delta_xsec)
@@ -1255,7 +1214,7 @@ void Materials::remove_perturbation_xsec (std::string xsec_type,
 }
 
 /**
- *
+ * @brief Undo the matching add_perturbation_xsec() on every material.
  */
 void Materials::remove_perturbation_xsec (
   std::string xsec_type,
@@ -1289,7 +1248,7 @@ void Materials::remove_perturbation_xsec (
 }
 
 /**
- *
+ * @brief Parse a two-group .xs2g cross-section file (XSEC_Type = XS2G).
  */
 void Materials::parse_xsec_2g (const std::string &xs_file,
   const std::vector<unsigned int> &n_assemblies_per_dim,
@@ -2756,46 +2715,6 @@ template <>
 
     return materials_table;
   }
-
-/**
- * @brief Check if the cell in position (pos_x, pos_y, pos_z) is fuel.
- * It also advances an index if the cell is a hole or the reflector.
- */
-bool Materials::is_fuel (const unsigned int pos_x,
-  const unsigned int pos_y,
-  const unsigned int,
-  unsigned int &index) const
-{
-  if (listen_to_material_id)
-    return true;
-  if (geometry_matrix[pos_y][pos_x] == 0)
-  {
-    return false;
-  }
-// else if (geometry_matrix[pos_y][pos_x] == 2)
-// {
-//   index++;
-//   return false;
-// }
-  else if (materials_vector_with_holes[index]
-           == static_cast<unsigned int>(-1))
-  {
-    index++;
-    return false;
-  }
-
-  return true;
-}
-
-/**
- * @brief Check if the cell in position (pos_x, pos_y, pos_z) is reflector.
- */
-bool Materials::is_reflector (const unsigned int pos_x,
-  const unsigned int pos_y,
-  const unsigned int) const
-{
-  return (geometry_matrix[pos_y][pos_x] == 2);
-}
 
 /**
  * @brief Return the plane number where the cell_index pertains

@@ -54,13 +54,9 @@ template <int dim>
     const unsigned int /*outer_material*/);
 
 /**
- *
- */
-template <int dim>
-  void print_pin (const Triangulation<dim> & tria);
-
-/**
- *
+ * @brief Attach a cylindrical manifold to every pin in @p tria so that the
+ *        fuel/clad boundaries stay curved under refinement. Manifold ids are
+ *        handed out from @p first_manifold onwards, one per pin type.
  */
 template <int dim>
   void
@@ -71,7 +67,9 @@ template <int dim>
     const unsigned int first_manifold = 10);
 
 /**
- *
+ * @brief Refine an assembly triangulation @p n_ref times, either uniformly or
+ *        only around the pin boundaries, according to @p refinement_model
+ *        ("local" or "uniform").
  */
 template <int dim>
   void
@@ -88,7 +86,9 @@ double calculate_effective_radius (
   const unsigned int n_refinements);
 
 /**
- *
+ * @brief Stack the 2D plane triangulations in @p tria_in into the 3D assembly
+ *        @p tria_out, giving each plane the axial thickness listed in
+ *        @p z_lengths.
  */
 template <int dim>
   void create_assembly (Triangulation<dim> & tria_out,
@@ -97,7 +97,8 @@ template <int dim>
     const unsigned int n_assemblies_plane);
 
 /**
- *
+ * @brief Attach the pin manifolds and then refine, in the order the two steps
+ *        have to happen so that new vertices land on the curved boundaries.
  */
 template <int dim>
   void set_manifold_and_refine (Triangulation<dim> & tria,
@@ -108,7 +109,10 @@ template <int dim>
     const std::string refinement_model);
 
 /**
- *
+ * @brief Set the standard boundary ids on a rectangular triangulation spanning
+ *        @p p1 to @p p2, so that the six faces can be given different boundary
+ *        conditions. @p epsilon is the tolerance used to decide whether a face
+ *        lies on a given side.
  */
 template <int dim>
   void colorize_rectangular_triangulation (Triangulation<dim> & tria,
@@ -117,7 +121,8 @@ template <int dim>
     double epsilon);
 
 /**
- *
+ * @brief Reserved for a future extrusion helper; the declaration below is
+ *        commented out and nothing uses it yet.
  */
 //template <int dim>
 //  void extrude (
@@ -125,13 +130,15 @@ template <int dim>
 //    Triangulation<dim> & /* tria_results */,
 //    const std::vector<std::vector<double> > & /* z_lengths */);
 /**
- *
+ * @brief Print the area of every pin in @p tria, used to check that
+ *        calculate_effective_radius() preserved the fuel area after refinement.
  */
 template <int dim>
   void pin_area (const Triangulation<dim> & tria);
 
 /**
- *
+ * @brief Build the triangulation for a Composed geometry, assembling the
+ *        planes and assemblies described by @p geom into @p tria.
  */
 template <int dim>
   void make_composed_geometry (InputGeom & geom,

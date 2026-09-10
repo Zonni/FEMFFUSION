@@ -50,10 +50,6 @@
 #include "../matrix_operators/matrix_operators_petsc.h"
 #include "../static_diffusion.h"
 
-/**
- *
- */
-
 using namespace dealii;
 
 template <int dim, int n_fe_degree>

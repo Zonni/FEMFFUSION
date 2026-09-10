@@ -65,7 +65,8 @@ void calculate_precursors_factor (
 }
 
 /**
- *
+ * @brief Constructor: keep references to the DoFHandler and constraints; no
+ *        storage is allocated until reinit().
  */
 template <int dim, int n_fe_degree>
   NoiseAMatrix<dim, n_fe_degree>::NoiseAMatrix (
@@ -80,7 +81,8 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Allocate and assemble the complex noise operator A(omega) for this
+ * @p materials, complex perturbation @p pert and boundary configuration.
  */
 template <int dim, int n_fe_degree>
   void NoiseAMatrix<dim, n_fe_degree>::reinit (
@@ -150,7 +152,7 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @Calculate A factor
  */
 template <int dim, int n_fe_degree>
   void NoiseAMatrix<dim, n_fe_degree>::calculate_A_factor (
@@ -184,7 +186,8 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief non_diagonal setup: assemble only the diagonal blocks, keep the
+ * coupling blocks matrix-free.
  */
 template <int dim, int n_fe_degree>
   void NoiseAMatrix<dim, n_fe_degree>::reinit_non_diagonal (
@@ -292,7 +295,7 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief full_matrixfree setup: keep every block matrix-free.
  */
 template <int dim, int n_fe_degree>
   void NoiseAMatrix<dim, n_fe_degree>::reinit_full_matrixfree (
@@ -424,7 +427,7 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Assemble only the diagonal blocks of A(omega).
  */
 template <int dim, int n_fe_degree>
   void NoiseAMatrix<dim, n_fe_degree>::assemble_diagonal_matrices (
@@ -571,7 +574,12 @@ template <int dim, int n_fe_degree>
   }
 
 /**
+ * @brief Assemble every block of A(omega) as a PETSc sparse matrix.
  *
+ * This is the steady-state transport operator plus the frequency term
+ * i*omega/v on the diagonal, so the result is complex and is stored in the
+ * equivalent real form described in
+ * TransportMatrixComplexBase::is_block_real().
  */
 template <int dim, int n_fe_degree>
   void NoiseAMatrix<dim, n_fe_degree>::assemble_full_matrices (
@@ -739,7 +747,7 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Bytes held by this operator, real and imaginary blocks included.
  */
 template <int dim, int n_fe_degree>
   std::size_t NoiseAMatrix<dim, n_fe_degree>::memory_consumption () const
@@ -774,7 +782,7 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Free the allocated blocks and matrix-free operators of this operator.
  */
 template <int dim, int n_fe_degree>
   void NoiseAMatrix<dim, n_fe_degree>::clear ()
@@ -848,7 +856,8 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Allocate and assemble the matrix associated to this materials and fission
+ * cross sections.
  */
 template <int dim, int n_fe_degree>
   void NoiseBMatrix<dim, n_fe_degree>::reinit (
@@ -989,7 +998,7 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @Calculate B factor
  */
 template <int dim, int n_fe_degree>
   void NoiseBMatrix<dim, n_fe_degree>::calculate_B_factor (
@@ -1037,7 +1046,7 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief
  */
 template <int dim, int n_fe_degree>
   void NoiseBMatrix<dim, n_fe_degree>::assemble_full_rhs_cell_wise (
@@ -1111,7 +1120,10 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Assemble the noise source contributed by a vibrating boundary between
+ * two materials, integrating over the faces that move rather than over
+ * cell volumes. Used by the Mechanical_Vibration perturbations on
+ * rectangular grids.
  */
 template <int dim, int n_fe_degree>
   void NoiseBMatrix<dim, n_fe_degree>::assemble_full_rhs_borders (
@@ -1313,7 +1325,7 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief
  */
 template <int dim, int n_fe_degree>
   std::size_t NoiseBMatrix<dim, n_fe_degree>::memory_consumption () const
@@ -1337,7 +1349,7 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Free the allocated blocks and matrix-free operators of this operator.
  */
 template <int dim, int n_fe_degree>
   void NoiseBMatrix<dim, n_fe_degree>::clear ()
