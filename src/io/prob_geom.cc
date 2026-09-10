@@ -9,6 +9,8 @@
 #include <deal.II/base/timer.h>
 #include <deal.II/base/point.h>
 
+#include <deal.II/grid/cell_data.h>
+#include <deal.II/grid/grid_tools_topology.h>
 #include <deal.II/grid/tria.h>
 #include <deal.II/grid/tria_accessor.templates.h>
 #include <deal.II/grid/tria_accessor.h>
@@ -112,7 +114,8 @@ template <int dim, int spacedim>
 
     // reorder the cells to ensure that they satisfy the convention for
     // edge and face directions
-    GridReordering<dim, spacedim>::reorder_cells(cells, true);
+    // GridReordering was removed in deal.II 9.8.
+    GridTools::consistently_order_cells(cells);
     result.clear();
     result.create_triangulation(vertices, cells, subcell_data);
 
@@ -858,7 +861,7 @@ template <int dim>
             }
             default:
               {
-              Assert(false, ExcNotImplemented())
+              Assert(false, ExcNotImplemented());
               break;
             }
           }

@@ -1060,8 +1060,8 @@ template <int dim, int n_fe_degree>
       poison_mf_blocks_real[row / 2]->vmult_add(dst, src);
     else // full_allocated
     {
-      PETScWrappers::MPI::Vector dst_vec(comm, dst.size(), dst.local_size());
-      PETScWrappers::MPI::Vector src_vec(comm, src.size(), src.local_size());
+      PETScWrappers::MPI::Vector dst_vec(comm, dst.size(), dst.locally_owned_size());
+      PETScWrappers::MPI::Vector src_vec(comm, src.size(), src.locally_owned_size());
       copy_to_Vector(src_vec, src);
       if (is_block_real(row, col))
       {
@@ -1079,8 +1079,8 @@ template <int dim, int n_fe_degree>
       }
       // dst = dst_vec;
       LinearAlgebra::ReadWriteVector<double> rwv(dst_vec.locally_owned_elements());
-      rwv.import(dst_vec, VectorOperation::insert);
-      dst.import(rwv, VectorOperation::insert);
+      rwv.import_elements(dst_vec, VectorOperation::insert);
+      dst.import_elements(rwv, VectorOperation::insert);
     }
   }
 
@@ -1120,8 +1120,8 @@ template <int dim, int n_fe_degree>
       poison_mf_blocks_real[row / 2]->vmult(dst, src);
     else
     {
-      PETScWrappers::MPI::Vector dst_vec(comm, dst.size(), dst.local_size());
-      PETScWrappers::MPI::Vector src_vec(comm, src.size(), src.local_size());
+      PETScWrappers::MPI::Vector dst_vec(comm, dst.size(), dst.locally_owned_size());
+      PETScWrappers::MPI::Vector src_vec(comm, src.size(), src.locally_owned_size());
       copy_to_Vector(src_vec, src);
       if (is_block_real(row, col))
       {
@@ -1141,8 +1141,8 @@ template <int dim, int n_fe_degree>
       //dst = dst_vec;
 
       LinearAlgebra::ReadWriteVector<double> rwv(dst_vec.locally_owned_elements());
-      rwv.import(dst_vec, VectorOperation::insert);
-      dst.import(rwv, VectorOperation::insert);
+      rwv.import_elements(dst_vec, VectorOperation::insert);
+      dst.import_elements(rwv, VectorOperation::insert);
     }
   }
 
@@ -1792,8 +1792,8 @@ template <int dim, int n_fe_degree>
     }
     else
     {
-      PETScWrappers::MPI::Vector dst_vec(comm, dst.size(), dst.local_size());
-      PETScWrappers::MPI::Vector src_vec(comm, src.size(), src.local_size());
+      PETScWrappers::MPI::Vector dst_vec(comm, dst.size(), dst.locally_owned_size());
+      PETScWrappers::MPI::Vector src_vec(comm, src.size(), src.locally_owned_size());
       copy_to_Vector(src_vec, src);
       if (is_block_real(row, col))
       {
@@ -1811,8 +1811,8 @@ template <int dim, int n_fe_degree>
       }
       //      dst = dst_vec;
       LinearAlgebra::ReadWriteVector<double> rwv(dst.locally_owned_elements());
-      rwv.import(dst_vec, VectorOperation::insert);
-      dst.import(rwv, VectorOperation::insert);
+      rwv.import_elements(dst_vec, VectorOperation::insert);
+      dst.import_elements(rwv, VectorOperation::insert);
 
     }
   }
@@ -1848,8 +1848,8 @@ template <int dim, int n_fe_degree>
     }
     else
     {
-      PETScWrappers::MPI::Vector dst_vec(comm, dst.size(), dst.local_size());
-      PETScWrappers::MPI::Vector src_vec(comm, src.size(), src.local_size());
+      PETScWrappers::MPI::Vector dst_vec(comm, dst.size(), dst.locally_owned_size());
+      PETScWrappers::MPI::Vector src_vec(comm, src.size(), src.locally_owned_size());
       copy_to_Vector(src_vec, src);
 
       if (is_block_real(row, col))
@@ -1868,8 +1868,8 @@ template <int dim, int n_fe_degree>
       }
       //dst = dst_vec;
       LinearAlgebra::ReadWriteVector<double> rwv(dst_vec.locally_owned_elements());
-      rwv.import(dst_vec, VectorOperation::insert);
-      dst.import(rwv, VectorOperation::insert);
+      rwv.import_elements(dst_vec, VectorOperation::insert);
+      dst.import_elements(rwv, VectorOperation::insert);
     }
 
   }

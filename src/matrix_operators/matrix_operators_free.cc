@@ -572,11 +572,11 @@ template <int dim, int n_fe_degree, typename number>
     matfree_data.initialize_dof_vector(src_vec);
 
     LinearAlgebra::ReadWriteVector<double> rwv(src_vec.locally_owned_elements());
-    rwv.import(src, VectorOperation::insert);
-    src_vec.import(rwv, VectorOperation::insert);
+    rwv.import_elements(src, VectorOperation::insert);
+    src_vec.import_elements(rwv, VectorOperation::insert);
 
-    //rwv.import(dst, VectorOperation::insert);
-    //dst_vec.import(rwv, VectorOperation::insert);
+    //rwv.import_elements(dst, VectorOperation::insert);
+    //dst_vec.import_elements(rwv, VectorOperation::insert);
     apply_on_row_index = row_dst;
 
     if (boundary_req)
@@ -1250,11 +1250,11 @@ template <int dim, int n_fe_degree, typename number>
 
     // src_vec = src
     LinearAlgebra::ReadWriteVector<double> rwv(src_vec.locally_owned_elements());
-    rwv.import(src, VectorOperation::insert);
-    src_vec.import(rwv, VectorOperation::insert);
+    rwv.import_elements(src, VectorOperation::insert);
+    src_vec.import_elements(rwv, VectorOperation::insert);
     // dst_vec = dst
-    // rwv.import(dst, VectorOperation::insert);
-    dst_vec.import(rwv, VectorOperation::insert);
+    // rwv.import_elements(dst, VectorOperation::insert);
+    dst_vec.import_elements(rwv, VectorOperation::insert);
 
     if (boundary_req)
     {

@@ -14,6 +14,7 @@
 #include <deal.II/base/geometry_info.h>
 #include <deal.II/base/index_set.h>
 
+#include <deal.II/grid/cell_data.h>
 #include <deal.II/grid/tria.h>
 #include <deal.II/grid/grid_generator.h>
 #include <deal.II/grid/tria_accessor.h>
@@ -1687,8 +1688,8 @@ template <int dim>
       maxp = std::max(maxp, cell->vertex(v)[coord]);
       minp = std::min(minp, cell->vertex(v)[coord]);
     }
-    Assert(maxp >= 0.0, ExcMessage(" "))
-    Assert(minp >= 0.0, ExcMessage(" "))
+    Assert(maxp >= 0.0, ExcMessage(" "));
+    Assert(minp >= 0.0, ExcMessage(" "));
   }
 
 template void getMaxMinVertex (
