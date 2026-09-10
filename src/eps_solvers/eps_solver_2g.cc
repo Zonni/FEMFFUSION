@@ -29,7 +29,8 @@
 using namespace dealii;
 
 /**
- *
+ * @brief Construct the two-group eigenvalue solver from the transport and
+ *        fission operators.
  */
 template <int dim, int n_fe_degree>
   SolverEPS2G<dim, n_fe_degree>::SolverEPS2G (
@@ -110,7 +111,7 @@ template <int dim, int n_fe_degree>
 
     // Create the "Shell" Matrix
     // (the context will be a pointer to this Solver Object)
-    MatCreateShell(comm, n_dofs_local, n_dofs, n_dofs, n_dofs,
+    MatCreateShell(comm, n_dofs_local, n_dofs_local, n_dofs, n_dofs,
       this,
       &shell_mat);
     MatShellSetOperation(shell_mat, MATOP_MULT,
@@ -179,7 +180,7 @@ template <int dim, int n_fe_degree>
     {
       phi_adj.resize(n_eigenvalues);
       for (unsigned int eig = 0; eig < n_eigenvalues; ++eig)
-        phi_adj[eig].reinit(n_groups, comm, n_dofs_local, n_dofs);
+        phi_adj[eig].reinit(n_groups, comm, n_dofs, n_dofs_local);
 
       if (adjoint_solver == "slepc")
         compute_adjoint_slepc(eigenvalues, phi_adj);
@@ -211,7 +212,7 @@ template <int dim, int n_fe_degree>
     std::vector<PETScWrappers::MPI::Vector> vec_aux(n_eigenvalues);
     for (unsigned int eig = 0; eig < n_eigenvalues; ++eig)
     {
-      vec_aux[eig].reinit(comm, n_dofs_local, n_dofs);
+      vec_aux[eig].reinit(comm, n_dofs, n_dofs_local);
       vec_aux[eig] = phi[eig].block(0);
     }
 
@@ -223,8 +224,8 @@ template <int dim, int n_fe_degree>
       n_eigenvalues, n_eigenvalues);
     std::vector<double> eigval(n_eigenvalues);
     PETScWrappers::MPI::Vector inter, prod;
-    inter.reinit(comm, n_dofs_local, n_dofs);
-    prod.reinit(comm, n_dofs_local, n_dofs);
+    inter.reinit(comm, n_dofs, n_dofs_local);
+    prod.reinit(comm, n_dofs, n_dofs_local);
     for (unsigned int j = 0; j < n_eigenvalues; ++j)
     {
       M.vmult(0, 1, inter, vec_aux[j]);
@@ -241,15 +242,23 @@ template <int dim, int n_fe_degree>
 
     // Compute phi0 initial
     PETScWrappers::MPI::Vector phi1_initial;
-    phi1_initial.reinit(comm, n_dofs_local, n_dofs);
+    phi1_initial.reinit(comm, n_dofs, n_dofs_local);
 
     for (unsigned int k = 0; k < n_eigenvalues; ++k)
     {
       phi1_initial = 0.0;
 
-      for (unsigned int i = 0; i < n_dofs; ++i)
+      // Only touch the rows this process owns, and accumulate the
+      // contribution of every eigenvector instead of overwriting it.
+      const IndexSet &owned = phi1_initial.locally_owned_elements();
+      for (IndexSet::ElementIterator it = owned.begin(); it != owned.end();
+          ++it)
+      {
+        double val = 0.0;
         for (unsigned int j = 0; j < n_eigenvalues; ++j)
-          phi1_initial[i] = vec_aux[j][i] * eigvec(j, k);
+          val += vec_aux[j][*it] * eigvec(j, k);
+        phi1_initial[*it] = val;
+      }
 
       phi1_initial.compress(VectorOperation::insert);
 
@@ -328,7 +337,9 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief One fixed-point sweep of the adjoint two-group iteration: given the
+ *        eigenvalue @p eigen and the direct flux @p phi0, update the adjoint
+ *        fluxes and return the new normalisation constant in @p cp1.
  */
 template <int dim, int n_fe_degree>
   PetscErrorCode SolverEPS2G<dim, n_fe_degree>::apply_fix_point (double eigen,
@@ -541,7 +552,8 @@ template <int dim, int n_fe_degree>
     return 0;
   }
 /**
- *
+ * @brief Re-orthonormalise a set of vectors with a modified Gram-Schmidt
+ *        sweep.
  */
 template <int dim, int n_fe_degree>
   PetscErrorCode SolverEPS2G<dim, n_fe_degree>::gram_schmidt_mod (
@@ -588,7 +600,8 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Bi-orthogonalise the direct modes against the adjoint ones, so that
+ *        phiadj[i] * phi[j] = delta_ij.
  */
 template <int dim, int n_fe_degree>
   PetscErrorCode SolverEPS2G<dim, n_fe_degree>::gram_schmidt_bior (

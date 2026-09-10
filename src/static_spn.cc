@@ -695,7 +695,7 @@ template <int dim, int n_fe_degree>
 
     // Print the Eigenvalues calculated
     cout << std::setprecision(6) << "   The eigenvalues are:" << "     Time = "
-         << timer.cpu_time()
+         << timer.wall_time()
          << " s." << std::endl;
     for (unsigned int i = 0; i < eigenvalues.size(); ++i)
       cout << "      K" << i << " : " << eigenvalues[i] << std::endl;
@@ -756,7 +756,8 @@ template <int dim, int n_fe_degree>
       {
         flux_serial[m1][eig].reinit(n_groups, n_dofs);
         for (unsigned int g = 0; g < n_groups; g++)
-          flux_serial[m1][eig].block(g) = phi[m1][eig].block(g);
+          copy_to_Vector_all(flux_serial[m1][eig].block(g),
+            phi[m1][eig].block(g));
       }
     }
 
@@ -766,7 +767,7 @@ template <int dim, int n_fe_degree>
       print_logo(out);
       print_vector_in_file(eigenvalues, out, "The Eigenvalues are: \n", false, 7);
       out << "Problem File: " << input_file << "\n";
-      print_in_file(timer.cpu_time(), out, "CPU Time: ", 4);
+      print_in_file(timer.wall_time(), out, "Wall Time: ", 4);
       out << "Equations: " << "SP" << n_moments * 2 - 1 << "\n";
       if (geo_type == "Composed")
       {
@@ -1047,7 +1048,8 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Write the converged static solution in the form the frequency-domain
+ *        noise solver expects as its steady state (Output_To_Noise).
  */
 template <int dim, int n_fe_degree>
   void
@@ -1100,7 +1102,7 @@ template <int dim, int n_fe_degree>
       perturbation.mechanical_vibration_static();
     }
 
-    cout << "   Grid Done." << " Time = " << timer.cpu_time() << " s."
+    cout << "   Grid Done." << " Time = " << timer.wall_time() << " s."
          << std::endl;
     cout << "      Equations:  SP" << n_moments * 2 - 1 << std::endl;
     cout << "      Number of energy groups: " << n_groups << std::endl;
@@ -1140,7 +1142,7 @@ template <int dim, int n_fe_degree>
 
     cout << "   Matrices assembled and sent to " + solver_type + " solver"
          << " Time = "
-         << timer.cpu_time() << " s." << std::endl;
+         << timer.wall_time() << " s." << std::endl;
 
     // Get Maximum memory
     PetscLogDouble memory;

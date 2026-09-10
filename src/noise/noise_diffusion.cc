@@ -340,7 +340,7 @@ template <int dim, int n_fe_degree>
 
     complex_solver.solve(system_rhs, delta_phi);
 
-    cout << "   Complex system solved. It took " << timer_solve.cpu_time()
+    cout << "   Complex system solved. It took " << timer_solve.wall_time()
     << " s and "
     << complex_solver.n_ksp_iterations << " iterations to solve the linear system."
     << std::endl;
@@ -687,14 +687,14 @@ template <int dim, int n_fe_degree>
 
     cout << "      Number of DoFs per block: " << n_dofs << std::endl;
     cout << "      Number of Total DoFs: " << n_dofs * n_blocks << std::endl;
-    cout << "   Matrices assembled. " << " Time = " << timer.cpu_time() << " s."
+    cout << "   Matrices assembled. " << " Time = " << timer.wall_time() << " s."
          << std::endl;
 
     verbose_cout << "  solve... " << std::flush;
     solve();
     verbose_cout << "  Done! " << std::endl;
 
-    cout << "   Complex system solved. " << " Time = " << timer.cpu_time()
+    cout << "   Complex system solved. " << " Time = " << timer.wall_time()
          << " s."
          << std::endl;
     PetscMemoryGetMaximumUsage(&memory);

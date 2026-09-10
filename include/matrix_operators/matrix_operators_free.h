@@ -58,7 +58,8 @@ template <int dim, int n_fe_degree, typename number>
     MassOperator (dealii::MatrixFree<dim, number> &matfree_data);
 
     /**
-     *
+     * @brief Release the material coefficients and the cached diagonal, leaving
+     *        the operator in the state it had before reinit().
      */
     void clear ();
 
@@ -228,6 +229,10 @@ template <int dim, int n_fe_degree, typename number>
     // ROM - LUPOD
     unsigned int apply_on_row_index;
 
+    // Scratch vectors for the PETSc-vector overloads of vmult. They are
+    // allocated once on first use instead of on every product.
+    mutable ParallelVector tmp_src, tmp_dst;
+
   };
 
 // TODO Make a common base class that initializes all the common parameters that use the
@@ -243,7 +248,8 @@ template <int dim, int n_fe_degree, typename number>
     PoissonOperator (dealii::MatrixFree<dim, number> &matfree_data);
 
     /**
-     *
+     * @brief Release the material coefficients and the cached inverse diagonal.
+     *        Overrides MatrixFreeOperators::Base::clear().
      */
      void clear () override;
 
@@ -358,7 +364,9 @@ template <int dim, int n_fe_degree, typename number>
       const Vec &src) const;
 
     /**
-     *
+     * @brief Compute and cache the inverse diagonal of the operator, which the
+     *        diagonal and Gauss-Seidel preconditioners need. Overrides
+     *        MatrixFreeOperators::Base::compute_diagonal().
      */
     void compute_diagonal () override;
 
@@ -378,7 +386,9 @@ template <int dim, int n_fe_degree, typename number>
       const std::pair<unsigned int, unsigned int> &cell_range) const;
 
     /**
-     *
+     * @brief MatrixFree cell kernel that evaluates a single row of the operator
+     *        over @p cell_range, used by the vmult_add_row() path where only one
+     *        entry of the product is wanted.
      */
     void cell_local_apply_row (
       const dealii::MatrixFree<dim, number> &matfree_data,
@@ -397,7 +407,8 @@ template <int dim, int n_fe_degree, typename number>
       const std::pair<unsigned int, unsigned int> &face_range) const;
 
     /**
-     *
+     * @brief MatrixFree cell kernel that accumulates the operator diagonal over a
+     *        cell range. Called by compute_diagonal().
      */
     void local_compute_diagonal (const MatrixFree<dim, number> &data,
       ParallelVector &dst,
@@ -421,6 +432,10 @@ template <int dim, int n_fe_degree, typename number>
     const AffineConstraints<double> *constraints;
 
     unsigned int apply_on_row_index;
+
+    // Scratch vectors for the PETSc-vector overloads of vmult. They are
+    // allocated once on first use instead of on every product.
+    mutable ParallelVector tmp_src, tmp_dst;
 
   };
 

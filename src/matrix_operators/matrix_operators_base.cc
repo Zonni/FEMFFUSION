@@ -91,7 +91,7 @@ PetscErrorCode get_enum_from_options (const std::string &keyword,
 }
 
 /**
- *
+ * @brief Constructor
  */
 template <int dim, int n_fe_degree>
   TransportMatrixBase<dim, n_fe_degree>::TransportMatrixBase (
@@ -111,7 +111,9 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Free every allocated block and matrix-free operator. Which structures
+ * exist depends on the MatrixFreeType, so the blocks must be released
+ * through this method rather than deleted directly.
  */
 template <int dim, int n_fe_degree>
   void TransportMatrixBase<dim, n_fe_degree>::clear ()
@@ -215,7 +217,10 @@ template <int dim, int n_fe_degree>
     return n_moments;
   }
 /**
+ * @brief Direct access to the assembled (i, j) block.
  *
+ * Only valid where the block is really allocated: any block in full_allocated
+ * mode, and only the diagonal blocks in non_diagonal mode. Aborts otherwise.
  */
 template <int dim, int n_fe_degree>
   PETScWrappers::MPI::SparseMatrix&
@@ -223,14 +228,21 @@ template <int dim, int n_fe_degree>
     unsigned int j)
   {
 
-    Assert(
-      matrixfree_type == full_allocated or ( i == j and matrixfree_type == non_diagonal),
-      ExcMessage("Block not accessible in this matrix-free mode"));
+    // AssertRelease, not Assert: in a release build an unallocated block used
+    // to be dereferenced as a null pointer and segfault deep inside PETSc.
+    AssertRelease(
+      matrixfree_type == full_allocated or (i == j and matrixfree_type == non_diagonal),
+      "Block (" + num_to_str(i) + ", " + num_to_str(j)
+      + ") is not assembled in this Matrix_Free_Type. Use full_allocated or"
+        " non_diagonal for solvers and preconditioners that need the"
+        " assembled blocks.");
     return *(matrix_blocks[i][j]);
   }
 
 /**
- *
+ * @brief Get the inverse of the diagonal of the (group, group) block, used to
+ * build the diagonal and Gauss-Seidel preconditioners. In
+ * full_matrixfree mode the diagonal is computed on first use and cached.
  */
 template <int dim, int n_fe_degree>
   void TransportMatrixBase<dim, n_fe_degree>::get_inv_diagonal (
@@ -276,7 +288,8 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Get the inverse of the diagonal of every diagonal block at once, one
+ * block of @p inv_mat per energy group / moment.
  */
 template <int dim, int n_fe_degree>
   void TransportMatrixBase<dim, n_fe_degree>::get_inv_diagonal (
@@ -294,7 +307,9 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief As the other get_inv_diagonal() overloads, but wrapped in a deal.II
+ * DiagonalMatrix so it can be handed straight to a solver as a
+ * preconditioner.
  */
 template <int dim, int n_fe_degree>
   void TransportMatrixBase<dim, n_fe_degree>::get_inv_diagonal (
@@ -429,7 +444,9 @@ template <int dim, int n_fe_degree>
     const PETScWrappers::MPI::BlockVector &src) const
   {
     AssertDimension(dst.n_blocks(), n_blocks);
-    PETScWrappers::MPI::BlockVector inter(src);
+    PETScWrappers::MPI::BlockVector inter;
+    inter.reinit(n_blocks, this->comm, n_dofs_block,
+      this->locally_owned_dofs.n_elements());
 
     vmult(inter, src);
     double val = dst * inter;
@@ -531,7 +548,11 @@ template <int dim, int n_fe_degree>
     const ParallelBlockVector &src) const
   {
     AssertDimension(dst.n_blocks(), n_blocks);
-    ParallelBlockVector inter(src);
+    ParallelBlockVector inter;
+    inter.reinit(n_blocks);
+    for (unsigned int b = 0; b < n_blocks; ++b)
+      inter.block(b).reinit(src.block(b), /*omit_zeroing_entries=*/false);
+    inter.collect_sizes();
 
     vmult(inter, src);
     double val = dst * inter;
@@ -545,7 +566,7 @@ template <int dim, int n_fe_degree>
 // ------------------ PETScWrappers::MPI::Vector ------------------- //
 // ----------------------------------------------------------------- //
 /**
- *
+ * @brief Single-block product: dst = A(row, col) * src.
  */
 template <int dim, int n_fe_degree>
   void TransportMatrixBase<dim, n_fe_degree>::vmult (const unsigned int row,
@@ -567,7 +588,7 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Single-block accumulation: dst += A(row, col) * src.
  */
 template <int dim, int n_fe_degree>
   void TransportMatrixBase<dim, n_fe_degree>::vmult_add (const unsigned int row,
@@ -614,7 +635,7 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief FIXME
  */
 template <int dim, int n_fe_degree>
   void TransportMatrixBase<dim, n_fe_degree>::vmult_row (
@@ -655,7 +676,7 @@ template <int dim, int n_fe_degree>
 // ------------------------------ Vec ------------------------------ //
 // ----------------------------------------------------------------- //
 /**
- *
+ * @brief Single-block product on raw PETSc vectors: dst = A(row, col) * src.
  */
 template <int dim, int n_fe_degree>
   void TransportMatrixBase<dim, n_fe_degree>::vmult (const unsigned int row,
@@ -681,7 +702,8 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Single-block accumulation on raw PETSc vectors:
+ * dst += A(row, col) * src.
  */
 template <int dim, int n_fe_degree>
   void TransportMatrixBase<dim, n_fe_degree>::vmult_add (const unsigned int row,
@@ -718,7 +740,9 @@ template <int dim, int n_fe_degree>
     AssertIndexRange(row, n_blocks);
     AssertIndexRange(col, n_blocks);
 
-    v1 = v2;
+    // Vec is a pointer typedef: plain assignment would alias the two handles
+    // and the product below would land in v2 instead of v1.
+    VecCopy(v2, v1);
 
     if ((matrixfree_type == non_diagonal
          or matrixfree_type == full_matrixfree)
@@ -738,7 +762,8 @@ template <int dim, int n_fe_degree>
 // ------------------------ Vector<double> ------------------------- //
 // ----------------------------------------------------------------- //
 /**
- *
+ * @brief Single-block accumulation on deal.II distributed vectors:
+ * dst += A(row, col) * src.
  */
 template <int dim, int n_fe_degree>
   void TransportMatrixBase<dim, n_fe_degree>::vmult_add (const unsigned int row,
@@ -769,7 +794,8 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Single-block product on deal.II distributed vectors:
+ * dst = A(row, col) * src.
  */
 template <int dim, int n_fe_degree>
   void TransportMatrixBase<dim, n_fe_degree>::vmult (const unsigned int row,
@@ -801,7 +827,11 @@ template <int dim, int n_fe_degree>
   }
 
 /**
+ * @brief Accumulate only row @p dst_row of the block product into the scalar
+ * @p dst: dst += (A(row, col) * src)[dst_row].
  *
+ * Used by the solvers that need one entry of the residual without forming the
+ * whole product.
  */
 template <int dim, int n_fe_degree>
   void TransportMatrixBase<dim, n_fe_degree>::vmult_add_row (
@@ -854,7 +884,7 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Get a  constant reference  SparseMatrix<double> to the block matrix.
  */
 template <int dim, int n_fe_degree>
   PETScWrappers::MPI::SparseMatrix&
@@ -945,7 +975,7 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief FIXME
  */
 template <int dim, int n_fe_degree>
   void FisionMatrixBase<dim, n_fe_degree>::vmult_row (
@@ -1074,7 +1104,9 @@ template <int dim, int n_fe_degree>
     const PETScWrappers::MPI::BlockVector &src) const
   {
     AssertDimension(dst.n_blocks(), n_blocks);
-    PETScWrappers::MPI::BlockVector inter(src);
+    PETScWrappers::MPI::BlockVector inter;
+    inter.reinit(n_blocks, this->comm, n_dofs_block,
+      this->locally_owned_dofs.n_elements());
 
     vmult(inter, src);
     double val = dst * inter;
@@ -1178,7 +1210,11 @@ template <int dim, int n_fe_degree>
     const ParallelBlockVector &src) const
   {
     AssertDimension(dst.n_blocks(), n_blocks);
-    ParallelBlockVector inter(src);
+    ParallelBlockVector inter;
+    inter.reinit(n_blocks);
+    for (unsigned int b = 0; b < n_blocks; ++b)
+      inter.block(b).reinit(src.block(b), /*omit_zeroing_entries=*/false);
+    inter.collect_sizes();
 
     vmult(inter, src);
     double val = dst * inter;
@@ -1253,7 +1289,7 @@ template <int dim, int n_fe_degree>
 // ------------------ PETScWrappers::MPI::Vector ------------------- //
 // ----------------------------------------------------------------- //
 /**
- *
+ * @brief Single-block product: dst = M(row, col) * src.
  */
 template <int dim, int n_fe_degree>
   void FisionMatrixBase<dim, n_fe_degree>::vmult (
@@ -1273,7 +1309,7 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Single-block accumulation: dst += M(row, col) * src.
  */
 template <int dim, int n_fe_degree>
   void FisionMatrixBase<dim, n_fe_degree>::vmult_add (
@@ -1293,7 +1329,8 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Accumulate only row @p dst_row of the block product into the scalar
+ * @p dst: dst += (M(row, col) * src)[dst_row].
  */
 template <int dim, int n_fe_degree>
   void FisionMatrixBase<dim, n_fe_degree>::vmult_add_row (
@@ -1356,7 +1393,8 @@ template <int dim, int n_fe_degree>
 // ------------------------ ParallelVector ------------------------- //
 // ----------------------------------------------------------------- //
 /**
- *
+ * @brief Single-block accumulation on raw PETSc vectors:
+ * dst += M(row, col) * src.
  */
 template <int dim, int n_fe_degree>
   void FisionMatrixBase<dim, n_fe_degree>::vmult_add (const unsigned int row,
@@ -1384,7 +1422,7 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Single-block product on raw PETSc vectors: dst = M(row, col) * src.
  */
 template <int dim, int n_fe_degree>
   void FisionMatrixBase<dim, n_fe_degree>::vmult (const unsigned int row,

@@ -177,7 +177,6 @@ template <int dim, int n_fe_degree>
     unsigned int max_iterations_ksp_oneblock;
     unsigned int n_iterations;
 
-    std::vector<PetscInt*> indx;
 
     int n_vec = 0;
     std::vector<PETScWrappers::MPI::BlockVector> big_Z;

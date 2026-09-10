@@ -227,7 +227,8 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Collect the snapshots the reduced basis is built from, dispatching on
+ *        ROM_Type_Snapshots to one of the get_snapshots_* variants below.
  */
 template <int dim, int n_fe_degree>
   void ROMKinetics<dim, n_fe_degree>::get_snapshots (
@@ -253,7 +254,7 @@ template <int dim, int n_fe_degree>
       _time_bank12.start();
       get_snapshots_bar(static_problem, _snapshots, 1);
       get_snapshots_bar(static_problem, _snapshots, 2);
-      std::cout << "Time bank 12: " << _time_bank12.cpu_time() << std::endl;
+      std::cout << "Time bank 12: " << _time_bank12.wall_time() << std::endl;
     }
     else if (t_snap == "bank6")
     {
@@ -344,7 +345,7 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Snapshots taken as the first eigenmodes of the static problem.
  */
 template <int dim, int n_fe_degree>
   void ROMKinetics<dim, n_fe_degree>::get_snapshots_modes (
@@ -366,7 +367,7 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Snapshots taken at a set of control-rod (bar) positions.
  */
 template <int dim, int n_fe_degree>
   void ROMKinetics<dim, n_fe_degree>::get_snapshots_bar (
@@ -418,7 +419,9 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Snapshots taken at control-rod positions chosen by improved
+ *        hypercube sampling, so the parameter space is covered more evenly than
+ *        with a uniform sweep.
  */
 template <int dim, int n_fe_degree>
   void ROMKinetics<dim, n_fe_degree>::get_snapshots_bar_ihs (
@@ -497,7 +500,8 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Snapshots taken along the prescribed time variation of the control
+ *        rods.
  */
 template <int dim, int n_fe_degree>
   void ROMKinetics<dim, n_fe_degree>::get_snapshots_bar_time_variation (
@@ -539,7 +543,8 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Snapshots taken along a ramp perturbation, using ROM_Slope_Up,
+ *        ROM_Slope_Down and ROM_Cut_Time.
  */
 template <int dim, int n_fe_degree>
   void ROMKinetics<dim, n_fe_degree>::get_snapshots_ramp (
@@ -615,9 +620,8 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
- *
- *
+ * @brief Snapshots taken along a ramp that also changes the cross sections of
+ *        the perturbed materials.
  */
 template <int dim, int n_fe_degree>
   void ROMKinetics<dim, n_fe_degree>::get_snapshots_ramp_change (ParameterHandler &prm,
@@ -697,7 +701,7 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Snapshots taken as static solutions at a set of fixed times.
  */
 template <int dim, int n_fe_degree>
   void ROMKinetics<dim, n_fe_degree>::get_snapshots_static_time (
@@ -739,8 +743,7 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
- *
+ * @brief Snapshots taken from a previously computed full-order transient.
  */
 template <int dim, int n_fe_degree>
   void ROMKinetics<dim, n_fe_degree>::get_snapshots_time_dyn (
@@ -793,7 +796,8 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Set up the time integration of the reduced system: allocate the
+ *        reduced matrices and initialise the PETSc TS object.
  */
 template <int dim, int n_fe_degree>
   void ROMKinetics<dim, n_fe_degree>::init_time_computation ()
@@ -1710,7 +1714,7 @@ template <int dim, int n_fe_degree>
 
     cout << "Type of perturbation: " << type_perturbation << std::endl
          << std::endl;
-    double time_get_snap = timer.cpu_time();
+    double time_get_snap = timer.wall_time();
 
     for (unsigned int rom = 0; rom < n_sets_snap; rom++)
     {
@@ -1718,7 +1722,7 @@ template <int dim, int n_fe_degree>
       step_rom = rom;
       cout << std::fixed
            << "   Compute POD basis...                CPU Time = "
-           << timer.cpu_time() << " s." << std::endl;
+           << timer.wall_time() << " s." << std::endl;
 
       if (rom > 0)
       {
@@ -1758,7 +1762,7 @@ template <int dim, int n_fe_degree>
 
       cout << std::fixed
            << "   Init time computation...                CPU Time = "
-           << timer.cpu_time() << " s." << std::endl;
+           << timer.wall_time() << " s." << std::endl;
       init_time_computation();
 
       if (rom == 0)
@@ -1789,7 +1793,7 @@ template <int dim, int n_fe_degree>
       //std::cout << "time_init_upd: " << time_init_upd << std::endl;
 
       verbose_cout << "   Solve the ROM system...                 CPU Time = "
-                   << timer.cpu_time()
+                   << timer.wall_time()
                    << " s." << std::endl;
 
       solve_system_petsc();
@@ -1797,7 +1801,7 @@ template <int dim, int n_fe_degree>
       MPI_Barrier(comm);
       verbose_cout << "   Post-processing time_step...   " << std::flush;
       postprocess_time_step();
-      verbose_cout << "         CPU Time = " << timer.cpu_time() << " s"
+      verbose_cout << "         CPU Time = " << timer.wall_time() << " s"
                    << std::endl;
 
       //verbose_cout << "   Postprocess_noise..." << std::flush;
@@ -1815,11 +1819,11 @@ template <int dim, int n_fe_degree>
 
     }
     cout << "            time_get_snap: " << time_get_snap << " s." << std::endl;
-    cout << "            time_ROM: " << timer.cpu_time() - time_get_snap << " s."
+    cout << "            time_ROM: " << timer.wall_time() - time_get_snap << " s."
          << std::endl;
     cout << "            Number of mat-vec product " << n_matsvecs << "\n" << std::endl;
 
-    cout << "            Finished in " << timer.cpu_time() << " s." << std::endl;
+    cout << "            Finished in " << timer.wall_time() << " s." << std::endl;
 
   }
 

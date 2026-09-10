@@ -168,7 +168,8 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Collect the snapshots the reduced basis is built from, dispatching on
+ *        ROM_Type_Snapshots to one of the get_snapshots_* variants below.
  */
 template <int dim, int n_fe_degree>
   void ROMStatic<dim, n_fe_degree>::get_snapshots (
@@ -189,7 +190,7 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Snapshots taken as the first eigenmodes of the static problem.
  */
 template <int dim, int n_fe_degree>
   void ROMStatic<dim, n_fe_degree>::get_snapshots_modes (
@@ -210,7 +211,7 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Snapshots taken at a set of control-rod (bar) positions.
  */
 template <int dim, int n_fe_degree>
   void ROMStatic<dim, n_fe_degree>::get_snapshots_bar (
@@ -263,7 +264,9 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Snapshots taken at cross-section samples drawn by improved hypercube
+ *        sampling, so the parameter space is covered more evenly than with a
+ *        uniform sweep.
  */
 template <int dim, int n_fe_degree>
   void ROMStatic<dim, n_fe_degree>::get_snapshots_IHS_XS (
@@ -352,7 +355,9 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Draw @p n_test random cross-section samples, perturbing seven cross
+ *        sections per material (sigma_r1, sigma_r2, sigma_s12, sigma_f1,
+ *        sigma_f2, sigma_tr1, sigma_tr2) by up to XS_Perturbation_Fraction.
  */
 template <int dim, int n_fe_degree>
   void ROMStatic<dim, n_fe_degree>::get_pertubation_random_XS (
@@ -392,7 +397,8 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Snapshots taken at control-rod positions chosen by improved hypercube
+ *        sampling.
  */
 template <int dim, int n_fe_degree>
   void ROMStatic<dim, n_fe_degree>::get_snapshots_bar_ihs (
@@ -917,9 +923,9 @@ template <int dim, int n_fe_degree>
     out << "Max  RMS Phi (%): " << rms_phi.linfty_norm() << std::endl;
 
     // Times
-    out << "CPU Time Snapshots (s): " << time_get_snap << "\n";
-    out << "CPU Time FOM (s): " << time_fom << "\n";
-    out << "CPU Time ROM (s): " << time_rom << "\n";
+    out << "Wall Time Snapshots (s): " << time_get_snap << "\n";
+    out << "Wall Time FOM (s): " << time_fom << "\n";
+    out << "Wall Time ROM (s): " << time_rom << "\n";
     out << "Speed Up: " << time_fom / time_rom << "\n";
     out << "Speed Up Solver: " << time_fom_eig / time_eig << "\n";
     out << "\n";

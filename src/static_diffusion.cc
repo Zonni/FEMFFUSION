@@ -695,7 +695,9 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Load a steady-state solution previously written by
+ *        save_static_calculation(), so a transient or noise run can skip the
+ *        eigenvalue solve.
  */
 template <int dim, int n_fe_degree>
   void StaticDiffusion<dim, n_fe_degree>::load_static_calculation (
@@ -755,7 +757,8 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Write the converged steady state (fluxes, eigenvalues and the
+ *        triangulation) to @p file, as requested by Save_Static.
  */
 template <int dim, int n_fe_degree>
   void StaticDiffusion<dim, n_fe_degree>::save_static_calculation (
@@ -940,7 +943,7 @@ template <int dim, int n_fe_degree>
 
     // Print the Eigenvalues calculated
     cout << std::setprecision(6) << "   The eigenvalues are:" << "     Time = "
-         << timer.cpu_time()
+         << timer.wall_time()
          << " s." << std::endl;
     for (unsigned int i = 0; i < eigenvalues.size(); ++i)
       cout << "      K" << i << " : " << eigenvalues[i] << std::endl;
@@ -968,7 +971,7 @@ template <int dim, int n_fe_degree>
     {
       phi_serial[eig].reinit(n_groups, n_dofs);
       for (unsigned int g = 0; g < n_groups; g++)
-        phi_serial[eig].block(g) = phi[eig].block(g);
+        copy_to_Vector_all(phi_serial[eig].block(g), phi[eig].block(g));
     }
 
     if (this_mpi_process == 0)
@@ -985,7 +988,7 @@ template <int dim, int n_fe_degree>
       print_logo(out);
       print_vector_in_file(eigenvalues, out, "The Eigenvalues are: \n");
       out << "Problem File: " << input_file << "\n";
-      print_in_file(timer.cpu_time(), out, "CPU Time: ", 4);
+      print_in_file(timer.wall_time(), out, "Wall Time: ", 4);
       out << "Equations: " << "DIFFUSION" << "\n";
       if (geo_type == "Composed")
       {
@@ -1185,7 +1188,8 @@ template <int dim, int n_fe_degree>
       }
     }
 
-    MPI_Bcast(&norm, n_eigenvalues, MPIU_REAL, 0, comm);
+    // Broadcast the vector contents, not the std::vector object itself.
+    MPI_Bcast(norm.data(), n_eigenvalues, MPIU_REAL, 0, comm);
 
     for (unsigned int eig = 0; eig < n_eigenvalues; eig++)
       for (unsigned int g = 0; g < n_groups; g++)
@@ -1284,17 +1288,6 @@ template <int dim, int n_fe_degree>
  * everything. It also prints some results and time-line.
  */
 template <int dim, int n_fe_degree>
-  void StaticDiffusion<dim, n_fe_degree>::clear_vectors ()
-  {
-    constraints.clear();
-    dof_handler.clear();
-    tria.clear();
-  }
-/**
- * @brief This is the function which has the top-level control over
- * everything. It also prints some results and time-line.
- */
-template <int dim, int n_fe_degree>
   void StaticDiffusion<dim, n_fe_degree>::run (ParameterHandler &prm)
   {
     verbose_cout << "   Input files read" << std::endl;
@@ -1328,7 +1321,7 @@ template <int dim, int n_fe_degree>
       perturbation.mechanical_vibration_static();
     }
 
-    cout << "   Grid Done." << " Time = " << timer.cpu_time() << " s."
+    cout << "   Grid Done." << " Time = " << timer.wall_time() << " s."
          << std::endl;
     cout << "      Equations:  DIFFUSION" << std::endl;
     cout << "      Number of Energy Groups:  " << n_groups << std::endl;
@@ -1376,7 +1369,7 @@ template <int dim, int n_fe_degree>
 
     cout << "   Matrices assembled and sent to " + solver_type + " solver"
          << " Time = "
-         << timer.cpu_time() << " s." << std::endl;
+         << timer.wall_time() << " s." << std::endl;
 
     verbose_cout << "  solve eps problem... " << std::endl;
     solve_eps();

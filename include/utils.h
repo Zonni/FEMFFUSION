@@ -1,6 +1,8 @@
 /**
  * @file   utils.h
- * @brief
+ * @brief  Utility functions for FEMFFUSION: string/number conversion,
+ *         vector math, FEM helpers, PETSc vector copy routines, and
+ *         ROM/partial-DOF mapping utilities.
  */
 #ifndef UTILS_H
 #define UTILS_H
@@ -50,14 +52,14 @@ typedef std::complex<double> complex;
 DeclException1(ExcCantConvertString, std::string,
   << "Can't convert the string " << arg1 << " to the desired type");
 
-//
-// bool petscBool_to_bool(PetscBool flag)
-//   Convert a PetscBool into a C bool.
+/**
+ * @brief Convert a PetscBool to a C++ bool.
+ */
 bool petscBool_to_bool (PetscBool flag);
 
 
 /**
- * @brief Check if two numbers are similar whitin a tolerance
+ * @brief Check if two numbers are similar within a tolerance.
  */
 bool is_similar (const double num1,
   const double num2,
@@ -149,32 +151,6 @@ static inline void trim (std::string &s)
   rtrim(s);
 }
 
-/**
- * Trim string from start (copying)
- */
-static inline std::string ltrim_copy (std::string s)
-{
-  ltrim(s);
-  return s;
-}
-
-/**
- * Trim string from end (copying)
- */
-static inline std::string rtrim_copy (std::string s)
-{
-  rtrim(s);
-  return s;
-}
-
-/**
- * @brief Trim from both ends (copying)
- */
-static inline std::string trim_copy (std::string s)
-{
-  trim(s);
-  return s;
-}
 
 /**
  * Return true if the string starts with a commentary symbol.
@@ -182,25 +158,26 @@ static inline std::string trim_copy (std::string s)
 bool is_commentary (std::string &str);
 
 /**
- * @bref Round number to a number of digits
+ * @brief Round a number to the given number of decimal digits.
  */
 double round (double x,
   const unsigned int digits);
 
 /**
- *
+ * @brief Convert a number to its string representation.
  */
 template <typename T>
   std::string num_to_str (T Number);
 
 /**
- *
+ * @brief Convert a vector of numbers to a space-separated string.
  */
 template <typename T>
   std::string vec_to_str (std::vector<T> vector);
 
 /**
- *
+ * @brief Convert a string to a number. Trims whitespace before conversion.
+ * @example str_to_num<double>("3.14") → 3.14
  */
 template <typename T>
   T str_to_num (std::string &Text);
@@ -242,41 +219,27 @@ template <typename Number>
     const std::string &indent = std::string(""),
     const unsigned int n_indent = 0);
 
-/** */
+/**
+ * @brief Parse a space-separated string of real pairs into a complex vector.
+ *        Each pair (re, im) becomes one complex<double> entry.
+ */
 void str_to_vector_complex (std::string &in,
   std::vector<complex> &out);
 
-/** */
+/**
+ * @brief Parse a semicolon-separated list of complex-pair rows into a
+ *        vector-of-vectors.
+ */
 void str_to_vector_complex (std::string &in,
   std::vector<std::vector<complex> > &out);
 
-template <int dim>
-  RefinementCase<dim> getRefCase (char *str);
-
 /**
- *
+ * @brief Read the next non-comment line from @p input into @p line, skipping
+ * commentary lines (see is_commentary()). Returns the line read.
  */
 std::string get_new_valid_line (std::ifstream &input,
   std::string &line);
 
-/**
- * Get a new valid line_stream from the input stream.
- */
-std::ifstream get_new_valid_line_stream (std::ifstream&,
-  std::string&);
-
-/**
- * Return the value_points of a a solution along a line,
- *  it needs the triangulation for to check and future uses of this function.
- */
-template <int dim>
-  void make_line (DoFHandler<dim> &dof_handler,
-    Vector<double> &solution,
-    Point<dim> from,
-    Point<dim> to,
-    unsigned int steps,
-    std::vector<double> &out,
-    std::vector<double> &out_x);
 
 /**
  *  Sum a vector of numbers and returns the result.
@@ -290,18 +253,12 @@ template <class number>
 double average (const std::vector<double> &vectortoaverage);
 
 /**
- * Return the average of a std::vector<double> making
- * the absolute value of each value.
- */
-double average_abs (const std::vector<double> &vectortoaverage);
-
-/**
- * Returns the l2 norm of a std::vector<doubl i.e the square root of the elements squared.
+ * Returns the l2 norm of a std::vector<double>, i.e. the square root of the sum of squares.
  */
 double l2_norm (const std::vector<double> vector);
 
 /**
- * Returns the l2 norm of a std::vector<doubl i.e the square root of the elements squared.
+ * Returns the l2 norm of a vector of vectors, i.e. the square root of the sum of all squared elements.
  */
 double l2_norm (const std::vector<std::vector<double> > vector);
 
@@ -409,7 +366,9 @@ template <typename Number>
     std::vector<Number> &sol);
 
 /**
- *
+ * @brief Read @p nlines non-comment lines from @p input_file and append parsed
+ *        numbers to @p out. If @p deprecateFirst is true, the first token on
+ *        each line is treated as a row-number header and skipped.
  */
 template <class number>
   void parse_multiline_vector (std::ifstream &input_file,
@@ -418,7 +377,7 @@ template <class number>
     bool deprecateFirst = true);
 
 /**
- *
+ * @brief Same as above, but appends one sub-vector per line to @p out.
  */
 template <class number>
   void parse_multiline_vector (std::ifstream &input_file,
@@ -436,38 +395,6 @@ std::string lower_case (std::string &data);
  */
 std::string lower_case (const char *data);
 
-/**
- *
- */
-void getVec (const std::string filename,
-  const std::string header,
-  std::vector<double> &out,
-  const unsigned int length);
-
-/**
- *
- */
-double getDouble (const std::string &filename,
-  const std::string &header,
-  double def = 0.0);
-
-/**
- *
- */
-template <int dim>
-  std::vector<unsigned int> vectorize (const Point<dim> p1,
-    const Point<dim> p2);
-
-/**
- *
- */
-template <int dim>
-  void addRectangle (Triangulation<dim> &tri_in,
-    Point<dim> p1,
-    Point<dim> p2,
-    double Lx,
-    double Ly,
-    double Lz);
 
 /**
  * @brief Print a triangulation to a .eps file.
@@ -499,38 +426,6 @@ template <class VECTOR>
 void print_vector (PETScWrappers::MPI::Vector vect,
   bool end_line = true);
 
-/**
- * @brieff Calculate the percentile of an unsorted vector v. In other words,
- * value that is placed in the percent place of a sorted vector.
- */
-float percentile (Vector<float> v,
-  const float percent);
-
-/**
- * @brief Some utilities to change the indexes when it is used Gauss4 quadrature.
- *  It computes the row and the colum given...
- */
-unsigned int findRow (const std::vector<unsigned int> nCol,
-  const int index,
-  int &col,
-  int &sum);
-
-/**
- * @brief Make the geometry points from a specific triangulation, and its vector of cell
- * centers.
- */
-template <int dim>
-  void makeGeometyPoints (
-    const std::vector<std::pair<Point<dim>, unsigned int> > &centers,
-    const Triangulation<dim> &tria,
-    std::vector<unsigned int> &geometry_points,
-    std::vector<unsigned int> &nRods_out);
-
-/**
- *
- */
-template <int dim, class num>
-  void print_table (const Table<dim, num> tab);
 
 /**
  *  Parse a vector in a file after a headline.
@@ -602,7 +497,8 @@ void parse_vector (
   unsigned int length = 0);
 
 /**
- *
+ * @brief Parse a whitespace-separated list of doubles into a distributed block
+ *        vector of @p n_blocks blocks of @p n_dofs_per_block entries each.
  */
 void parse_vector (std::string input,
   PETScWrappers::MPI::BlockVector &out,
@@ -610,30 +506,30 @@ void parse_vector (std::string input,
   unsigned int n_dofs_per_block);
 
 /**
- *
+ * @brief Parse a whitespace-separated list of doubles into a distributed
+ *        vector of @p n_dofs entries.
  */
 void parse_vector (std::string input,
   PETScWrappers::MPI::Vector &out,
   unsigned int n_dofs);
 
 /**
- *
+ * @brief Split @p input into whitespace-separated tokens. When @p length is not
+ *        0 the number of tokens found must match it.
  */
-
 void parse_vector (std::string input,
   std::vector<std::string> &out,
   unsigned int length = 0);
 
-/**
- *
- */
-void parse_materials (std::string XECSFile,
-  std::vector<unsigned int> &n_cells_per_dim,
-  unsigned int n_assemblies,
-  std::vector<unsigned int> &materials);
 
 /**
+ * @brief Extrude a 2D coarse triangulation into a 3D one along z, using
+ *        @p n_slices vertex planes evenly spaced over @p height (so
+ *        n_slices - 1 cell layers). Only dim == 3 is valid.
  *
+ * If @p changeMat is true every axial layer gets its own material ids
+ * (id + slice * n_materials), so that each plane can carry different cross
+ * sections; otherwise the 2D material ids are simply repeated.
  */
 template <int dim>
   void extrude_triangulation (const Triangulation<2, 2> &input,
@@ -643,7 +539,8 @@ template <int dim>
     const bool changeMat);
 
 /**
- *
+ * @brief Binary search in a sorted vector; returns the index of @p target
+ *        or static_cast<unsigned int>(-1) if not found.
  */
 unsigned int binarySearch (
   const std::vector<unsigned int> &vec,
@@ -700,7 +597,9 @@ template <int dim>
     double &minp);
 
 /**
- *
+ * @brief Build a sparsity pattern for a square partial DOF space.
+ *        Rows and columns are indexed via @p map_global_to_partial in
+ *        the range [@p i_start, @p i_end).
  */
 template <class DH, class SparsityPattern>
   void make_partial_sparsity_pattern (const DH &dof_handler,
@@ -710,7 +609,9 @@ template <class DH, class SparsityPattern>
     unsigned int i_end);
 
 /**
- *
+ * @brief Build a sparsity pattern for a rectangular partial DOF space.
+ *        Row indices come from @p map_global_to_partial_i in [@p i_start, @p i_end)
+ *        and column indices from @p map_global_to_partial_j in [@p j_start, @p j_end).
  */
 template <class DH, class SparsityPattern>
   void make_partial_sparsity_pattern (const DH &dof_handler,
@@ -723,7 +624,8 @@ template <class DH, class SparsityPattern>
     unsigned int j_end);
 
 /**
- *
+ * @brief Build a map from global DOF indices to contiguous partial indices for
+ *        local DOF slots in [i_start, i_end).
  */
 template <int dim>
   void map_global_to_partial (const DoFHandler<dim> &dof_handler,
@@ -732,7 +634,8 @@ template <int dim>
     const unsigned int i_end);
 
 /**
- *
+ * @brief Build the inverse map: partial index → global DOF index for
+ *        local DOF slots in [i_start, i_end).
  */
 template <int dim>
   void map_partial_to_global (const DoFHandler<dim> &dof_handler,
@@ -751,7 +654,8 @@ void map_subpartial_to_partial (
   std::vector<types::global_dof_index> &map_subpartial_to_partial);
 
 /**
- *
+ * @brief Translate multiple subpartial-to-global maps to subpartial-to-partial maps
+ *        and build the per-subdomain partition-of-unity weights.
  */
 void map_subpartials_to_partial (
   const std::vector<std::vector<types::global_dof_index> > &map_subpartials_to_global,
@@ -761,7 +665,9 @@ void map_subpartials_to_partial (
   std::vector<std::vector<double> > &partition_of_unity);
 
 /**
- *
+ * @brief Build a per-edge (2D) or per-face (3D) subpartial map from a DoFHandler.
+ *        Fills @p partials_global_map, @p partition_of_unity_vector,
+ *        @p n_subdomains, and @p n_dofs_per_subdomain.
  */
 template <int dim>
   void map_edges_to_global (const DoFHandler<dim> &dof_handler,
@@ -771,7 +677,7 @@ template <int dim>
     unsigned int &n_dofs_per_subdomain);
 
 /**
- *
+ * @brief Write a vector to @p out as a MATLAB column-vector assignment.
  */
 template <class VECTOR>
   void print_vector_in_matlab (const VECTOR &vec,
@@ -780,7 +686,8 @@ template <class VECTOR>
     const unsigned int precision = 8);
 
 /**
- *
+ * @brief Write each block of a block-vector to @p out as MATLAB assignments,
+ *        then concatenate them into a single column vector named @p vec_name.
  */
 template <class BLOCKVECTOR>
   void print_block_vector_in_matlab (const BLOCKVECTOR &vec,
@@ -789,7 +696,7 @@ template <class BLOCKVECTOR>
     const unsigned int precision = 8);
 
 /**
- *
+ * @brief Write a sparse matrix to @p out as a MATLAB sparse() call.
  */
 template <class MATRIX>
   void print_matrix_in_matlab (const MATRIX &mat,
@@ -798,7 +705,7 @@ template <class MATRIX>
     const unsigned int precision = 8);
 
 /**
- *
+ * @brief Write a vector to @p out as a NumPy array assignment.
  */
 template <class VECTOR>
   void print_vector_in_python (const VECTOR &vec,
@@ -807,7 +714,7 @@ template <class VECTOR>
     const unsigned int precision = 8);
 
 /**
- *
+ * @brief Write a sparse matrix to @p out as a SciPy csr_matrix call.
  */
 template <class MATRIX>
   void print_matrix_in_python (const MATRIX &mat,
@@ -831,11 +738,23 @@ void copy_to_BlockVector (
   Vec src);
 
 /**
- *
+ * @brief Copy a PETScWrappers::MPI::BlockVector to a serial Vector<double>.
  */
 void copy_to_Vector (
   Vector<double> &dst,
   PETScWrappers::MPI::BlockVector src);
+
+/**
+ * @brief Gather a distributed PETScWrappers::MPI::Vector into a serial
+ * Vector<double> that is complete on every process.
+ *
+ * Unlike copy_to_Vector(), which only ever sees the locally owned part, this
+ * performs the communication needed to replicate the whole vector. @p dst must
+ * already have the global size.
+ */
+void copy_to_Vector_all (
+  Vector<double> &dst,
+  const PETScWrappers::MPI::Vector &src);
 
 /**
  * @brief Copy a LinearAlgebra::distributed::Vector to PETScWrappers::MPI::Vector.
@@ -903,7 +822,8 @@ void copy_to_Vec (Vec dst,
   const Vector<double> &src);
 
 /**
- *
+ * @brief Compute the dominant (largest real part) eigenvalue and its right
+ *        eigenvector of a dense matrix via LAPACK dgeev.
  */
 void compute_max_eig (
   const LAPACKFullMatrix<double> &matrix,
@@ -911,7 +831,9 @@ void compute_max_eig (
   std::vector<double> &eigenvector);
 
 /**
- *
+ * @brief Compute all eigenvalues and right eigenvectors of a dense matrix via
+ *        LAPACK dgeev. If @p sort is true, eigenvalues are sorted by descending
+ *        absolute value.
  */
 void compute_eigs (
   const LAPACKFullMatrix<double> &matrix,
@@ -950,7 +872,7 @@ template <int dim>
     PETScWrappers::MPI::Vector &phi_2);
 
 /**
- *
+ * @brief Separate a multi-component joint vector into per-component vectors.
  */
 template <int dim>
   void separate_vectors (const DoFHandler<dim> &dof_handler_separated,
@@ -1075,7 +997,8 @@ template <int dim>
     PETScWrappers::MPI::BlockVector &sol_out);
 
 /**
- *
+ * @brief Return the (x, y, z) position of @p child within a @p n_levels-deep
+ *        uniform refinement of a @p dim-dimensional cell.
  */
 const std::vector<unsigned int> child_pos (
   const unsigned int child,
@@ -1083,7 +1006,7 @@ const std::vector<unsigned int> child_pos (
   unsigned int dim);
 
 /**
- *
+ * @brief Return true if @p child cell touches the given @p face of its parent.
  */
 bool child_at_face (
   const unsigned int face,

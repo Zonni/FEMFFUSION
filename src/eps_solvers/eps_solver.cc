@@ -1,5 +1,8 @@
-/*
- *
+/**
+ * @file   eps_solver.cc
+ * @brief  Dispatch layer for the eigenvalue solvers: picks the algorithm named
+ *         by Solver_Type, runs it on the L and M operators and reports the
+ *         eigenvalues, timings and memory use.
  */
 
 #include <deal.II/lac/slepc_solver.h>
@@ -114,7 +117,21 @@ template <int dim, int n_fe_degree>
      *  Initialization
      */
     if (p_init and !to_init and n_fe_degree > 1)
-      p_initialization(eigenvalues, phi_initial);
+    {
+      // The coarse-to-fine interpolation inside p_initialization is not
+      // parallel. Fall back to the solver's own initial guess rather than
+      // deadlocking, and say so.
+      if (Utilities::MPI::n_mpi_processes(comm) > 1)
+      {
+        if (Utilities::MPI::this_mpi_process(comm) == 0)
+          std::cout
+          << "   Skipping the multilevel initialization: it is not"
+             " implemented for more than one MPI process."
+          << std::endl;
+      }
+      else
+        p_initialization(eigenvalues, phi_initial);
+    }
 
     /*
      *  Solve the eigenvalue problem
@@ -134,6 +151,11 @@ template <int dim, int n_fe_degree>
     else if (solver_type == "gd")
     {
       verbose_cout << "  solve_gd... " << std::endl;
+      // On more than one rank this solver returns a plausible but wrong
+      // eigenvalue before crashing, so refuse rather than report it.
+      if (Utilities::MPI::n_mpi_processes(comm) > 1)
+        AssertRelease(false,
+            "This method is not implemented for more than one processor");
       solve_gd(eigenvalues, phi);
       verbose_cout << "  Done! " << std::endl;
     }
@@ -165,7 +187,7 @@ template <int dim, int n_fe_degree>
     {
       AssertRelease(false,
           "Invalid solver_type: " + solver_type + " \n"
-          + "   Valid types: power_it, slepc_2g, bifpam, newton");
+          + "   Valid types: power_it, slepc_2g, gd, bifpam, newton, hybrid");
     }
 
     PetscMemoryGetMaximumUsage(&memory);
@@ -494,8 +516,10 @@ template <int dim, int n_fe_degree>
             phi_fine[eig].compress(VectorOperation::insert);
             phi_initial[eig].block(g) = phi_fine[eig].block(g);
           }
-          phi_fine[eig].~BlockVector();
-          phi_coarse[eig].~BlockVector();
+          // Release the storage early. Calling the destructor explicitly
+          // here would destroy these a second time at scope exit.
+          phi_fine[eig].reinit(0);
+          phi_coarse[eig].reinit(0);
         }
 
       }
@@ -512,8 +536,10 @@ template <int dim, int n_fe_degree>
             phi_initial[eig].block(n_blocks / n_groups * g) =
                                                               phi_fine[eig].block(g);
           }
-          phi_fine[eig].~BlockVector();
-          phi_coarse[eig].~BlockVector();
+          // Release the storage early. Calling the destructor explicitly
+          // here would destroy these a second time at scope exit.
+          phi_fine[eig].reinit(0);
+          phi_coarse[eig].reinit(0);
         }
 
       }
@@ -597,7 +623,7 @@ template <int dim, int n_fe_degree>
     print_vector_in_file(vec_time, log, "Vector Time: ", true);
     print_vector_in_file(vec_res, log, "Vector Residual: ", true);
 
-    print_in_file(timer.cpu_time(), log, "CPU Time: ", 3);
+    print_in_file(timer.wall_time(), log, "Wall Time: ", 3);
 
     log.close();
 

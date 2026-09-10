@@ -35,7 +35,8 @@
 using namespace dealii;
 
 /**
- *
+ * @brief Construct the Newton eigenvalue solver from the transport and
+ *        fission operators.
  */
 template <int dim, int n_fe_degree>
   SolverNewton<dim, n_fe_degree>::SolverNewton (
@@ -188,7 +189,7 @@ template <int dim, int n_fe_degree>
     {
       gram_schmidt_mod(phi_init);
       rayleigh_ritz_gen(phi_init, phi_sol, eigenvalues);
-      cout << "Time GS+RR: " << time.cpu_time() << std::endl;
+      cout << "Time GS+RR: " << time.wall_time() << std::endl;
     }
     else
     {
@@ -204,12 +205,12 @@ template <int dim, int n_fe_degree>
     // Error in the initialization
     validate(phi_sol, eigenvalues, norm);
     vec_res.push_back(norm);
-    vec_time.push_back(time.cpu_time());
+    vec_time.push_back(time.wall_time());
 
     // Setup the preconditioner
     setup_preconditioner();
     cout << "    Time to build " << precond_type << " pc: "
-         << time.cpu_time()
+         << time.wall_time()
          << " s." << std::endl;
 
     // Setup the shell matrices
@@ -224,7 +225,7 @@ template <int dim, int n_fe_degree>
       (void (*) ()) MatMult_FullA<dim, n_fe_degree>);
     ;
     cout << "    Setup shell matrices "
-         << time.cpu_time()
+         << time.wall_time()
          << " s." << std::endl;
 
     /*
@@ -234,7 +235,7 @@ template <int dim, int n_fe_degree>
     {
       // Newton Correction
       correction_newton_shell(phi_sol, eigenvalues, phi_aux, its);
-      verb_by_it << "Time CN: " << time.cpu_time() << std::endl;
+      verb_by_it << "Time CN: " << time.wall_time() << std::endl;
 
       // Orthonormalization and Rayleigh-Ritz
       gram_schmidt_mod(phi_aux);
@@ -247,12 +248,12 @@ template <int dim, int n_fe_degree>
       // Output
       cout << "         Iteration " << its << " -> eig 1: " << eigenvalues[0]
            << "  Norm global:"
-           << norm << " time: " << time.cpu_time()
+           << norm << " time: " << time.wall_time()
            << " s"
            << std::endl;
 
       vec_res.push_back(norm);
-      vec_time.push_back(time.cpu_time());
+      vec_time.push_back(time.wall_time());
 
     }
     /*
@@ -275,7 +276,7 @@ template <int dim, int n_fe_degree>
     verb_by_it << "N. applications of preconditioner of block: " << n_app_pc
                << std::endl;
     verb_by_it << "Mean time_pc / n. applications: "
-               << time_pc.cpu_time() / n_app_pc
+               << time_pc.wall_time() / n_app_pc
                << std::endl;
 
     for (unsigned int eig = 0; eig < n_eigenvalues; ++eig)
@@ -387,18 +388,18 @@ template <int dim, int n_fe_degree>
 
     _phi_init.clear();
 
-    verb_by_it << "Time GS+RR: " << time.cpu_time() << std::endl;
+    verb_by_it << "Time GS+RR: " << time.wall_time() << std::endl;
 
     // Error in the initialization
     validate(phi_adj, eigenvalues_adj, norm);
     verb_by_it << "Initial norm: " << norm << std::endl;
     res.push_back(norm);
-    tiempos.push_back(time.cpu_time());
+    tiempos.push_back(time.wall_time());
 
     // Setup the preconditioner
     setup_preconditioner();
     verb_by_it << "    Time to build " << precond_type << " pc: "
-               << time.cpu_time()
+               << time.wall_time()
                << " s." << std::endl;
 
     // Setup the shell matrices
@@ -422,7 +423,7 @@ template <int dim, int n_fe_degree>
 
       // Newton Correction
       correction_newton_shell(phi_adj, eigenvalues_adj, phi_aux, its);
-      verb_by_it << "Time CN: " << time.cpu_time() << std::endl;
+      verb_by_it << "Time CN: " << time.wall_time() << std::endl;
 
       // Orthonormalization and Rayleigh-Ritz
       gram_schmidt_mod(phi_aux);
@@ -436,11 +437,11 @@ template <int dim, int n_fe_degree>
       cout << "         Iteration " << its << " -> eig 1: "
            << eigenvalues_adj[0]
            << "  Norm global:" << norm << " time: "
-           << time.cpu_time()
+           << time.wall_time()
            << " s" << std::endl;
 
       res.push_back(norm);
-      tiempos.push_back(time.cpu_time());
+      tiempos.push_back(time.wall_time());
 
     }
 
@@ -463,7 +464,7 @@ template <int dim, int n_fe_degree>
     verb_by_it << "N. applications of preconditioner of block: " << n_app_pc
                << std::endl;
     verb_by_it << "Mean time_pc / n. applications: "
-               << time_pc.cpu_time() / n_app_pc
+               << time_pc.wall_time() / n_app_pc
                << std::endl;
 
     // DO the biorthogonalization process
@@ -637,7 +638,7 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Apply one block Gauss-Seidel sweep as the inner preconditioner.
  */
 template <int dim, int n_fe_degree>
   void SolverNewton<dim, n_fe_degree>::apply_pc_gs (
@@ -675,7 +676,8 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Apply one block Gauss-Seidel sweep on the transposed operators, for
+ *        the adjoint iteration.
  */
 template <int dim, int n_fe_degree>
   void SolverNewton<dim, n_fe_degree>::apply_pc_gs_adj (
@@ -710,7 +712,7 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Apply the Chebyshev smoother as the inner preconditioner.
  */
 template <int dim, int n_fe_degree>
   PetscErrorCode SolverNewton<dim, n_fe_degree>::apply_pc_chebyshev (
@@ -743,7 +745,8 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Apply the multilevel preconditioner (PC_MLFE) as the inner
+ *        preconditioner.
  */
 template <int dim, int n_fe_degree>
   PetscErrorCode SolverNewton<dim, n_fe_degree>::apply_pc_multilevel (
@@ -842,7 +845,9 @@ template <int dim, int n_fe_degree>
     MatAssemblyEnd(MatrixM, MAT_FINAL_ASSEMBLY);
 
     EPS eps;
-    EPSCreate(comm, &eps);
+    // The projected matrices are MPI_COMM_SELF dense objects, replicated on
+    // every rank, so the small dense eigenproblem is solved redundantly here.
+    EPSCreate(MPI_COMM_SELF, &eps);
     EPSSetType(eps, EPSLAPACK);
     EPSSetDimensions(eps, n_eigenvalues, PETSC_DECIDE, PETSC_DECIDE);
     EPSSetOperators(eps, MatrixM, MatrixL);
@@ -957,8 +962,9 @@ template <int dim, int n_fe_degree>
 //
 //  }
 
-/*
- *
+/**
+ * @brief Compute the relative residual norms ||M*phi - eig*L*phi|| / eig of
+ *        the current eigenpairs.
  */
 template <int dim, int n_fe_degree>
   void SolverNewton<dim, n_fe_degree>::validate (
@@ -1034,7 +1040,7 @@ template <int dim, int n_fe_degree>
     double tol[8] =
                       { tol_eps * 1e+5, tol_eps * 1e+3, tol_eps, tol_eps * 1e-2,
                         tol_eps * 1e-2,
-                        tol_eps * 1e-2, tol_eps * 1e-2 };
+                        tol_eps * 1e-2, tol_eps * 1e-2, tol_eps * 1e-2 };
 
     if (hybrid == true)
       for (unsigned int i = 0; i < 8; i++)
@@ -1198,12 +1204,13 @@ template <int dim, int n_fe_degree>
 
 //
 //    cout_int << "Mean its: " << sumits / n_eigenvalues << std::endl;
-//    cout << "Time in this it.: " << time_it.cpu_time() << std::endl;
+//    cout << "Time in this it.: " << time_it.wall_time() << std::endl;
 
   }
 
 /**
- *
+ * @brief Bi-orthogonalise the direct modes against the adjoint ones, so that
+ *        phiadj[i] * phi[j] = delta_ij.
  */
 template <int dim, int n_fe_degree>
   void SolverNewton<dim, n_fe_degree>::gram_schmidt_bior (

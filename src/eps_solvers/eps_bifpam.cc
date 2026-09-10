@@ -37,7 +37,8 @@
 #include "../../include/eps_solvers/eps_bifpam.h"
 
 /**
- *
+ * @brief Construct the BIFPAM (Block Inverse-Free Preconditioned Arnoldi
+ *        Method) eigenvalue solver from the transport and fission operators.
  */
 template <int dim, int n_fe_degree>
   SolverBIFPAM<dim, n_fe_degree>::SolverBIFPAM (
@@ -99,7 +100,11 @@ template <int dim, int n_fe_degree>
   }
 
 /**
+ * @brief Solve L*phi = (1/keff) * M*phi for the requested eigenpairs.
  *
+ * Builds a Krylov subspace of dimension dim_subkry per requested eigenvalue
+ * without ever inverting L, extracts the Ritz pairs and locks the converged
+ * ones, repeating until every eigenpair meets the residual tolerance.
  */
 template <int dim, int n_fe_degree>
   void SolverBIFPAM<dim, n_fe_degree>::solve (
@@ -144,12 +149,6 @@ template <int dim, int n_fe_degree>
 
     // Auxiliary index vectors
     rho.resize(n_eigenvalues);
-    indx.resize(n_blocks);
-    for (unsigned int b = 0; b < n_blocks; ++b)
-      PetscMalloc1(n_size_per_block, &indx[b]);
-    for (unsigned int b = 0; b < n_blocks; ++b)
-      for (unsigned int i = 0; i < n_size_per_block; ++i)
-        indx[b][i] = n_size_per_block * b + i;
 
     /***************************
      *  SETUP PRECONDITIONERS  *
@@ -157,7 +156,7 @@ template <int dim, int n_fe_degree>
 
     if (precond == true)
       setup_preconditioner();
-    verb_by_it << "    Preconditioner Build. Time=" << timer.cpu_time() << " s."
+    verb_by_it << "    Preconditioner Build. Time=" << timer.wall_time() << " s."
          << std::endl;
 
     /*********************
@@ -165,18 +164,18 @@ template <int dim, int n_fe_degree>
      *********************/
 
     initialize(phi_sol);
-    verb_by_it << "    Initial Guess obtained. Time=" << timer.cpu_time() << " s."
+    verb_by_it << "    Initial Guess obtained. Time=" << timer.wall_time() << " s."
          << std::endl;
 
     // Residual error in the initialization
     validate(phi_sol, rho, residual_norm);
 
     res.push_back(residual_norm);
-    res_times.push_back(double(timer.cpu_time()));
+    res_times.push_back(double(timer.wall_time()));
 
     cout << "         Iteration " << 0 << " -> " << " eig: " << rho[0]
          << "  norm: "
-         << residual_norm << "  time: " << timer.cpu_time()
+         << residual_norm << "  time: " << timer.wall_time()
          << " s"
          << std::endl;
 
@@ -203,11 +202,11 @@ template <int dim, int n_fe_degree>
       // Show and save information
       cout << "         Iteration " << its << " -> " << " eig: " << rho[0]
            << "  norm: "
-           << residual_norm << "  time: " << timer.cpu_time()
+           << residual_norm << "  time: " << timer.wall_time()
            << " s"
            << std::endl;
       res.push_back(residual_norm);
-      res_times.push_back(double(timer.cpu_time()));
+      res_times.push_back(double(timer.wall_time()));
       its++;
 
       AssertRelease(its < maxits, "Problem Not Converged in the given iterations");
@@ -261,7 +260,8 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Solve the adjoint problem by running the same iteration on the
+ *        transposed operators.
  */
 template <int dim, int n_fe_degree>
   void SolverBIFPAM<dim, n_fe_degree>::solve_adjoint (
@@ -282,8 +282,9 @@ template <int dim, int n_fe_degree>
 		gram_schmidt_bior(phi, phi_adj);
 
   }
-/*
- *
+/**
+ * @brief Set the starting subspace, either from the supplied initial vectors
+ *        or from a flat guess when none are given.
  */
 template <int dim, int n_fe_degree>
   void SolverBIFPAM<dim, n_fe_degree>::initialize (
@@ -380,7 +381,7 @@ template <int dim, int n_fe_degree>
       MatDestroy(&shellmatL);
 
       std::cout << "      Time Setup Krylov Initialization: "
-                << timekrylov.cpu_time()
+                << timekrylov.wall_time()
                 << std::endl;
       timekrylov.stop();
 
@@ -388,9 +389,9 @@ template <int dim, int n_fe_degree>
     return;
   }
 
-/*
- *
- *
+/**
+ * @brief Build the inner preconditioner selected by Precond_Type
+ *        (gmresnone, gs-cgilu, ...) and its shell matrices.
  */
 template <int dim, int n_fe_degree>
   void SolverBIFPAM<dim, n_fe_degree>::setup_preconditioner ()
@@ -560,7 +561,7 @@ template <int dim, int n_fe_degree>
     return;
   }
 /**
- *
+ * @brief Destructor: release the PETSc objects owned by the solver.
  */
 template <int dim, int n_fe_degree>
   SolverBIFPAM<dim, n_fe_degree>::~SolverBIFPAM ()
@@ -595,7 +596,8 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Compute the starting Rayleigh quotients rho = (phi, M*phi) / (phi, L*phi)
+ *        for the initial vectors.
  */
 template <int dim, int n_fe_degree>
   void SolverBIFPAM<dim, n_fe_degree>::initial_rho (
@@ -626,7 +628,11 @@ template <int dim, int n_fe_degree>
   }
 
 /**
+ * @brief Build one block of the inverse-free Krylov subspace for eigenvalue
+ *        @p eig, starting from @p phi_locking and the current estimate @p rho.
  *
+ * The basis is generated from the residual operator M - rho*L, which is why no
+ * inversion of L is needed.
  */
 template <int dim, int n_fe_degree>
   void SolverBIFPAM<dim, n_fe_degree>::arnoldi (unsigned int eig,
@@ -681,7 +687,8 @@ template <int dim, int n_fe_degree>
           inter2.add(-rho, inter);
           copy_to_Vec(inter2vec, inter2);
           KSPSolve(ksp, inter2vec, intervec);
-          copy_to_BlockVector(inter, inter2vec);
+          // intervec holds the solution; inter2vec is still the right-hand side.
+          copy_to_BlockVector(inter, intervec);
           n_apl_prec++;
         }
         else if (precond_type.compare(0, 2, "gs") == 0)
@@ -726,7 +733,8 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Compute the relative residual norm ||M*Z - eig*L*Z|| / eig of a
+ *        single Ritz pair.
  */
 template <int dim, int n_fe_degree>
   void SolverBIFPAM<dim, n_fe_degree>::validate (
@@ -747,8 +755,8 @@ template <int dim, int n_fe_degree>
 
     return;
   }
-/*
- *
+/**
+ * @brief Compute the residual norms of every Ritz pair at once.
  */
 template <int dim, int n_fe_degree>
   void SolverBIFPAM<dim, n_fe_degree>::validate (
@@ -788,7 +796,7 @@ template <int dim, int n_fe_degree>
 
   }
 /**
- *
+ * @brief Apply one block Gauss-Seidel sweep as the inner preconditioner.
  */
 template <int dim, int n_fe_degree>
   void SolverBIFPAM<dim, n_fe_degree>::apply_pc_gs (
@@ -824,7 +832,8 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Apply one block Gauss-Seidel sweep on the transposed operators, for
+ *        the adjoint iteration.
  */
 template <int dim, int n_fe_degree>
   void SolverBIFPAM<dim, n_fe_degree>::apply_pc_gs_adj (
@@ -859,7 +868,7 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Re-orthonormalise the subspace with a modified Gram-Schmidt sweep.
  */
 template <int dim, int n_fe_degree>
   void SolverBIFPAM<dim, n_fe_degree>::gram_schmidt_mod (
@@ -908,7 +917,9 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Rayleigh-Ritz extraction: project L and M onto the subspace @p V,
+ *        solve the small dense generalized eigenproblem and return the Ritz
+ *        values in @p eigs.
  */
 template <int dim, int n_fe_degree>
   void SolverBIFPAM<dim, n_fe_degree>::rayleigh_ritz_gen (
@@ -961,7 +972,9 @@ template <int dim, int n_fe_degree>
     MatAssemblyEnd(MatrixM, MAT_FINAL_ASSEMBLY);
 
     EPS eps;
-    EPSCreate(comm, &eps);
+    // The projected matrices are MPI_COMM_SELF dense objects, replicated on
+    // every rank, so the small dense eigenproblem is solved redundantly here.
+    EPSCreate(MPI_COMM_SELF, &eps);
     EPSSetType(eps, EPSLAPACK);
     EPSSetDimensions(eps, n_eigenvalues, PETSC_DECIDE, PETSC_DECIDE);
     EPSSetOperators(eps, MatrixM, MatrixL);
@@ -1010,7 +1023,8 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Rayleigh-Ritz extraction that also returns the Ritz vectors, used
+ *        when the subspace has to be restarted.
  */
 template <int dim, int n_fe_degree>
   void SolverBIFPAM<dim, n_fe_degree>::rayleigh_ritz_gen (
@@ -1067,7 +1081,9 @@ template <int dim, int n_fe_degree>
     MatAssemblyEnd(MatrixM, MAT_FINAL_ASSEMBLY);
 
     EPS eps;
-    EPSCreate(comm, &eps);
+    // The projected matrices are MPI_COMM_SELF dense objects, replicated on
+    // every rank, so the small dense eigenproblem is solved redundantly here.
+    EPSCreate(MPI_COMM_SELF, &eps);
     EPSSetType(eps, EPSLAPACK);
     EPSSetDimensions(eps, n_eigenvalues, PETSC_DECIDE, PETSC_DECIDE);
     EPSSetOperators(eps, MatrixM, MatrixL);
@@ -1219,7 +1235,8 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Classical Arnoldi used only to build the initial Krylov subspace
+ *        before the inverse-free iteration takes over.
  */
 template <int dim, int n_fe_degree>
   void SolverBIFPAM<dim, n_fe_degree>::arnoldi_classical (
@@ -1238,8 +1255,10 @@ template <int dim, int n_fe_degree>
     PETScWrappers::MPI::BlockVector inter2(n_blocks, comm, n_size_per_block,
       n_size_per_block_local);
     Vec intervec, inter2vec;
-    VecCreateSeq(comm, n_size, &intervec);
-    VecCreateSeq(comm, n_size, &inter2vec);
+    VecCreate(comm, &intervec);
+    VecSetSizes(intervec, n_size_local, n_size);
+    VecSetFromOptions(intervec);
+    VecDuplicate(intervec, &inter2vec);
 
     double hvalue;
 
@@ -1273,7 +1292,8 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Bi-orthogonalise the direct modes against the adjoint ones, so that
+ *        phiadj[i] * phi[j] = delta_ij.
  */
 template <int dim, int n_fe_degree>
   void SolverBIFPAM<dim, n_fe_degree>::gram_schmidt_bior (

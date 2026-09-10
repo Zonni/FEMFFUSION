@@ -1103,7 +1103,7 @@ template <int dim, int n_fe_degree>
     its = 0;
     KSPGetIterationNumber(ksp, &its);
     solver_its.push_back(its);
-    cpu_time.push_back(timer.cpu_time());
+    cpu_time.push_back(timer.wall_time());
     totalits += its;
 
     if (step % out_interval == 0)
@@ -1668,7 +1668,8 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Restore a transient from the state written by
+ *        save_time_calculation(), so a run can be continued (Load_Time).
  */
 template <int dim, int n_fe_degree>
   void TimeNeutronDiffusion<dim, n_fe_degree>::load_time_calculation (
@@ -1775,7 +1776,8 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Write the current transient state (fluxes and precursor
+ *        concentrations) to @p file, as requested by Save_Time.
  */
 template <int dim, int n_fe_degree>
   void TimeNeutronDiffusion<dim, n_fe_degree>::save_time_calculation (
@@ -1833,11 +1835,11 @@ template <int dim, int n_fe_degree>
 
     verbose_cout << std::fixed
                  << "   Init time computation...                CPU Time = "
-                 << timer.cpu_time() << " s." << std::endl;
+                 << timer.wall_time() << " s." << std::endl;
     init_time_computation();
 
     verbose_cout << "   Post process first time step...         CPU Time = "
-                 << timer.cpu_time()
+                 << timer.wall_time()
                  << " s." << std::endl;
     MPI_Barrier(comm);
     postprocess_time_step();
@@ -1868,24 +1870,24 @@ template <int dim, int n_fe_degree>
         perturbation.update_xsec(sim_time);
       //materials.remove_precursors();
       verbose_cout << "                                          CPU Time = "
-                   << timer.cpu_time()
+                   << timer.wall_time()
                    << " s" << std::endl;
 
       verbose_cout << "   Assembling the time system...  " << std::endl;
       if (type_perturbation != "Step_Change_Material" or step < 2)
         assemble_matrices();
       verbose_cout << "                                          CPU Time = "
-                   << timer.cpu_time()
+                   << timer.wall_time()
                    << " s" << std::endl;
 
       verbose_cout << "   Computing the RHS...           " << std::flush;
       compute_RHS();
-      verbose_cout << "        CPU Time = " << timer.cpu_time() << " s"
+      verbose_cout << "        CPU Time = " << timer.wall_time() << " s"
                    << std::endl;
 
       verbose_cout << "   Solving the LHS...             " << std::flush;
       solve_LHS();
-      verbose_cout << "        CPU Time = " << timer.cpu_time() << " s"
+      verbose_cout << "        CPU Time = " << timer.wall_time() << " s"
                    << std::endl;
 
       if (type_perturbation == "Mechanical_Vibration")
@@ -1894,7 +1896,7 @@ template <int dim, int n_fe_degree>
       MPI_Barrier(comm);
       verbose_cout << "   Post-processing time_step...   " << std::flush;
       postprocess_time_step();
-      verbose_cout << "        CPU Time = " << timer.cpu_time() << " s"
+      verbose_cout << "        CPU Time = " << timer.wall_time() << " s"
                    << std::endl;
 
       verbose_cout << "      postprocess_noise..." << std::flush;
@@ -1911,9 +1913,9 @@ template <int dim, int n_fe_degree>
         cout << "   Total Power " << std::setw(6) << power_total;
         cout << std::fixed << std::setprecision(3) << std::setfill('0');
         cout << "   CPU Time = " << std::setw(5);
-        cout << timer.cpu_time() << std::endl;
+        cout << timer.wall_time() << std::endl;
 
-        verbose_cout << "   Step Done." << " Time = " << timer.cpu_time()
+        verbose_cout << "   Step Done." << " Time = " << timer.wall_time()
                      << " s."
                      << std::endl;
       }
@@ -1967,7 +1969,7 @@ template <int dim, int n_fe_degree>
       print_vector_in_file(power_vector, out_file, "Total Power vector\n", true, 10);
       print_vector_in_file(error_estimated, out_file, "Error estimation\n", true, 10);
       print_vector_in_file(delta_t, out_file, "Delta t\n", true, 10);
-      print_vector_in_file(cpu_time, out_file, "CPU Time\n", true, 10);
+      print_vector_in_file(cpu_time, out_file, "Wall Time\n", true, 10);
       print_vector_in_file(solver_its, out_file, "Solver Its\n", true, 10);
 
       if (print_timefile)
@@ -1990,7 +1992,7 @@ template <int dim, int n_fe_degree>
 
     verbose_cout << "            Number of mat-vec products: " << n_matsvecs << std::endl;
 
-    cout << "            Finished in " << timer.cpu_time() << " s." << std::endl;
+    cout << "            Finished in " << timer.wall_time() << " s." << std::endl;
   }
 
 template class TimeNeutronDiffusion<1, 1> ;

@@ -193,44 +193,6 @@ template <int dim, int n_fe_degree>
  * @brief Setup Gauss Seidel Preconditioner
  */
 template <int dim, int n_fe_degree>
-  void Preconditioner<dim, n_fe_degree>::pc_gsilu_setup ()
-  {
-
-    KSP *subksp;
-    PC subpc;
-    PetscInt n_local, p;
-
-    // Setup the P0
-    pc_ilu_blocks.resize(n_blocks);
-    for (unsigned int i = 0; i < n_blocks; ++i)
-    {
-      PCCreate(comm, &(pc_ilu_blocks[i]));
-      PCSetType(pc_ilu_blocks[i], PCBJACOBI);
-      PCFactorSetShiftType(subpc, MAT_SHIFT_NONZERO);
-      PCFactorSetMatOrderingType(subpc, MATORDERINGRCM);
-      PCSetOperators(pc_ilu_blocks[i], T.block(i, i), T.block(i, i));
-      PCSetUp(pc_ilu_blocks[i]);
-
-      PCBJacobiGetSubKSP(pc_ilu_blocks[i], &n_local, NULL, &subksp);
-      for (p = 0; p < n_local; p++)
-      {
-        KSPSetType(subksp[p], KSPPREONLY);
-        KSPGetPC(subksp[p], &subpc);
-        PCSetType(subpc, PCILU);
-        PCFactorSetShiftType(subpc, MAT_SHIFT_NONZERO);
-        PCFactorSetMatOrderingType(subpc, MATORDERINGRCM);
-
-      }
-
-    }
-
-    return;
-  }
-
-/**
- * @brief Setup Gauss Seidel Preconditioner
- */
-template <int dim, int n_fe_degree>
   void Preconditioner<dim, n_fe_degree>::pc_diagonal_setup ()
   {
 
@@ -908,6 +870,9 @@ template <int dim, int n_fe_degree>
       aux_vec.block(ng).clear();
     }
 
+    VecDestroy(&aux_small_petsc);
+    VecDestroy(&sol_small_petsc);
+
     return;
   }
 
@@ -976,64 +941,11 @@ template <int dim, int n_fe_degree>
       aux_vec2.block(ng).clear();
     }
 
+    VecDestroy(&aux_small_petsc);
+    VecDestroy(&sol_small_petsc);
+
     return;
   }
-
-///**
-// * @brief Application of the Gauss Seidel Preconditoner.
-// */
-//template<int dim, int n_fe_degree>
-//void Preconditioner<dim, n_fe_degree>::apply_multilevel_preconditioner(Vec src_,
-//		Vec dst_) {
-//
-//	PETScWrappers::MPI::BlockVector src_block, dst_block;
-//	src_block.reinit(n_blocks, comm, n_size_per_block, n_size_per_block_local);
-//	dst_block.reinit(n_blocks, comm, n_size_per_block, n_size_per_block_local);
-//
-//	std::cout<<n_blocks<<std::endl;
-//
-//	copy_to_BlockVector(src_block, src_);
-//	PETScWrappers::MPI::Vector inter1, vecacc;
-//	inter1.reinit(comm, n_size_per_block, n_size_per_block_local);
-//	vecacc.reinit(comm, n_size_per_block, n_size_per_block_local);
-//
-//	//-------------------------------------------------------------
-//	// Apply the initial preconditioner to src to obtain dst
-//
-//	typedef SystemMatrixTime<dim, n_fe_degree> SystemMatrixType;
-//	FullSmootherChebyshev<SystemMatrixType> smoother;
-//	typename FullSmootherChebyshev<SystemMatrixType>::AdditionalData adddata;
-//
-//	adddata.degree = 5;
-//	adddata.smoothing_range = 20.0;
-//	adddata.eig_cg_n_iterations = 5;
-//	adddata.nonzero_starting = true;
-//
-//	PETScWrappers::MPI::BlockVector inver_diag;
-//	T.get_inv_diagonal(inver_diag);
-//	DiagonalMatrix<PETScWrappers::MPI::BlockVector> preconditioner;
-//
-//	preconditioner.reinit(inver_diag);
-//	adddata.preconditioner = &(preconditioner);
-//	smoother.initialize(&T, adddata);
-//
-//	src_block.print(std::cout);
-//	smoother.vmult(dst_block, src_block);
-//
-//	//-------------------------------------------------------------
-//
-//	copy_to_Vec(dst_, dst_block);
-//
-//	for (unsigned int ng = 0; ng < n_blocks; ng++) {
-//		src_block.block(ng).clear();
-//		dst_block.block(ng).clear();
-//	}
-//
-//	inter1.clear();
-//	vecacc.clear();
-//
-//	return;
-//}
 
 template class Preconditioner<1, 1> ;
 template class Preconditioner<1, 2> ;

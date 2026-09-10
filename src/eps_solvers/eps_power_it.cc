@@ -35,7 +35,8 @@
 #include "../../include/eps_solvers/eps_power_it.h"
 
 /**
- *
+ * @brief Construct the power-iteration eigenvalue solver from the transport
+ *        and fission operators.
  */
 template <int dim, int n_fe_degree>
   SolverPOWERIT<dim, n_fe_degree>::SolverPOWERIT (
@@ -84,7 +85,8 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Solve for the dominant eigenpair, dispatching to the matrix-free or
+ *        the allocated variant according to the MatrixFreeType in use.
  */
 template <int dim, int n_fe_degree>
   void SolverPOWERIT<dim, n_fe_degree>::solve (
@@ -100,7 +102,9 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Power iteration for the allocated and non_diagonal formats, where the
+ *        within-group systems are solved with a KSP on the assembled diagonal
+ *        blocks.
  */
 template <int dim, int n_fe_degree>
   void SolverPOWERIT<dim, n_fe_degree>::solve_diagonal_allocated (
@@ -177,7 +181,7 @@ template <int dim, int n_fe_degree>
     inter *= -old_keff;
     M.vmult_add(inter, phi[0]);
     norm = inter.l2_norm() / old_keff;
-    cout << "         Residual Norm " << norm << "    Time " << timer.cpu_time()
+    cout << "         Residual Norm " << norm << "    Time " << timer.wall_time()
          << std::endl;
 
     // ------------------------------------------ //
@@ -280,7 +284,7 @@ template <int dim, int n_fe_degree>
         err_residual = inter.l2_norm() / new_keff;
         if (show_eps_convergence)
           cout << "         Residual Norm " << err_residual << "    Time "
-               << timer.cpu_time()
+               << timer.wall_time()
                << std::endl;
       }
       else
@@ -323,7 +327,8 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Power iteration for the full_matrixfree format, where every product
+ *        goes through the matrix-free operators.
  */
 template <int dim, int n_fe_degree>
   void SolverPOWERIT<dim, n_fe_degree>::solve_mf (
@@ -412,7 +417,7 @@ template <int dim, int n_fe_degree>
     inter *= -old_keff;
     M.vmult_add(inter, phi[0]);
     norm = inter.l2_norm() / old_keff;
-    cout << "         Residual Norm " << norm << "    Time " << timer.cpu_time()
+    cout << "         Residual Norm " << norm << "    Time " << timer.wall_time()
          << std::endl;
 
     // ------------------------------------------ //
@@ -522,7 +527,7 @@ template <int dim, int n_fe_degree>
         err_residual = inter.l2_norm() / new_keff;
         if (show_eps_convergence)
           cout << "         Residual Norm " << err_residual << "    Time "
-               << timer.cpu_time()
+               << timer.wall_time()
                << std::endl;
       }
       else

@@ -1200,7 +1200,7 @@ template <int dim, int n_fe_degree>
     print_logo(out);
     print_vector_in_file(eigenvalues, out, "The Eigenvalues are: \n", false, 6);
     out << "Problem File: " << input_file << "\n";
-    print_in_file(timer.cpu_time(), out, "CPU Time: ", 4);
+    print_in_file(timer.wall_time(), out, "Wall Time: ", 4);
     if (geo_type == "Composed")
     {
       print_in_file(n_refinements_radial, out, "Radial Refinements: "); // @suppress("Invalid arguments")
@@ -1585,7 +1585,8 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief The Full-SPN counterpart of output_to_noise() is not implemented; the
+ *        declaration below is kept commented out.
  */
 //template <int dim, int n_fe_degree>
 //  void
@@ -1637,7 +1638,7 @@ template <int dim, int n_fe_degree>
     move_bars();
     verbose_cout << "  Done! " << std::endl;
 
-    cout << "   Grid Done." << " Time = " << timer.cpu_time() << " s." << std::endl;
+    cout << "   Grid Done." << " Time = " << timer.wall_time() << " s." << std::endl;
     cout << "      Equations:  P" << n_moments - 1 << std::endl;
     cout << "      Number of active cells:  " << tria.n_active_cells() << std::endl;
     cout << "      Number of DoFs per block: " << dof_handler.n_dofs() << std::endl;
@@ -1664,7 +1665,7 @@ template <int dim, int n_fe_degree>
     {
       cout << "   Matrices assembled and sent to solve_eps_B solver"
            << " Time = "
-           << timer.cpu_time() << " s." << std::endl;
+           << timer.wall_time() << " s." << std::endl;
 
       verbose_cout << "  solve_eps_B problem... " << std::endl;
       solve_eps_B();
@@ -1674,7 +1675,7 @@ template <int dim, int n_fe_degree>
     {
       cout << "   Matrices assembled and sent to solve_eps solver"
            << " Time = "
-           << timer.cpu_time() << " s." << std::endl;
+           << timer.wall_time() << " s." << std::endl;
 
       verbose_cout << "  solve eps problem... " << std::endl;
       solve_eps();
@@ -1692,7 +1693,7 @@ template <int dim, int n_fe_degree>
          << " MB." << std::endl;
     cout << std::setprecision(6);
     // Print the Eigenvalues calculated
-    cout << "   The eigenvalues are:" << "     Time = " << timer.cpu_time() << " s."
+    cout << "   The eigenvalues are:" << "     Time = " << timer.wall_time() << " s."
          << std::endl;
     for (unsigned int i = 0; i < eigenvalues.size(); ++i)
     {
@@ -1710,7 +1711,7 @@ template <int dim, int n_fe_degree>
       verbose_cout << "Done!" << std::endl;
     }
 
-    cout << "                           Time: " << timer.cpu_time() << " s." << std::endl;
+    cout << "                           Time: " << timer.wall_time() << " s." << std::endl;
 
   }
 

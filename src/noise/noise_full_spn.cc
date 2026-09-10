@@ -1563,14 +1563,14 @@ template <int dim, int n_fe_degree>
 
     cout << "      Number of DoFs per block: " << n_dofs << std::endl;
     cout << "      Number of Total DoFs: " << dof_handler.n_dofs() << std::endl;
-    cout << "   Matrices assembled. " << " Time = " << timer.cpu_time() << " s."
+    cout << "   Matrices assembled. " << " Time = " << timer.wall_time() << " s."
          << std::endl;
 
     verbose_cout << "  solve... " << std::flush;
     solve();
     verbose_cout << "  Done! " << std::endl;
 
-    cout << "   Complex system solved. " << " Time = " << timer.cpu_time()
+    cout << "   Complex system solved. " << " Time = " << timer.wall_time()
          << " s."
          << std::endl;
     PetscMemoryGetMaximumUsage(&memory);

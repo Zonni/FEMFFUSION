@@ -1,6 +1,6 @@
 /**
  * @file   utils.cc
- * @brief
+ * @brief  Implementation of utility functions declared in utils.h.
  */
 #include <deal.II/numerics/vector_tools.h>
 
@@ -53,18 +53,12 @@
 
 using namespace dealii;
 
-//
-// bool petscBool_to_bool(PetscBool flag)
-//   Convert a PetscBool into a C bool.
 bool petscBool_to_bool (PetscBool flag)
 {
-  if (flag == PETSC_TRUE)
-    return true;
-  else
-    return false;
+  return flag == PETSC_TRUE;
 }
 /**
- * @brief Check if two numbers are similar whitin a tolerance
+ * @brief Check if two numbers are similar within a tolerance.
  */
 bool is_similar (const double num1,
   const double num2,
@@ -73,10 +67,6 @@ bool is_similar (const double num1,
   return (std::abs(num1 - num2) < tol);
 }
 
-//
-// AssertRealse(bool condition, std::string message);
-// Assert the condition also in  Release Mode. Useful to check input parameters.
-//
 void AssertRelease (bool condition,
   const std::string &message)
 {
@@ -251,16 +241,13 @@ bool is_commentary (std::string &str)
 }
 
 /**
- *
+ * @brief Round @p x to @p digits decimal places.
  */
 double round (double x,
   const unsigned int digits)
 {
   return round(x * pow(10, (double) digits)) / pow(10, (double) digits);
 }
-//
-// std::string num_to_str(T Number)
-//   Convert a number to a string.
 template <typename T>
   std::string num_to_str (T Number)
   {
@@ -275,9 +262,6 @@ template std::string num_to_str (int);
 template std::string num_to_str (float);
 template std::string num_to_str (unsigned char);
 
-//
-// std::string vec_to_str(T Number)
-//
 template <typename T>
   std::string vec_to_str (std::vector<T> vector)
   {
@@ -292,12 +276,6 @@ template std::string vec_to_str (std::vector<unsigned int>);
 template std::string vec_to_str (std::vector<int>);
 template std::string vec_to_str (std::vector<float>);
 
-//
-// str_to_num(std::string &Text)
-//   Converts a string to a number
-//     E.g    str_to_num<int>('23') -> 23
-//     E.g    str_to_num<double>('23.2') -> 23.2
-//     E.g    str_to_num<double>('23') -> 23.0
 template <typename T>
   T str_to_num (std::string &text)
   {
@@ -335,7 +313,6 @@ template void str_to_vector (std::string &in,
 template void str_to_vector (std::string &in,
   std::vector<float> &out);
 
-/** @todo document me */
 template <typename Number>
   void str_to_vector (std::string &in,
     std::vector<std::vector<Number> > &out)
@@ -360,9 +337,6 @@ template void str_to_vector (std::string &in,
 template void str_to_vector (std::string &in,
   std::vector<std::vector<float> > &out);
 
-/**
- *
- */
 void str_to_vector_complex (std::string &in,
   std::vector<complex> &out)
 {
@@ -377,9 +351,6 @@ void str_to_vector_complex (std::string &in,
   }
 }
 
-/**
- *
- */
 void str_to_vector_complex (std::string &in,
   std::vector<std::vector<complex> > &out)
 {
@@ -394,7 +365,6 @@ void str_to_vector_complex (std::string &in,
   }
 }
 
-/** @todo document me */
 template <typename Number>
   void vector_to_str (const std::vector<Number> &in,
     std::string &out,
@@ -469,25 +439,6 @@ template void vector_to_str (
   const std::string &indent,
   const unsigned int n_indent);
 
-/**
- *
- */
-template <int dim>
-  RefinementCase<dim> getRefCase (char *str)
-  {
-    if (*str == 'x')
-      return RefinementCase<dim>::cut_x;
-    else if (*str == 'y')
-      return RefinementCase<dim>::cut_y;
-    else if (*str == 'z')
-      return RefinementCase<dim>::cut_z;
-    else if (*str == 'i')
-      return RefinementCase<dim>::isometric_refinement;
-    else
-      AssertRelease(false, "Refinement type not recognized");
-    return RefinementCase<dim>::isometric_refinement;
-
-  }
 
 /**
  * Get a new valid line from the input stream.
@@ -511,38 +462,6 @@ std::string get_new_valid_line (std::ifstream &input,
   return line;
 }
 
-/**
- *  Calculate the value_points of a solution along a line,
- *   it needs the triangulation for to check and future uses of this function.
- */
-template <int dim>
-  void make_line (DoFHandler<dim> &dof_handler,
-    Vector<double> &solution,
-    Point<dim> from,
-    Point<dim> to,
-    unsigned int steps,
-    std::vector<double> &out,
-    std::vector<double> &out_x)
-  {
-// TODO This function can be optimized using fe_values.
-    Point<dim> p;
-    out.resize(steps);
-    out_x.resize(steps);
-    for (unsigned int i = 0; i < steps; i++)
-    {
-      p = from + ((double) i / (double) (steps - 1)) * (to - from);
-      out_x[i] = p(0);
-      out[i] = VectorTools::point_value(dof_handler, solution, p);
-    }
-  }
-
-template void make_line (DoFHandler<1> &dof_handler,
-  Vector<double> &solution,
-  Point<1> from,
-  Point<1> to,
-  unsigned int steps,
-  std::vector<double> &out,
-  std::vector<double> &out_x);
 
 /**
  * @brief Sum a vector of numbers and throws the result.
@@ -574,20 +493,7 @@ double average (const std::vector<double> &vector)
 }
 
 /**
- *  Return the average of a std::vector<double> making
- *  the absolute value of each value.
- */
-double average_abs (const std::vector<double> vectortoaverage)
-{
-  double solution = 0.0;
-  for (unsigned int i = 0; i < vectortoaverage.size(); i++)
-    solution += numbers::NumberTraits<double>::abs(vectortoaverage[i]);
-
-  return (solution / vectortoaverage.size());
-}
-
-/**
- * Returns the l2 norm of a std::vector<doubl i.e the square root of the elements squared.
+ * @brief Returns the l2 norm of a std::vector<double>, i.e. the square root of the sum of squares.
  */
 double l2_norm (const std::vector<double> vector)
 {
@@ -599,8 +505,7 @@ double l2_norm (const std::vector<double> vector)
 }
 
 /**
- * @brief Returns the l2 norm of a std::vector<doubl i.e the square root of the elements squared.
- *
+ * @brief Returns the l2 norm of a vector of vectors, i.e. the square root of the sum of all squared elements.
  */
 double l2_norm (const std::vector<std::vector<double> > vector)
 {
@@ -666,9 +571,6 @@ void normalize_vector (std::vector<std::vector<double> > &vect,
 
 }
 
-//
-// normalize_vector(std::vector<std::vector<std::vector<double> > > vect, double factor)
-//   Normalize a vector of vectors of vectors by dividing every element by a given factor.
 void normalize_vector (std::vector<std::vector<std::vector<double> > > &vect,
   const double factor)
 {
@@ -759,7 +661,8 @@ void normalize_vector (Table<2, double> &vect,
 }
 
 /**
- *
+ * @brief Normalize each entry of @p vect by the corresponding entry of @p factor,
+ *        skipping zeros.
  */
 void normalize_vector (Table<2, double> &vect,
   const Table<2, double> &factor)
@@ -875,65 +778,6 @@ template void equ (const double a,
   const std::vector<double> &w,
   std::vector<double> &sol);
 
-/* Function to parse a multi-line vector
- *  Also completes in nCol how many numbers per line there are.
- */
-void parse_multiline_vector (std::ifstream &input_file,
-  unsigned int nlines,
-  std::map<types::material_id, double> &out,
-  bool deprecateFirst)
-{
-  std::cout << "we are using pareseMultilineVector without template..."
-            << std::endl;
-// TODO Allow blank lines and comments here!
-  std::string line;
-  std::string bin;
-  double num;
-  int k = 0;
-
-  for (unsigned int j = 0; j < nlines; j++)
-  {
-    getline(input_file, line);
-    trim(line);
-    std::istringstream iss(line);
-
-    if (deprecateFirst == true)
-    {
-      iss >> bin;
-      if (bin == "PLANE" or bin == "plane" or bin == "Plane")
-      {
-        j--;
-        continue;
-      }
-      else if ((bin == "#") or (bin == "!") or (bin == "//")
-               or bin == "")
-      {
-        j--;
-        continue;
-      }
-      else
-      {
-        std::istringstream is2(bin);
-        unsigned int line_num = 9999999;
-        is2 >> line_num;
-        AssertIndexRange(line_num - 1, nlines);
-        Assert(line_num > 0,
-          ExcMessage("Not valid header in XSEC File: " + bin));
-      }
-    }
-
-    while (iss.good())
-    {
-      iss >> num;
-      if (num != 999999)
-        out[k] = num;
-      num = 999999;
-      k++;
-    }
-
-  }
-  return;
-}
 
 template <class number>
   void parse_multiline_vector (std::ifstream &input_file,
@@ -1085,115 +929,7 @@ std::string lower_case (const char *data)
   return lower_case(str);
 }
 
-/**
- *
- */
-void getVec (const std::string filename,
-  const std::string header,
-  std::vector<double> &out,
-  const unsigned int length)
-{
-  std::ifstream myfile(filename.c_str(), std::ios::in);
-  std::string line;
-  std::string number;
-  double n;
-  if (myfile.is_open())
-  {
-    while (myfile.good())
-    {
-      myfile >> line;
-      if (line == header)
-      {
-        for (unsigned int i = 0; i < length; i++)
-        {
-          myfile >> number;
-          if (*number.rbegin() == '*')
-          {
-            number = number.substr(0, number.size() - 1);
-            myfile >> n;
-            unsigned int len = Utilities::string_to_int(number);
-            assert(i + len <= length);
-            for (unsigned int j = 0; j < len; j++)
-              out.push_back(n);
 
-            i += len - 1;
-
-          }
-          else
-            out.push_back(Utilities::string_to_double(number));
-        }
-        myfile.close();
-        return;
-      }
-    }
-    return;
-  }
-  return;
-}
-
-double getDouble (const std::string &filename,
-  const std::string &header,
-  double def)
-{
-  std::vector<double> out;
-  getVec(filename, header, out, 1);
-  if (out.size() == 1)
-    return out[0];
-  else
-    return def;
-
-}
-
-template <int dim>
-  std::vector<unsigned int> vectorize (const Point<dim> p1,
-    const Point<dim> p2)
-  {
-// make a vector  = Points<dim> p1 - p2
-// useful for addRectangle.
-    std::vector<unsigned int> n;
-    for (unsigned int i = 0; i < dim; i++)
-    {
-      n.push_back(uint(std::abs(p2(i) - p1(i))));
-    }
-
-    return (n);
-  }
-
-//
-// addRectangle()
-//   Add a rectangle to a triangulation. It works for 2D and 3D.
-template <int dim>
-  void addRectangle (Triangulation<dim> &tri_in,
-    Point<dim> p1,
-    Point<dim> p2,
-    double Lx,
-    double Ly,
-    double Lz)
-  {
-    Triangulation<dim> tri_new;
-    std::vector<unsigned int> n_grid = vectorize(p1, p2);
-    p1[0] *= Lx;
-    p2[0] *= Lx;
-    p1[1] *= Ly;
-    p2[1] *= Ly;
-    if (dim == 3)
-    {
-      p1[2] *= Lz;
-      p2[2] *= Lz;
-    }
-
-    if (tri_in.n_active_cells() != 0)
-    {
-      GridGenerator::subdivided_hyper_rectangle(tri_new, n_grid, p1, p2);
-      GridGenerator::merge_triangulations(tri_in, tri_new, tri_in);
-    }
-    else
-      GridGenerator::subdivided_hyper_rectangle(tri_in, n_grid, p1, p2);
-  }
-
-//
-// print_grid(Triangulation<dim> &tri, std::string filename)
-//   Print a Grid to a .eps file.
 template <int dim>
   void print_grid (Triangulation<dim> &tri,
     std::string filename)
@@ -1261,136 +997,6 @@ void print_vector (PETScWrappers::MPI::Vector vect,
     std::cout << std::endl;
 }
 
-float percentile (Vector<float> v,
-  const float percent)
-// Calculate the percentile of an unsorted vector v. In other words,
-// value that is placed in the percent place of a sorted vector.
-{
-
-  int place = int(v.size() * percent);
-  std::nth_element(v.begin(), v.begin() + place, v.end());
-
-  return v[place];
-}
-
-unsigned int findRow (const std::vector<unsigned int> nCol,
-  const int index,
-  int &col,
-  int &sum)
-// Some utilities to change the indexes when it is used Gauss4 quadrature.
-// It computes the row and the colum given...
-{
-  for (unsigned int row = 0; row < nCol.size(); row++)
-  {
-    sum += nCol[row];
-    if (index < sum)
-    {
-      if (row == 0)
-        col = index;
-      else
-        col = index - (sum - nCol[row - 1]);
-      sum -= nCol[row];
-      return row;
-    }
-  }
-  Assert(false, ExcInternalError());
-  return 1;
-}
-
-template <int dim>
-  void makeGeometyPoints (
-    const std::vector<std::pair<Point<dim>, unsigned int> > &centers,
-    const Triangulation<dim> &tria,
-    std::vector<unsigned int> &geometry_points,
-    std::vector<unsigned int> &nRods_out)
-  /*
-   * makeGeometyPoints(const std::vector<double> centers,
-   * const Triangulation<dim> &tria, std::vector<unsigned int> &geometry_points)
-   *
-   * Make the geometry points from a specific triangulation, and its vector of cell
-   * centers.
-   * Todo: change the set like implementation to a vector with set entrance
-   * implementation. Or maybe a copy-it to a vector.
-   *
-   */
-  {
-    // Produce an ordered set of the x_center
-    std::set<double> x_center, y_center, z_center;
-
-    for (unsigned int k = 0; k < centers.size(); ++k)
-    {
-      x_center.insert(round(centers[k].first[0]));
-      y_center.insert(round(centers[k].first[1]));
-      if (dim == 3)
-        z_center.insert(round(centers[k].first[2]));
-    }
-
-    std::set<double>::iterator it;
-    double y, y_ant, z_ant;
-    unsigned int in, fin;
-
-// Get the first center
-    it = x_center.find(rint(centers[0].first[0]));
-    in = std::distance(x_center.begin(), it) + 1;
-    y_ant = tria.begin_active()->center()[1];
-    if (dim == 3)
-      z_ant = tria.begin_active()->center()[2];
-    geometry_points.push_back(in);
-
-    for (unsigned int i = 0; i < centers.size(); i++)
-    {
-      y = centers[i].first[1];
-
-      // If there is a change in the plane break!
-      if ((dim == 3))
-        if (z_ant != centers[i].first[2])
-          break;
-      //Look for changes in y
-      if (fabs(y - y_ant) > 0.1)
-      {
-
-        it = x_center.find(round(centers[i - 1].first[0]));
-        fin = std::distance(x_center.begin(), it) + 1;
-        geometry_points.push_back(fin);
-
-        it = x_center.find(round(centers[i].first[0]));
-        in = std::distance(x_center.begin(), it) + 1;
-        geometry_points.push_back(in);
-
-      }
-      y_ant = y;
-    }
-    // Don't forget the last one
-    it = x_center.find(round(centers[centers.size() - 1].first[0]));
-    fin = std::distance(x_center.begin(), it) + 1;
-    geometry_points.push_back(fin);
-
-    // Creation of nRods_out:
-    nRods_out.resize(3);
-    nRods_out[0] = x_center.size();
-    nRods_out[1] = y_center.size();
-    if (dim == 2)
-      nRods_out[2] = 1;
-    else
-      nRods_out[2] = z_center.size();
-  }
-
-/**
- *
- */
-template <class num>
-  void print_table (const Table<2, num> tab)
-  {
-    for (unsigned int j = 0; j < tab.size(1); ++j)
-      for (unsigned int i = 0; i < tab.size(0); ++i)
-      {
-        std::cout << (num) (tab[i][j]) << " ";
-        std::cout << "\n";
-      }
-
-  }
-
-template void print_table<double> (const Table<2, double> tab);
 
 /**
  *  Parse a vector in a file after a headline.
@@ -1883,40 +1489,8 @@ template void extrude_triangulation (const Triangulation<2, 2> &input,
   const bool changeMat);
 
 /**
- *
- */
-void parse_materials (std::string xsec_file,
-  std::vector<unsigned int> &n_cells_per_dim,
-  unsigned int,
-  std::vector<unsigned int> &materials)
-{
-  Assert(fexists(xsec_file), ExcMessage("XECSFile doesn't exist"));
-  Assert(n_cells_per_dim.size() == 3, ExcMessage("Error in n_cells_per_dim"));
-
-  std::ifstream input(xsec_file.c_str(), std::ios::in);
-  std::string sub;
-  std::string keyword;
-
-  // for every line
-  for (std::string line; getline(input, line);)
-  {
-    std::istringstream iss(line);
-    keyword.clear();
-    iss >> keyword;
-    trim(keyword);
-
-    if (is_commentary(keyword))
-      continue;
-
-    // First definition Material and XSecs:
-    else if (keyword == "Materials")
-      parse_multiline_vector(input, n_cells_per_dim[1] * n_cells_per_dim[2],
-        materials, true);
-  }
-}
-
-/**
- *
+ * @brief Binary search in a sorted vector; returns the index of @p target
+ *        or static_cast<unsigned int>(-1) if not found.
  */
 unsigned int binarySearch (const std::vector<unsigned int> &vec,
   unsigned int target)
@@ -2348,11 +1922,6 @@ void map_partial_to_global (const DoFHandler<3> &dof_handler,
   const unsigned int i_start,
   const unsigned int i_end);
 
-//
-// map_subpartial_to_partial(std::vector partial_to_global, std::vector partial_to_global,
-//    std::vector result partial_to_subpartial)
-//    Translate a subpartial_to_global map  to a subpartial_to_partial map using the corresponding
-//    map_global_to_partial dictionary.
 void map_subpartial_to_partial (
   const std::vector<types::global_dof_index> &map_subpartial_to_global,
   const std::vector<types::global_dof_index> &map_global_to_partial,
@@ -2414,9 +1983,6 @@ void map_subpartials_to_partial (
           / partition_of_unity_schur[map_subpartials_to_partial[s][i]];
 }
 
-//
-// map_edges_to_global ( ... )
-//
 template <int dim>
   void map_edges_to_global (const DoFHandler<dim> &dof_handler,
     std::vector<std::vector<types::global_dof_index> > &partials_global_map,
@@ -2427,9 +1993,6 @@ template <int dim>
     AssertRelease(false, "Not Valid dim");
   }
 
-//
-// map_edges_to_global ( ... )
-//
 template <>
   void map_edges_to_global (const DoFHandler<2> &dof_handler,
     std::vector<std::vector<types::global_dof_index> > &partials_global_map,
@@ -2476,9 +2039,6 @@ template <>
     }
   }
 
-//
-// void map_edges_to_global ( ... )
-//
 template <>
   void map_edges_to_global (const DoFHandler<3> &dof_handler,
     std::vector<std::vector<types::global_dof_index> > &partials_global_map,
@@ -2764,8 +2324,9 @@ template void print_matrix_in_python (
   std::ostream &out,
   const unsigned int precision);
 
-/*
- *
+/**
+ * Copy a Petsc Vec to deal.ii Vector<double>.
+ * Be careful this function involves to copy a vector entry by entry.
  */
 void copy_to_Vector (Vector<double> &dst,
   Vec src)
@@ -2782,8 +2343,45 @@ void copy_to_Vector (Vector<double> &dst,
   dst.compress(VectorOperation::insert);
 }
 
-/*
- *
+/**
+ * @brief Gather a distributed vector into a serial Vector<double> that is
+ * complete on every process.
+ */
+void copy_to_Vector_all (Vector<double> &dst,
+  const PETScWrappers::MPI::Vector &src)
+{
+  AssertRelease(dst.size() == src.size(),
+    "copy_to_Vector_all needs dst sized to the global vector");
+
+  // On one process the locally owned part is already the whole vector.
+  if (Utilities::MPI::n_mpi_processes(src.get_mpi_communicator()) == 1)
+  {
+    copy_to_Vector(dst, static_cast<Vec>(src));
+    return;
+  }
+
+  Vec seq;
+  VecScatter scatter;
+  VecScatterCreateToAll(static_cast<Vec>(src), &scatter, &seq);
+  VecScatterBegin(scatter, static_cast<Vec>(src), seq, INSERT_VALUES,
+    SCATTER_FORWARD);
+  VecScatterEnd(scatter, static_cast<Vec>(src), seq, INSERT_VALUES,
+    SCATTER_FORWARD);
+
+  const double *array_vec;
+  VecGetArrayRead(seq, &array_vec);
+  for (unsigned int i = 0; i < dst.size(); i++)
+    dst[i] = array_vec[i];
+  VecRestoreArrayRead(seq, &array_vec);
+
+  dst.compress(VectorOperation::insert);
+
+  VecScatterDestroy(&scatter);
+  VecDestroy(&seq);
+}
+
+/**
+ * @brief Copy a PETSc Vec into a deal.II distributed Vector<double>.
  */
 void copy_to_Vector (LinearAlgebra::distributed::Vector<double> &dst,
   Vec src)
@@ -2804,8 +2402,8 @@ void copy_to_Vector (LinearAlgebra::distributed::Vector<double> &dst,
   index_set.clear();
 }
 
-/*
- *
+/**
+ * Copy a Petsc Vec to deal.ii Vector<double>. Be careful this function involves copy a vector.
  */
 void copy_to_BlockVector (
   BlockVector<double> &dst,
@@ -2828,7 +2426,7 @@ void copy_to_BlockVector (
 }
 
 /**
- *
+ * @brief Copy a LinearAlgebra::distributed::Vector to a PETScWrappers::MPI::Vector.
  */
 void copy_to_Vector (PETScWrappers::MPI::Vector &dst,
   const LinearAlgebra::distributed::Vector<double> &src)
@@ -2839,11 +2437,12 @@ void copy_to_Vector (PETScWrappers::MPI::Vector &dst,
   AssertDimension(src.size(), (unsigned int) s);
 
   IndexSet index_set(src.locally_owned_elements());
-  int i = 0;
   for (IndexSet::ElementIterator it = index_set.begin();
-      it != index_set.end(); it++, i++)
+      it != index_set.end(); it++)
   {
-    dst[i] = src[*it];
+    // Index the destination by the global dof, not by a rank-local counter:
+    // the two only coincide on one process.
+    dst[*it] = src[*it];
   }
   dst.compress(VectorOperation::insert);
 }
@@ -3010,12 +2609,11 @@ void copy_to_Vec (PETScWrappers::MPI::Vector dst,
   VecGetSize(dst, &s);
   AssertDimension(src.size(), (unsigned int) s);
   IndexSet index_set(dst.locally_owned_elements());
-  int i = 0;
   for (IndexSet::ElementIterator it = index_set.begin();
-      it != index_set.end(); it++, i++)
+      it != index_set.end(); it++)
   {
-
-    dst[*it] = src[i];
+    // Both vectors are addressed by global dof index.
+    dst[*it] = src[*it];
   }
 
   dst.compress(VectorOperation::insert);
@@ -3090,7 +2688,8 @@ void copy_to_Vec (Vec dst,
 }
 
 /**
- *
+ * @brief Compute the dominant (largest real part) eigenvalue and right eigenvector
+ *        of a dense matrix via LAPACK dgeev.
  */
 void compute_max_eig (const LAPACKFullMatrix<double> &matrix,
   double &eig,
@@ -3170,7 +2769,8 @@ void compute_max_eig (const LAPACKFullMatrix<double> &matrix,
 }
 
 /**
- *
+ * @brief Compute all eigenvalues and right eigenvectors via LAPACK dgeev.
+ *        If @p sort is true, sorts by descending absolute eigenvalue.
  */
 void compute_eigs (const LAPACKFullMatrix<double> &matrix,
   std::vector<double> &wr,
@@ -3290,7 +2890,7 @@ void compute_eigs (const LAPACKFullMatrix<double> &matrix,
 }
 
 /**
- *
+ * @brief Interleave two separate component vectors into one joint multi-component vector.
  */
 template <int dim>
   void join_vectors (const DoFHandler<dim> &dof_handler_separated,
@@ -3372,7 +2972,7 @@ template void join_vectors<3> (
   PETScWrappers::MPI::Vector &phi_joint);
 
 /**
- *
+ * @brief Interleave per-component vectors into one joint multi-component vector.
  */
 template <int dim>
   void join_vectors (const DoFHandler<dim> &dof_handler_separated,
@@ -3446,7 +3046,7 @@ template void join_vectors<3> (const DoFHandler<3> &dof_handler_separated,
   PETScWrappers::MPI::Vector &phi_joint);
 
 /**
- *
+ * @brief Split a joint multi-component vector into two separate component vectors.
  */
 template <int dim>
   void separate_vectors (const DoFHandler<dim> &dof_handler_separated,
@@ -3526,7 +3126,7 @@ template void separate_vectors<3> (const DoFHandler<3> &dof_handler_separated,
   PETScWrappers::MPI::Vector &phi_2);
 
 /**
- *
+ * @brief Split a joint multi-component vector into per-component vectors.
  */
 template <int dim>
   void separate_vectors (const DoFHandler<dim> &dof_handler_separated,
@@ -3992,6 +3592,12 @@ template <int dim>
     PETScWrappers::MPI::Vector &sol_in,
     PETScWrappers::MPI::Vector &sol_out)
   {
+
+    // FIXME FOR PARALLEL. Without this guard the interpolation below does not
+    // reach a collective call on every rank and the run deadlocks instead of
+    // failing, which is much harder to diagnose.
+    AssertRelease(Utilities::MPI::n_mpi_processes(MPI_COMM_WORLD) < 2,
+      "Fixme for parallel computation");
 
 #ifdef DEBUG
     Vector<double> data1(dof_handler_in.n_dofs());

@@ -32,11 +32,53 @@
 
 using namespace dealii;
 
+namespace
+{
+  /**
+   * @brief Copy the locally owned part of a PETSc vector into a deal.II
+   * distributed vector.
+   *
+   * Both objects store the same contiguous range of globally owned dofs in
+   * ascending order, so their local arrays map one to one and the copy needs
+   * no communication. This replaces a ReadWriteVector round trip that showed
+   * up as the dominant cost of every matrix-free block product.
+   */
+  inline void copy_owned_from_petsc (ParallelVector &dst,
+    const PETScWrappers::MPI::Vector &src)
+  {
+    AssertDimension(dst.locally_owned_size(), src.locally_owned_size());
+
+    const PetscScalar *array;
+    VecGetArrayRead(static_cast<const Vec&>(src), &array);
+    const unsigned int n = dst.locally_owned_size();
+    for (unsigned int i = 0; i < n; ++i)
+      dst.local_element(i) = array[i];
+    VecRestoreArrayRead(static_cast<const Vec&>(src), &array);
+  }
+
+  /**
+   * @brief Copy a deal.II distributed vector back into the locally owned part
+   * of a PETSc vector. Counterpart of copy_owned_from_petsc().
+   */
+  inline void copy_owned_to_petsc (PETScWrappers::MPI::Vector &dst,
+    const ParallelVector &src)
+  {
+    AssertDimension(src.locally_owned_size(), dst.locally_owned_size());
+
+    PetscScalar *array;
+    VecGetArray(static_cast<const Vec&>(dst), &array);
+    const unsigned int n = src.locally_owned_size();
+    for (unsigned int i = 0; i < n; ++i)
+      array[i] = src.local_element(i);
+    VecRestoreArray(static_cast<const Vec&>(dst), &array);
+  }
+}
+
 // -----------------------------------------------------------------------------------------------//
 // Matrix Free Version of the Source Operators
 
 /**
- *
+ * @brief Constructor: attach the operator to an existing MatrixFree object.
  */
 template <int dim, int n_fe_degree, typename number>
   MassOperator<dim, n_fe_degree, number>::MassOperator (
@@ -62,7 +104,7 @@ template <int dim, int n_fe_degree, typename number>
   }
 
 /**
- *
+ * @brief
  */
 template <int dim, int n_fe_degree, typename number>
   unsigned int MassOperator<dim, n_fe_degree, number>::size () const
@@ -90,20 +132,25 @@ template <int dim, int n_fe_degree, typename number>
   }
 
 /**
- *
+ * @brief Release the material coefficients and the cached diagonal, leaving
+ * the operator in the state it had before reinit().
  */
 template <int dim, int n_fe_degree, typename number>
   void MassOperator<dim, n_fe_degree, number>::clear ()
   {
     constraints = NULL;
+    materials = NULL;
+    alpha = NULL;
+    boundary_conditions = NULL;
 
     boundary_req = false;
-
-    this->~MassOperator();
+    zero_matrix = false;
   }
 
 /**
- *
+ * @brief Reinit and Assemble the Mass matrix.
+ * This version differs from the previous one because it does not implement
+ * boundary conditions.
  */
 template <int dim, int n_fe_degree, typename number>
   void MassOperator<dim, n_fe_degree, number>::reinit (
@@ -163,7 +210,7 @@ template <int dim, int n_fe_degree, typename number>
   }
 
 /**
- *
+ * @brief
  */
 template <int dim, int n_fe_degree, typename number>
   void MassOperator<dim, n_fe_degree, number>::cell_local_apply (
@@ -208,7 +255,7 @@ template <int dim, int n_fe_degree, typename number>
       fe_eval.read_dof_values(src);
 
       // Compute only unit cell values  (not gradients or hessians)
-      fe_eval.evaluate(true, false, false);
+      fe_eval.evaluate(EvaluationFlags::values);
 
       // Jacobi transformation:
       //  alpha * values(in real space) * JxW
@@ -219,7 +266,7 @@ template <int dim, int n_fe_degree, typename number>
 
       // Summation over all quadrature points in the cell.
       // Only integrate the values, not the gradients
-      fe_eval.integrate(true, false);
+      fe_eval.integrate(EvaluationFlags::values);
 
       // Distribute the local values in the global vector
       fe_eval.distribute_local_to_global(dst);
@@ -227,7 +274,7 @@ template <int dim, int n_fe_degree, typename number>
   }
 
 /**
- *
+ * @brief
  */
 template <int dim, int n_fe_degree, typename number>
   void MassOperator<dim, n_fe_degree, number>::cell_local_apply_row (
@@ -286,7 +333,7 @@ template <int dim, int n_fe_degree, typename number>
         fe_eval.read_dof_values(src);
 
         // Compute only unit cell values  (not gradients or hessians)
-        fe_eval.evaluate(true, false, false);
+        fe_eval.evaluate(EvaluationFlags::values);
 
         // Jacobi transformation:
         //  alpha * values(in real space) * JxW
@@ -297,7 +344,7 @@ template <int dim, int n_fe_degree, typename number>
 
         // Summation over all quadrature points in the cell.
         // Only integrate the values, not the gradients
-        fe_eval.integrate(true, false);
+        fe_eval.integrate(EvaluationFlags::values);
 
         // Distribute the local values in the global vector
         fe_eval.distribute_local_to_global(dst);
@@ -306,7 +353,8 @@ template <int dim, int n_fe_degree, typename number>
     }
   }
 /**
- *
+ * @brief MatrixFree boundary-face kernel of the mass operator; it contributes
+ *        nothing, since the mass matrix carries no boundary term.
  */
 template <int dim, int n_fe_degree, typename number>
   void MassOperator<dim, n_fe_degree, number>::cell_boundary_apply (
@@ -348,7 +396,7 @@ template <int dim, int n_fe_degree, typename number>
       face_eval.reinit(face);
 
       // Compute only unit cell values not gradients
-      face_eval.gather_evaluate(src, true, false);
+      face_eval.gather_evaluate(src, EvaluationFlags::values);
 
       // Jacobi transformation:
       //  alpha * values(in real space) * JxW
@@ -360,13 +408,14 @@ template <int dim, int n_fe_degree, typename number>
       // Summation over all quadrature points in the cell.
       // Only integrate the values and gradients
       // and  Distribute the local values in the global vector
-      face_eval.integrate_scatter(true, false, dst);
+      face_eval.integrate_scatter(EvaluationFlags::values, dst);
 
     }
   }
 
 /**
- *
+ * @brief MatrixFree inner-face kernel of the mass operator; unused, the
+ *        operator is purely cell-local.
  */
 template <int dim, int n_fe_degree, typename number>
   void MassOperator<dim, n_fe_degree, number>::cell_face_apply (
@@ -382,7 +431,8 @@ template <int dim, int n_fe_degree, typename number>
 // ---------------------- ParallelVector operations ----------------- //
 // ------------------------------------------------------------------ //
 /**
- *
+ * @brief Vector Matrix multiplication. dst = Mat * src
+ * The dst vector is deleted before the multiplication.
  */
 template <int dim, int n_fe_degree, typename number>
   void MassOperator<dim, n_fe_degree, number>::vmult (
@@ -395,7 +445,7 @@ template <int dim, int n_fe_degree, typename number>
   }
 
 /**
- *
+ * @brief Vector Matrix multiplication and addition of the previous results. dst += Mat * src
  */
 template <int dim, int n_fe_degree, typename number>
   void MassOperator<dim, n_fe_degree, number>::vmult_add (
@@ -421,7 +471,8 @@ template <int dim, int n_fe_degree, typename number>
   }
 
 /**
- *
+ * @brief Transpose product on deal.II distributed vectors: dst = A^T * src.
+ *        The mass operator is symmetric, so this forwards to vmult().
  */
 template <int dim, int n_fe_degree, typename number>
   void MassOperator<dim, n_fe_degree, number>::Tvmult (
@@ -433,7 +484,7 @@ template <int dim, int n_fe_degree, typename number>
   }
 
 /**
- *
+ * @brief
  */
 template <int dim, int n_fe_degree, typename number>
   void MassOperator<dim, n_fe_degree, number>::Tvmult_add (
@@ -447,7 +498,7 @@ template <int dim, int n_fe_degree, typename number>
 // --------------- Now for PETScWrappers::MPI::Vector --------------- //
 // ------------------------------------------------------------------ //
 /**
- *
+ * @brief
  */
 template <int dim, int n_fe_degree, typename number>
   void MassOperator<dim, n_fe_degree, number>::vmult (
@@ -460,7 +511,7 @@ template <int dim, int n_fe_degree, typename number>
   }
 
 /**
- *
+ * @brief
  */
 template <int dim, int n_fe_degree, typename number>
   void MassOperator<dim, n_fe_degree, number>::vmult_add (
@@ -471,17 +522,18 @@ template <int dim, int n_fe_degree, typename number>
     if (zero_matrix) // If zero matrix do not add anything
       return;
 
-    ParallelVector dst_vec;
-    ParallelVector src_vec;
-    matfree_data.initialize_dof_vector(dst_vec);
-    matfree_data.initialize_dof_vector(src_vec);
+    // Reuse the scratch vectors: allocating and freeing two ghosted vectors
+    // and a ReadWriteVector on every block product dominated this call.
+    if (tmp_src.size() == 0)
+    {
+      matfree_data.initialize_dof_vector(tmp_dst);
+      matfree_data.initialize_dof_vector(tmp_src);
+    }
+    ParallelVector &dst_vec = tmp_dst;
+    ParallelVector &src_vec = tmp_src;
 
-    LinearAlgebra::ReadWriteVector<double> rwv(src_vec.locally_owned_elements());
-    rwv.import(src, VectorOperation::insert);
-    src_vec.import(rwv, VectorOperation::insert);
-
-    rwv.import(dst, VectorOperation::insert);
-    dst_vec.import(rwv, VectorOperation::insert);
+    copy_owned_from_petsc(src_vec, src);
+    copy_owned_from_petsc(dst_vec, dst);
 
     if (boundary_req)
     {
@@ -498,11 +550,11 @@ template <int dim, int n_fe_degree, typename number>
         src_vec);
     }
 
-    copy_to_Vector(dst, dst_vec);
+    copy_owned_to_petsc(dst, dst_vec);
   }
 
 /**
- *
+ * @brief Accumulate only row @p row_dst of the product into the scalar @p dst.
  */
 template <int dim, int n_fe_degree, typename number>
   void MassOperator<dim, n_fe_degree, number>::vmult_add_row (
@@ -549,7 +601,8 @@ template <int dim, int n_fe_degree, typename number>
   }
 
 /**
- *
+ * @brief Transpose product on PETSc vectors: dst = A^T * src.
+ *        The mass operator is symmetric, so this forwards to vmult().
  */
 template <int dim, int n_fe_degree, typename number>
   void MassOperator<dim, n_fe_degree, number>::Tvmult (
@@ -561,7 +614,7 @@ template <int dim, int n_fe_degree, typename number>
   }
 
 /**
- *
+ * @brief
  */
 template <int dim, int n_fe_degree, typename number>
   void MassOperator<dim, n_fe_degree, number>::Tvmult_add (
@@ -575,20 +628,22 @@ template <int dim, int n_fe_degree, typename number>
 // ----------------------- Now for (PETSc) Vec ---------------------- //
 // ------------------------------------------------------------------ //
 /**
- *
+ * @brief
  */
 template <int dim, int n_fe_degree, typename number>
   void MassOperator<dim, n_fe_degree, number>::vmult (
     Vec &dst,
     const Vec &src) const
   {
-    dst = 0;
+    // Vec is a pointer typedef: assigning to it would replace the handle
+    // instead of zeroing the vector it refers to.
+    VecSet(dst, 0);
 
     vmult_add(dst, src);
   }
 
 /**
- *
+ * @brief
  */
 template <int dim, int n_fe_degree, typename number>
   void MassOperator<dim, n_fe_degree, number>::vmult_add (
@@ -598,9 +653,14 @@ template <int dim, int n_fe_degree, typename number>
 
     if (zero_matrix) // If zero matrix do not add anything
       return;
-    ParallelVector src_vec, dst_vec;
-    matfree_data.initialize_dof_vector(src_vec);
-    matfree_data.initialize_dof_vector(dst_vec);
+    // Reuse the scratch vectors instead of allocating on every product.
+    if (tmp_src.size() == 0)
+    {
+      matfree_data.initialize_dof_vector(tmp_src);
+      matfree_data.initialize_dof_vector(tmp_dst);
+    }
+    ParallelVector &src_vec = tmp_src;
+    ParallelVector &dst_vec = tmp_dst;
 
     copy_to_Vector(src_vec, src);
     copy_to_Vector(dst_vec, dst);
@@ -623,18 +683,21 @@ template <int dim, int n_fe_degree, typename number>
   }
 
 /**
- *
+ * @brief Transpose product on raw PETSc Vec objects: dst = A^T * src.
+ *        The mass operator is symmetric, so this forwards to vmult().
  */
 template <int dim, int n_fe_degree, typename number>
   void MassOperator<dim, n_fe_degree, number>::Tvmult (Vec &dst,
     const Vec &src) const
   {
-    dst = 0;
+    // Vec is a pointer typedef: assigning to it would replace the handle
+    // instead of zeroing the vector it refers to.
+    VecSet(dst, 0);
     vmult_add(dst, src);
   }
 
 /**
- *
+ * @brief
  */
 template <int dim, int n_fe_degree, typename number>
   void MassOperator<dim, n_fe_degree, number>::Tvmult_add (Vec &dst,
@@ -668,7 +731,7 @@ template class MassOperator<3, 5, double> ;
 // -----------------------------------------------------------------------------------------------//
 
 /**
- *
+ * @brief Constructor
  */
 template <int dim, int n_fe_degree, typename number>
   PoissonOperator<dim, n_fe_degree, number>::PoissonOperator (
@@ -700,7 +763,7 @@ template <int dim, int n_fe_degree, typename number>
   }
 
 /**
- *
+ * @brief Bytes held by the cached material coefficients and diagonal.
  */
 
 template <int dim, int n_fe_degree, typename number>
@@ -729,18 +792,29 @@ template <int dim, int n_fe_degree, typename number>
   }
 
 /**
- *
+ * @brief Release the material coefficients and the cached inverse diagonal.
  */
 template <int dim, int n_fe_degree, typename number>
   void PoissonOperator<dim, n_fe_degree, number>::clear ()
   {
     constraints = NULL;
+    materials = NULL;
+    materials_vector = NULL;
+    coef_val = NULL;
+    coef_grad = NULL;
+    boundary_conditions = NULL;
+    albedo_factors = NULL;
 
-    this->~PoissonOperator();
+    boundary_req = false;
+
+    // Release the cached inverse diagonal held by the deal.II base class.
+    MatrixFreeOperators::Base<dim, ParallelVector>::clear();
   }
 
 /**
- *
+ * @brief Cache the per-cell diffusion coefficient, removal cross section and
+ *        boundary factors this operator needs, so that the MatrixFree kernels
+ *        can read them without touching Materials again.
  */
 template <int dim, int n_fe_degree, typename number>
   void PoissonOperator<dim, n_fe_degree, number>::reinit (
@@ -821,9 +895,15 @@ template <int dim, int n_fe_degree, typename number>
         typename DoFHandler<dim>::active_cell_iterator cell_it =
             matfree_data.get_cell_iterator(cell, v);
 
-        D_va[v] = (*coef_grad)[(*materials_vector)[cell_it->user_index()]];
-        sigma_va[v] =
-                      (*coef_val)[(*materials_vector)[cell_it->user_index()]];
+        // Composed geometries key the cross sections by material id; every
+        // other geometry keys them by the cell user index.
+        const unsigned int mat =
+                                 materials->listen_to_material_id ?
+                                     cell_it->material_id() :
+                                     (*materials_vector)[cell_it->user_index()];
+
+        D_va[v] = (*coef_grad)[mat];
+        sigma_va[v] = (*coef_val)[mat];
 
       }
 
@@ -834,13 +914,13 @@ template <int dim, int n_fe_degree, typename number>
           fe_eval.submit_dof_value(VectorizedArray<number>(), j);
         fe_eval.submit_dof_value(make_vectorized_array<number>(1.), i);
 
-        fe_eval.evaluate(true, true);
+        fe_eval.evaluate(EvaluationFlags::values | EvaluationFlags::gradients);
         for (unsigned int q = 0; q < fe_eval.n_q_points; ++q)
         {
           fe_eval.submit_value(sigma_va * fe_eval.get_value(q), q);
           fe_eval.submit_gradient(D_va * fe_eval.get_gradient(q), q);
         }
-        fe_eval.integrate(true, true);
+        fe_eval.integrate(EvaluationFlags::values | EvaluationFlags::gradients);
         diagonal[i] = fe_eval.get_dof_value(i);
       }
       for (unsigned int i = 0; i < fe_eval.dofs_per_cell; ++i)
@@ -850,7 +930,8 @@ template <int dim, int n_fe_degree, typename number>
   }
 
 /**
- *
+ * @brief MatrixFree cell kernel of the Poisson-like operator: apply
+ *        D*grad(phi_i).grad(phi_j) + sigma_r*phi_i*phi_j over a cell range.
  */
 template <int dim, int n_fe_degree, typename number>
   void PoissonOperator<dim, n_fe_degree, number>::cell_local_apply (
@@ -876,8 +957,13 @@ template <int dim, int n_fe_degree, typename number>
         typename DoFHandler<dim>::active_cell_iterator cell_it =
             matfree_data.get_cell_iterator(cell, v);
 
-        gradient_va[v] = (*coef_grad)[(*materials_vector)[cell_it->user_index()]];
-        cell_va[v] = (*coef_val)[(*materials_vector)[cell_it->user_index()]];
+        const unsigned int mat =
+                                 materials->listen_to_material_id ?
+                                     cell_it->material_id() :
+                                     (*materials_vector)[cell_it->user_index()];
+
+        gradient_va[v] = (*coef_grad)[mat];
+        cell_va[v] = (*coef_val)[mat];
 
       }
 
@@ -889,7 +975,7 @@ template <int dim, int n_fe_degree, typename number>
       fe_eval.read_dof_values(src);
 
       // Compute only unit cell values and gradients (not hessians)
-      fe_eval.evaluate(true, true, false);
+      fe_eval.evaluate(EvaluationFlags::values | EvaluationFlags::gradients);
 
       // Jacobi transformation:
       //  alpha * values(in real space) * JxW
@@ -903,7 +989,7 @@ template <int dim, int n_fe_degree, typename number>
 
       // Summation over all quadrature points in the cell.
       // Only integrate the values and gradients
-      fe_eval.integrate(true, true);
+      fe_eval.integrate(EvaluationFlags::values | EvaluationFlags::gradients);
 
       // Distribute the local values in the global vector
       fe_eval.distribute_local_to_global(dst);
@@ -911,7 +997,9 @@ template <int dim, int n_fe_degree, typename number>
   }
 
 /**
- *
+ * @brief MatrixFree cell kernel that evaluates a single row of the operator
+ * over @p cell_range, used by the vmult_add_row() path where only one
+ * entry of the product is wanted.
  */
 template <int dim, int n_fe_degree, typename number>
   void PoissonOperator<dim, n_fe_degree, number>::cell_local_apply_row (
@@ -937,8 +1025,13 @@ template <int dim, int n_fe_degree, typename number>
         typename DoFHandler<dim>::active_cell_iterator cell_it =
             matfree_data.get_cell_iterator(cell, v);
 
-        gradient_va[v] = (*coef_grad)[(*materials_vector)[cell_it->user_index()]];
-        cell_va[v] = (*coef_val)[(*materials_vector)[cell_it->user_index()]];
+        const unsigned int mat =
+                                 materials->listen_to_material_id ?
+                                     cell_it->material_id() :
+                                     (*materials_vector)[cell_it->user_index()];
+
+        gradient_va[v] = (*coef_grad)[mat];
+        cell_va[v] = (*coef_val)[mat];
 
       }
 
@@ -950,7 +1043,7 @@ template <int dim, int n_fe_degree, typename number>
       fe_eval.read_dof_values(src);
 
       // Compute only unit cell values and gradients (not hessians)
-      fe_eval.evaluate(true, true, false);
+      fe_eval.evaluate(EvaluationFlags::values | EvaluationFlags::gradients);
 
       // Jacobi transformation:
       //  alpha * values(in real space) * JxW
@@ -964,7 +1057,7 @@ template <int dim, int n_fe_degree, typename number>
 
       // Summation over all quadrature points in the cell.
       // Only integrate the values and gradients
-      fe_eval.integrate(true, true);
+      fe_eval.integrate(EvaluationFlags::values | EvaluationFlags::gradients);
 
       // Distribute the local values in the global vector
       fe_eval.distribute_local_to_global(dst);
@@ -972,7 +1065,7 @@ template <int dim, int n_fe_degree, typename number>
   }
 
 /**
- *
+ * @brief MatrixFree boundary-face kernel: add the vacuum/albedo surface term.
  */
 template <int dim, int n_fe_degree, typename number>
   void PoissonOperator<dim, n_fe_degree, number>::cell_boundary_apply (
@@ -1016,7 +1109,7 @@ template <int dim, int n_fe_degree, typename number>
       face_eval.reinit(face);
 
       // Compute only unit cell values not gradients
-      face_eval.gather_evaluate(src, true, false);
+      face_eval.gather_evaluate(src, EvaluationFlags::values);
 
       // Jacobi transformation:
       //  alpha * values(in real space) * JxW
@@ -1028,13 +1121,14 @@ template <int dim, int n_fe_degree, typename number>
       // Summation over all quadrature points in the cell.
       // Only integrate the values and gradients
       // and  Distribute the local values in the global vector
-      face_eval.integrate_scatter(true, false, dst);
+      face_eval.integrate_scatter(EvaluationFlags::values, dst);
 
     }
   }
 
 /**
- *
+ * @brief MatrixFree inner-face kernel; unused, the operator couples cells only
+ *        through the gradient term handled in the cell kernel.
  */
 template <int dim, int n_fe_degree, typename number>
   void PoissonOperator<dim, n_fe_degree, number>::cell_face_apply (
@@ -1050,7 +1144,9 @@ template <int dim, int n_fe_degree, typename number>
 // ---------------------- ParallelVector operations ----------------- //
 // ------------------------------------------------------------------ //
 /**
- *
+ * @brief Apply and accumulate, dst += A * src. Overrides
+ *        MatrixFreeOperators::Base::apply_add(), which is how deal.II routes
+ *        vmult() into this operator.
  */
 template <int dim, int n_fe_degree, typename number>
   void PoissonOperator<dim, n_fe_degree, number>::apply_add (ParallelVector &dst,
@@ -1060,7 +1156,8 @@ template <int dim, int n_fe_degree, typename number>
   }
 
 /**
- *
+ * @brief Vector Matrix multiplication. dst = Mat * src
+ * The dst vector is deleted before the multiplication.
  */
 template <int dim, int n_fe_degree, typename number>
   void PoissonOperator<dim, n_fe_degree, number>::vmult (ParallelVector &dst,
@@ -1072,7 +1169,7 @@ template <int dim, int n_fe_degree, typename number>
   }
 
 /**
- *
+ * @brief Vector Matrix multiplication and addition of the previous results. dst += Mat * src
  */
 template <int dim, int n_fe_degree, typename number>
   void PoissonOperator<dim, n_fe_degree, number>::vmult_add (ParallelVector &dst,
@@ -1095,7 +1192,8 @@ template <int dim, int n_fe_degree, typename number>
   }
 
 /**
- *
+ * @brief Transpose product on deal.II distributed vectors: dst = A^T * src.
+ *        The operator is symmetric, so this forwards to vmult().
  */
 template <int dim, int n_fe_degree, typename number>
   void PoissonOperator<dim, n_fe_degree, number>::Tvmult (
@@ -1107,7 +1205,7 @@ template <int dim, int n_fe_degree, typename number>
   }
 
 /**
- *
+ * @brief
  */
 template <int dim, int n_fe_degree, typename number>
   void PoissonOperator<dim, n_fe_degree, number>::Tvmult_add (
@@ -1122,7 +1220,7 @@ template <int dim, int n_fe_degree, typename number>
 // ------------------------------------------------------------------ //
 
 /**
- *
+ * @brief
  */
 template <int dim, int n_fe_degree, typename number>
   void PoissonOperator<dim, n_fe_degree, number>::vmult (
@@ -1135,7 +1233,7 @@ template <int dim, int n_fe_degree, typename number>
   }
 
 /**
- *
+ * @brief Vector Matrix multiplication only 1 row
  */
 template <int dim, int n_fe_degree, typename number>
   void PoissonOperator<dim, n_fe_degree, number>::vmult_add_row (
@@ -1178,7 +1276,7 @@ template <int dim, int n_fe_degree, typename number>
   }
 
 /**
- *
+ * @brief Accumulate on PETSc vectors: dst += A * src.
  */
 template <int dim, int n_fe_degree, typename number>
   void PoissonOperator<dim, n_fe_degree, number>::vmult_add (
@@ -1186,18 +1284,17 @@ template <int dim, int n_fe_degree, typename number>
     const PETScWrappers::MPI::Vector &src) const
   {
 
-    ParallelVector dst_vec;
-    ParallelVector src_vec;
-    matfree_data.initialize_dof_vector(dst_vec);
-    matfree_data.initialize_dof_vector(src_vec);
+    // Reuse the scratch vectors instead of allocating on every product.
+    if (tmp_src.size() == 0)
+    {
+      matfree_data.initialize_dof_vector(tmp_dst);
+      matfree_data.initialize_dof_vector(tmp_src);
+    }
+    ParallelVector &dst_vec = tmp_dst;
+    ParallelVector &src_vec = tmp_src;
 
-    // src_vec = src
-    LinearAlgebra::ReadWriteVector<double> rwv(src_vec.locally_owned_elements());
-    rwv.import(src, VectorOperation::insert);
-    src_vec.import(rwv, VectorOperation::insert);
-    // dst_vec = dst
-    rwv.import(dst, VectorOperation::insert);
-    dst_vec.import(rwv, VectorOperation::insert);
+    copy_owned_from_petsc(src_vec, src);
+    copy_owned_from_petsc(dst_vec, dst);
 
     if (boundary_req)
     {
@@ -1213,12 +1310,13 @@ template <int dim, int n_fe_degree, typename number>
       matfree_data.cell_loop(&PoissonOperator::cell_local_apply, this,
         dst_vec, src_vec);
     }
-    copy_to_Vector(dst, dst_vec);
+    copy_owned_to_petsc(dst, dst_vec);
 
   }
 
 /**
- *
+ * @brief Transpose product on PETSc vectors: dst = A^T * src.
+ *        The operator is symmetric, so this forwards to vmult().
  */
 template <int dim, int n_fe_degree, typename number>
   void PoissonOperator<dim, n_fe_degree, number>::Tvmult (
@@ -1230,7 +1328,7 @@ template <int dim, int n_fe_degree, typename number>
   }
 
 /**
- *
+ * @brief
  */
 template <int dim, int n_fe_degree, typename number>
   void PoissonOperator<dim, n_fe_degree, number>::Tvmult_add (
@@ -1244,7 +1342,7 @@ template <int dim, int n_fe_degree, typename number>
 // ----------------------- Now for (PETSc) Vec ---------------------- //
 // ------------------------------------------------------------------ //
 /**
- *
+ * @brief
  */
 template <int dim, int n_fe_degree, typename number>
   void PoissonOperator<dim, n_fe_degree, number>::vmult (Vec &dst,
@@ -1255,7 +1353,7 @@ template <int dim, int n_fe_degree, typename number>
   }
 
 /**
- *
+ * @brief
  */
 template <int dim, int n_fe_degree, typename number>
   void PoissonOperator<dim, n_fe_degree, number>::vmult_add (
@@ -1263,9 +1361,14 @@ template <int dim, int n_fe_degree, typename number>
     const Vec &src) const
   {
 
-    ParallelVector src_vec, dst_vec;
-    matfree_data.initialize_dof_vector(src_vec);
-    matfree_data.initialize_dof_vector(dst_vec);
+    // Reuse the scratch vectors instead of allocating on every product.
+    if (tmp_src.size() == 0)
+    {
+      matfree_data.initialize_dof_vector(tmp_src);
+      matfree_data.initialize_dof_vector(tmp_dst);
+    }
+    ParallelVector &src_vec = tmp_src;
+    ParallelVector &dst_vec = tmp_dst;
 
     copy_to_Vector(src_vec, src);
     copy_to_Vector(dst_vec, dst);
@@ -1289,19 +1392,22 @@ template <int dim, int n_fe_degree, typename number>
   }
 
 /**
- *
+ * @brief Transpose product on raw PETSc Vec objects: dst = A^T * src.
+ *        The operator is symmetric, so this forwards to vmult().
  */
 template <int dim, int n_fe_degree, typename number>
   void PoissonOperator<dim, n_fe_degree, number>::Tvmult (
     Vec &dst,
     const Vec &src) const
   {
-    dst = 0;
+    // Vec is a pointer typedef: assigning to it would replace the handle
+    // instead of zeroing the vector it refers to.
+    VecSet(dst, 0);
     vmult_add(dst, src);
   }
 
 /**
- *
+ * @brief
  */
 template <int dim, int n_fe_degree, typename number>
   void PoissonOperator<dim, n_fe_degree, number>::Tvmult_add (
