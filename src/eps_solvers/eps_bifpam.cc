@@ -28,6 +28,7 @@
 #include <petscksp.h>
 #include <petscdm.h>
 
+#include <algorithm>
 #include <stdlib.h>
 #include <stdio.h>
 #include <petscmat.h>
@@ -186,6 +187,9 @@ template <int dim, int n_fe_degree>
      ******************************/
     while (residual_norm > tol_eps )
     {
+      // Match the inner accuracy to the outer one before this sweep.
+      update_inner_tolerance(residual_norm);
+
       n_vec = 0;
       // Obtain the basis of Krylov subspace
       // with the Arnoldi process for each eigenvector
@@ -393,6 +397,33 @@ template <int dim, int n_fe_degree>
  * @brief Build the inner preconditioner selected by Precond_Type
  *        (gmresnone, gs-cgilu, ...) and its shell matrices.
  */
+/**
+ * @brief Relax the within-group solve tolerance to match how converged the
+ *        eigenvector currently is.
+ *
+ * Solving the within-group systems to 5e-6 while the eigenvector still carries
+ * a residual of 1e-2 is wasted work: the extra digits are thrown away by the
+ * next Rayleigh-Ritz step. Ask only for two digits below the current outer
+ * residual, never looser than 1e-3 and never tighter than the value the solver
+ * was configured with, so the last iterations are as accurate as before. This
+ * is the same idea the power iteration already uses.
+ */
+template <int dim, int n_fe_degree>
+  void SolverBIFPAM<dim, n_fe_degree>::update_inner_tolerance (
+    double residual_norm)
+  {
+    if (ksp_blocks.empty())
+      return;
+
+    const double tol = std::max(tol_ksp_oneblock,
+      std::min(1e-3, 1e-2 * residual_norm));
+
+    for (unsigned int nb = 0; nb < ksp_blocks.size(); nb++)
+      if (ksp_blocks[nb] != NULL)
+        KSPSetTolerances(ksp_blocks[nb], tol, PETSC_DEFAULT, PETSC_DEFAULT,
+          max_iterations_ksp_oneblock);
+  }
+
 template <int dim, int n_fe_degree>
   void SolverBIFPAM<dim, n_fe_degree>::setup_preconditioner ()
   {
@@ -513,7 +544,12 @@ template <int dim, int n_fe_degree>
             PCSetType(pc, PCBJACOBI);
             PCFactorSetMatOrderingType(pc, MATORDERINGRCM);
             PCFactorSetShiftType(pc, MAT_SHIFT_POSITIVE_DEFINITE);
-            //KSPSetFromOptions(ksp_blocks[nb]);
+            // Let the within-group solve be retuned from the command line
+            // without recompiling, e.g.
+            //   -group_ksp_type gmres -group_pc_type hypre
+            // The defaults above stand when no option is given.
+            KSPSetOptionsPrefix(ksp_blocks[nb], "group_");
+            KSPSetFromOptions(ksp_blocks[nb]);
             KSPSetUp(ksp_blocks[nb]);
           }
         }
