@@ -4,6 +4,7 @@
  */
 #include <deal.II/base/parameter_handler.h>
 #include <math.h>
+#include <cstdlib>
 
 #include "../include/test.h"
 #include "../include/utils.h"
@@ -315,6 +316,40 @@ int run_tests ()
   test_keff_problem(input_file, 1.02180);
   input_file = "test/2D_biblis_matrixfree/biblis_FE1_fullmatfree_zerocurrent.prm";
   test_keff_problem(input_file, 1.02183);
+
+  // The two cases above are 2D and two-group, which for a long time was the
+  // only shape full_matrixfree actually worked in. These three cover the rest:
+  // three dimensions, more than two energy groups, and a Composed geometry,
+  // which keys its cross sections by material id rather than by cell index.
+  input_file = "test/3D_IAEA_test/IAEA_FE1_fullmatrixfree.prm";
+  test_keff_problem(input_file, 1.044931);
+
+  input_file = "test/1D_C5G7_3cells/1D_C5G7_static_fullmatrixfree.prm";
+  test_keff_problem(input_file, 0.7046285);
+
+  input_file = "test/2D_pin_structured/pin_zeroflux_fullmatrixfree.prm";
+  test_keff_problem(input_file, 0.1432704);
+
+  // The one that actually reproduces the crash. On a mesh this size the cell
+  // user index runs past the end of the material table, which the smaller
+  // Composed cases above do not expose because there the two indexings agree.
+  input_file = "test/2D_C5G7_matrixfree/c5g7_ref0_fullmatrixfree.prm";
+  test_keff_problem(input_file, 1.185103, 1e-4);
+
+  //
+  // --------------------------------------------------------------- //
+  // PARALLEL
+  // --------------------------------------------------------------- //
+  // Every parallel defect this code had survived because the suite only ever
+  // ran on one process. These two run the real binary on two.
+  // slepc_2g exercises the shell matrix sizing and the serial gather in
+  // postprocess; bifpam exercises the projected eigenproblem and the
+  // multilevel initialization.
+  input_file = "test/2D_biblis_test/biblis_FE3.prm";
+  test_keff_problem_mpi(input_file, 1.02533, 2);
+
+  input_file = "test/2D_biblis_test/biblis_bipfam.prm";
+  test_keff_problem_mpi(input_file, 1.02533, 2);
 
   // --------------------------------------------------------------- //
   //
@@ -1097,6 +1132,75 @@ void test_keff_problem (const std::string &input_file,
 /**
  * @brief
  */
+/**
+ * @brief Run @p input_file on @p n_procs MPI processes and check k-effective.
+ *
+ * Every parallel defect found in this code survived because the suite only
+ * ever ran on one process. The suite cannot easily be run under mpirun as a
+ * whole, since the transient and noise solvers are still serial, so this
+ * launches the real binary on the requested number of processes and reads the
+ * eigenvalue back out of the generated file.
+ */
+void test_keff_problem_mpi (const std::string &input_file,
+  const double reference_keff,
+  const unsigned int n_procs,
+  const double tol)
+{
+  std::cout << "MPI " << n_procs << "... " << input_file << " " << std::flush;
+
+  AssertRelease(fexists(input_file),
+    "ERROR!: Input File .prm Does NOT exist: " + input_file);
+
+  // Nothing to prove if the suite is already running in parallel.
+  if (Utilities::MPI::n_mpi_processes(MPI_COMM_WORLD) > 1)
+  {
+    std::cout << " Skipped, the suite is already parallel." << std::endl;
+    return;
+  }
+
+  if (std::system("command -v mpirun > /dev/null 2>&1") != 0)
+  {
+    std::cout << " Skipped, mpirun not found." << std::endl;
+    return;
+  }
+
+  const std::string out_file = input_file + ".mpi" + num_to_str(n_procs)
+                               + ".out";
+
+  // The suite is itself an MPI singleton, so PMIX_* and OMPI_* are already in
+  // the environment and a nested mpirun refuses to start. Clear them for the
+  // child only.
+  const std::string strip_mpi_env =
+      "for v in $(env | sed -n "
+      "\"s/^\\(OMPI_[^=]*\\)=.*/\\1/p;s/^\\(PMIX_[^=]*\\)=.*/\\1/p\"); "
+      "do unset \"$v\"; done; ";
+
+  const std::string log_file = out_file + ".mpirun.log";
+  const std::string command = "/bin/sh -c '" + strip_mpi_env
+                              + "exec mpirun --oversubscribe -n "
+                              + num_to_str(n_procs)
+                              + " ./femffusion.exe -f " + input_file
+                              + " -out_file " + out_file
+                              + " -out_flag false -s' > " + log_file + " 2>&1";
+
+  const int status = std::system(command.c_str());
+  AssertRelease(status == 0,
+    "Run on " + num_to_str(n_procs) + " processes failed for " + input_file
+    + ". See " + log_file);
+
+  std::vector<double> eig;
+  parse_vector_in_file(out_file, "The Eigenvalues are:", eig, 1, 1);
+  AssertRelease(eig.size() >= 1,
+    "No eigenvalue found in " + out_file);
+
+  AssertRelease(std::abs(eig[0] - reference_keff) < tol,
+    "Wrong k-effective on " + num_to_str(n_procs) + " processes for "
+    + input_file + ": got " + num_to_str(eig[0]) + ", expected "
+    + num_to_str(reference_keff));
+
+  std::cout << " Passed!" << std::endl;
+}
+
 void chek_output_vector (const std::string &out_file,
   const std::string &headline,
   const std::vector<double> &vector_correct,

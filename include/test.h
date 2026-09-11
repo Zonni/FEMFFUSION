@@ -73,6 +73,19 @@ void test_copy_to ();
 void test_round ();
 
 /**
+ * @brief Run @p input_file on @p n_procs MPI processes and check the resulting
+ *        k-effective.
+ *
+ * The suite itself runs on a single process, so this shells out to mpirun and
+ * reads the eigenvalue back from the generated .out file. It is skipped when
+ * mpirun is unavailable or when the suite is already running in parallel.
+ */
+void test_keff_problem_mpi (const std::string &input_file,
+  const double reference_keff,
+  const unsigned int n_procs = 2,
+  const double tol = 2e-5);
+
+/**
  * run_tests
  */
 void run_tests_utils ();

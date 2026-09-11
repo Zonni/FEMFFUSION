@@ -53,6 +53,9 @@ export OMP_NUM_THREADS=1     # or: mpirun -n 1 ./femffusion.exe ...
   - `test_keff_problem(prm, keff, tol=2e-5)` — static eigenvalue check
   - `test_power_evolution(prm, power_vector, tol=1e-4)` — transient
   - `test_noise_problem(prm, l2norm_delta_phi, tol=1e-2)` — frequency-domain noise
+  - `test_keff_problem_mpi(prm, keff, n_procs=2, tol=2e-5)` — shells out to `mpirun` and
+    reads k-effective back from the `.out`. The suite is a single-process binary, so this is
+    the only way it exercises the parallel paths; it skips itself if `mpirun` is missing.
   - `chek_output_vector(out_file, headline, values)` — greps a labelled block out of the `.out` file
   - `run_test_static_rom(prm, n_tests)`, plus pure unit tests `run_tests_utils()` and the
     ROM/LUPOD tests (`test_POD_groupwise`, `test_LUPOD_extended`, `test_SOPT`, …)
