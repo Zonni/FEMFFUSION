@@ -118,6 +118,8 @@ template <int dim, int n_fe_degree>
     // Parameters
     std::string input_file;
     double tol_eps;
+    /** Tolerance actually used by the linear solves of the chosen solver. */
+    double tol_ksp_used;
     double tol_ksp;
 
     MatrixFreeType matrixfree_type;

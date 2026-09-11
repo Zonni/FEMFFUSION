@@ -179,6 +179,12 @@ Main switches:
 | `Transient` / `Noise_Calculation` / `ROM_Transient` / `ROM_Static` | `true`/`false` — pick the downstream solver |
 | `Type_Perturbation` | `Rods`, `Mechanical_Vibration`, `Single_Material`, `Flux_Distributed`, `Out_Of_Phase`, `Ramp_Two_Mats`, `Step_Change_Material`, `AECL`, `Read_XS_File`, `Read_XML_File`, `C5G7-TD1.1`, `Random_XS`, `None` |
 
+`KSP_Tolerance` reaches every solver. `power_it` and `slepc_2g` use it directly for their linear
+solves. `bifpam`, `gd` and `newton` solve within-group systems inside an inexact eigenvalue
+iteration, where going tighter than the outer residual warrants is wasted work, so there it acts as
+a floor: the tolerance used is `max(KSP_Tolerance, EPS_Tolerance * 50)`. Whichever value ends up in
+force is written to the `.log` as `KSP tolerance used`, next to the requested one.
+
 The within-group solves inside the eigenvalue solver are roughly 90% of a steady-state run, so
 `Precond_Type` is the main performance knob. `default` keeps the historical choice (`gs-cgilu`, or
 `gs-cgcheb` under `full_matrixfree`). `gs-cgamg` uses algebraic multigrid per group: it halves the

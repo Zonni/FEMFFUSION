@@ -351,6 +351,13 @@ int run_tests ()
   input_file = "test/2D_biblis_test/biblis_bipfam.prm";
   test_keff_problem_mpi(input_file, 1.02533, 2);
 
+  // Gauss-Davidson used to return a plausible but wrong eigenvalue above one
+  // process and then crash, because the flat work vector and the block vector
+  // are laid out differently across processes.
+  input_file = "test/2D_biblis_test/biblis_FE3_gd.prm";
+  test_keff_problem(input_file, 1.025332);
+  test_keff_problem_mpi(input_file, 1.025332, 2);
+
   // --------------------------------------------------------------- //
   //
   // --------------------------------------------------------------- //

@@ -26,6 +26,7 @@
 #include <petscksp.h>
 #include <petscdm.h>
 
+#include <algorithm>
 #include <stdlib.h>
 #include <stdio.h>
 
@@ -72,6 +73,7 @@ template <int dim, int n_fe_degree>
     // Parameters
     tol_eps = 1e-7;
     tol_ksp = 1e-8;
+    tol_ksp_used = tol_ksp;
     p_init = true;
     init_type = "multilevel-sp1";
     n_groups = L.n_blocks_cols();
@@ -141,11 +143,6 @@ template <int dim, int n_fe_degree>
     else if (solver_type == "gd")
     {
       verbose_cout << "  solve_gd... " << std::endl;
-      // On more than one rank this solver returns a plausible but wrong
-      // eigenvalue before crashing, so refuse rather than report it.
-      if (Utilities::MPI::n_mpi_processes(comm) > 1)
-        AssertRelease(false,
-            "This method is not implemented for more than one processor");
       solve_gd(eigenvalues, phi);
       verbose_cout << "  Done! " << std::endl;
     }
@@ -241,6 +238,7 @@ template <int dim, int n_fe_degree>
 
     solver.tol_eps = tol_eps;
     solver.tol_ksp = tol_ksp;
+    tol_ksp_used = tol_ksp;
 
     solver.solve(eigenvalues, phi);
 
@@ -271,6 +269,7 @@ template <int dim, int n_fe_degree>
     // Select some solver options
     solver.tol_eps = tol_eps;
     solver.tol_ksp = tol_ksp;
+    tol_ksp_used = tol_ksp;
     solver.adjoint = adjoint;
 
     solver.solve(eigenvalues, phi);
@@ -303,7 +302,12 @@ template <int dim, int n_fe_degree>
     solver.tol_eps = tol_eps;
     if (hybrid)
       solver.tol_eps = 1e-3;
-    solver.tol_ksp_oneblock = solver.tol_eps * 50;
+    // KSP_Tolerance acts as a floor here. The within-group systems are inner
+    // solves of an inexact eigenvalue iteration, so going tighter than the
+    // outer tolerance warrants is wasted work, but a looser request is
+    // honoured. Before this the parameter was ignored outright.
+    solver.tol_ksp_oneblock = std::max(tol_ksp, solver.tol_eps * 50);
+    tol_ksp_used = solver.tol_ksp_oneblock;
     solver.hybrid = hybrid;
 
     // dimension per eigenvalue
@@ -366,7 +370,8 @@ template <int dim, int n_fe_degree>
 
     // Select some solver options
     solver.tol_eps = tol_eps;
-    solver.tol_ksp_oneblock = tol_eps * 50;
+    solver.tol_ksp_oneblock = std::max(tol_ksp, tol_eps * 50);
+    tol_ksp_used = solver.tol_ksp_oneblock;
 
     // init_type: 'multilevel' or 'random' or 'krylov'
     if (phi_initial.size() > 0)
@@ -423,7 +428,8 @@ template <int dim, int n_fe_degree>
 
     // Specific Solver options
     solver.tol_eps = tol_eps;
-    solver.tol_ksp_oneblock = tol_eps * 50;
+    solver.tol_ksp_oneblock = std::max(tol_ksp, tol_eps * 50);
+    tol_ksp_used = solver.tol_ksp_oneblock;
     solver.max_iterations_ksp_oneblock = 200;
 
     solver.solve(eigenvalues, phi);
@@ -606,7 +612,8 @@ template <int dim, int n_fe_degree>
     log << " Matrix-free type: " << matrixfree_type << "\n";
     log << " Solver_Type: " << solver_type << "\n";
     log << " EPS_Tolerance: " << tol_eps << "\n";
-    log << " KSP_Tolerance: " << tol_ksp << "\n";
+    log << " KSP_Tolerance: " << tol_ksp << " (requested)" << "\n";
+    log << " KSP tolerance used: " << tol_ksp_used << "\n";
     log << "\n";
 
     // Specific Solver options
