@@ -48,11 +48,7 @@ set Out_Refinements     = 0
 set Reinit_Load_File    = rectangular/recangular_FE2_fix.rin
 
 # Save reinit every N steps. (0 do not save)
-<<<<<<< HEAD
 set N_Reinit_Steps      = 0
-=======
-set N_Reinit_Steps      = 30
->>>>>>> 97b8abf1ec290f5eaad9ace4186b8793b8ec8118
 
 
 

@@ -9,7 +9,7 @@ set Dimension           = 2
 set N_Eigenvalues       = 1
 
 # Transport Approximation used (Diffusion | SPN )
-set Transport_Appr      = Diffusion
+set Transport_Appr      = SPN
 
 # Set N of the SPN equations used (1, 3 or 5)
 set N_SPN               = 3

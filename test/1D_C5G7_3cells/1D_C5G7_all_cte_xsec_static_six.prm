@@ -4,7 +4,6 @@ set Transient             = true# 1D  REACTOR -- Heterogenous -- C5G7 C1
 # Dimension of the problem (1, 2 or 3)
 set Dimension             = 1
 
-set Transient = true
 
 # True/false - Make a .vtk file with the output
 set Output_Flag         = false
@@ -12,7 +11,6 @@ set Output_Flag         = false
 # True/false - Print the grid in .eps
 set Print_Grid_Flag       = false
 
-set Transient             = true
 
 
 # CALCULATION PARAMETRES 

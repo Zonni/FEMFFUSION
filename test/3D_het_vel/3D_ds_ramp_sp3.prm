@@ -55,7 +55,6 @@ set Print_Grid_Flag     = false
 set Out_Interval        = 10
 
 # Number of Refinements per cell in the .vtk output
-set Out_Refinements     = 0
 
 # Filename where will be written the output
 set Output_Filename     = 3D_het_vel/3D_het_ds_ramp.out
