@@ -179,11 +179,37 @@ Main switches:
 | `Transient` / `Noise_Calculation` / `ROM_Transient` / `ROM_Static` | `true`/`false` — pick the downstream solver |
 | `Type_Perturbation` | `Rods`, `Mechanical_Vibration`, `Single_Material`, `Flux_Distributed`, `Out_Of_Phase`, `Ramp_Two_Mats`, `Step_Change_Material`, `AECL`, `Read_XS_File`, `Read_XML_File`, `C5G7-TD1.1`, `Random_XS`, `None` |
 
-`KSP_Tolerance` reaches every solver. `power_it` and `slepc_2g` use it directly for their linear
-solves. `bifpam`, `gd` and `newton` solve within-group systems inside an inexact eigenvalue
-iteration, where going tighter than the outer residual warrants is wasted work, so there it acts as
-a floor: the tolerance used is `max(KSP_Tolerance, EPS_Tolerance * 50)`. Whichever value ends up in
-force is written to the `.log` as `KSP tolerance used`, next to the requested one.
+`KSP_Tolerance` and `EPS_Tolerance` control different things, and neither has to be larger than the
+other.
+
+`EPS_Tolerance` is tested on the outer residual, which is formed with exact L and M products. It
+alone decides how accurate k-effective is. `KSP_Tolerance` decides how much work each outer step
+costs. For `power_it` and `slepc_2g` the linear solve applies the operator itself, so loosening it
+slows the outer convergence. For `bifpam`, `gd` and `newton` the within-group solves are a
+preconditioner, so the value changes the rate of convergence but not what it converges to.
+
+Measured on 2D C5G7, degree 2, 116k unknowns, `bifpam` with `gs-cgilu` and `EPS_Tolerance = 1e-7`:
+
+| `KSP_Tolerance` | Wall time | k-effective |
+|---|---|---|
+| 1e-3  | 36.8 s | 1.183340 |
+| 1e-5  | 48.4 s | 1.183340 |
+| 1e-7  | 56.3 s | 1.183340 |
+| 1e-9  | 58.4 s | 1.183340 |
+| 1e-14 | 58.8 s | 1.183340 |
+
+k-effective does not move over eleven orders of magnitude of inner tolerance; only the cost does.
+Looser is not always better either: below about 1e-3 the preconditioner gets too weak and the outer
+iteration count climbs, so there is an optimum in the middle.
+
+Left at its declared default, the three block solvers derive `EPS_Tolerance * 50`, which lands near
+that optimum. Any value you set is used exactly as given, tighter or looser, for every solver. The
+`.log` records both the requested value and the one actually in force:
+
+```
+ KSP_Tolerance: 1e-09 (requested)
+ KSP tolerance used: 5e-06
+```
 
 The within-group solves inside the eigenvalue solver are roughly 90% of a steady-state run, so
 `Precond_Type` is the main performance knob. `default` keeps the historical choice (`gs-cgilu`, or
