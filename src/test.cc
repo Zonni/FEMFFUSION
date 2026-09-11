@@ -330,6 +330,12 @@ int run_tests ()
   input_file = "test/2D_pin_structured/pin_zeroflux_fullmatrixfree.prm";
   test_keff_problem(input_file, 0.1432704);
 
+  // Curved fuel boundary. The radius is corrected so the discretised fuel area
+  // still equals pi*r^2, so the answer stays put; what this pins down is that
+  // the manifolds survive to the mapping and the area correction follows.
+  input_file = "test/2D_pin_structured/pin_zeroflux_mapping2.prm";
+  test_keff_problem(input_file, 0.1432703);
+
   // The one that actually reproduces the crash. On a mesh this size the cell
   // user index runs past the end of the material table, which the smaller
   // Composed cases above do not expose because there the two indexings agree.

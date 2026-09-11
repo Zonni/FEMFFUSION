@@ -6,6 +6,8 @@
 #define MATRIX_OPERATORS_BASE_H_
 
 #include <deal.II/base/quadrature_lib.h>
+#include <deal.II/fe/mapping_q.h>
+#include <memory>
 #include <deal.II/base/memory_space.h>
 
 #include <deal.II/dofs/dof_handler.h>
@@ -386,6 +388,27 @@ template <int dim, int n_fe_degree>
 
     MatrixFreeType matrixfree_type;
 
+    /**
+     * Degree of the geometric mapping used to integrate over the cells.
+     * 1 is the straight-edged mapping and the default; higher values follow
+     * whatever manifold the triangulation carries. Set it through
+     * set_mapping_degree() so the assembly mapping stays in step.
+     */
+    unsigned int mapping_degree = 1;
+
+    /** The mapping the assembly integrals use; kept in step with the degree. */
+    std::shared_ptr<const MappingQ<dim>> mapping_for_assembly =
+                                                                std::make_shared<
+                                                                    const MappingQ<
+                                                                        dim>>(1);
+
+    /** Set the mapping degree and rebuild the assembly mapping to match. */
+    void set_mapping_degree (const unsigned int degree)
+    {
+      mapping_degree = degree;
+      mapping_for_assembly = std::make_shared<const MappingQ<dim>>(degree);
+    }
+
     unsigned int n_dofs_block;
     unsigned int n_blocks;
     unsigned int n_moments;
@@ -665,6 +688,27 @@ template <int dim, int n_fe_degree>
 
     // Members
     MatrixFreeType matrixfree_type;
+
+    /**
+     * Degree of the geometric mapping used to integrate over the cells.
+     * 1 is the straight-edged mapping and the default; higher values follow
+     * whatever manifold the triangulation carries. Set it through
+     * set_mapping_degree() so the assembly mapping stays in step.
+     */
+    unsigned int mapping_degree = 1;
+
+    /** The mapping the assembly integrals use; kept in step with the degree. */
+    std::shared_ptr<const MappingQ<dim>> mapping_for_assembly =
+                                                                std::make_shared<
+                                                                    const MappingQ<
+                                                                        dim>>(1);
+
+    /** Set the mapping degree and rebuild the assembly mapping to match. */
+    void set_mapping_degree (const unsigned int degree)
+    {
+      mapping_degree = degree;
+      mapping_for_assembly = std::make_shared<const MappingQ<dim>>(degree);
+    }
     unsigned int n_blocks;
     unsigned int n_dofs_block;
 

@@ -210,6 +210,8 @@ template <int dim, int n_fe_degree>
 
     std::string solver_type;
     std::string precond_type;
+    /** Degree of the geometric mapping; 1 draws every cell with straight edges. */
+    unsigned int mapping_degree;
 
     std::vector<double> albedo_factors;
     double memory_consumption;

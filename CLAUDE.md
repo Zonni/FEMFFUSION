@@ -175,6 +175,7 @@ Main switches:
 | `Solver_Type` | `bifpam`, `power_it`, `slepc_2g`, `newton`, `gd`, `hybrid` |
 | `Precond_Type` | `default`, `gs-cgilu`, `gs-cgamg`, `gs-cgcheb`, `gs-preconly`, `gmresnone` |
 | `Matrix_Free_Type` | `full_allocated`, `non_diagonal`, `full_matrixfree` |
+| `Mapping_Degree` | `1` (straight edges, default) .. `3` (curved fuel boundary) |
 | `Spatial_Modes` | `lambda`, `alpha`, `gamma` |
 | `Transient` / `Noise_Calculation` / `ROM_Transient` / `ROM_Static` | `true`/`false` — pick the downstream solver |
 | `Type_Perturbation` | `Rods`, `Mechanical_Vibration`, `Single_Material`, `Flux_Distributed`, `Out_Of_Phase`, `Ramp_Two_Mats`, `Step_Change_Material`, `AECL`, `Read_XS_File`, `Read_XML_File`, `C5G7-TD1.1`, `Random_XS`, `None` |
@@ -217,6 +218,18 @@ The within-group solves inside the eigenvalue solver are roughly 90% of a steady
 run on pin-level multigroup cases such as 2D C5G7 and costs about 1.9x on smoother two-group cores
 such as BIBLIS and 3D IAEA, so it is opt-in. The block solver also takes PETSc options directly
 under the `group_` prefix, e.g. `-group_ksp_type gmres -group_pc_type gamg`.
+
+`Mapping_Degree` controls how a `Composed` pin draws its fuel circle. At 1 the cells have straight
+edges, which is what the code has always done. Above 1 the fuel boundary is a polynomial arc of that
+degree, following the `SphericalManifold` that `prob_geom.cc` attaches to each pin. The fuel area is
+preserved either way: `calculate_effective_radius()` corrects the radius so the discretised area
+equals `pi*r^2`, using the closed-form polygon formula at degree 1 and a measured coefficient above
+it. Check it with `-print_pin_area true`.
+
+Two consequences worth knowing. A mesh loaded from `Triangulation_Filename` cannot be curved,
+because the saved UCD format stores no manifolds, so a curved run rebuilds from the geometry XML and
+says so. And the option applies to the static diffusion and SPN solves only; combining it with
+`Transient`, `Noise_Calculation` or the ROM modes is refused rather than silently mixing orders.
 
 Companion files referenced from a `.prm`: `.xsec`/`.xs2g`/`.xml` cross sections
 (`XSECS_Filename`), `.bar` rod movement (`Bar_Filename`), `.prec` precursors (`PREC_Filename`),

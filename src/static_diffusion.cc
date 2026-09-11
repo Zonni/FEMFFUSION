@@ -9,6 +9,7 @@
 #include <deal.II/grid/grid_in.h>
 #include <deal.II/dofs/dof_accessor.h>
 #include <deal.II/fe/fe_tools.h>
+#include <deal.II/fe/mapping_q.h>
 #include <filesystem>
 
 #include "../include/femffusion.h"
@@ -68,6 +69,8 @@ template <int dim, int n_fe_degree>
     n_eigenvalues = prm.get_integer("N_Eigenvalues");
     n_refinements = prm.get_integer("N_Refinements");
     precond_type = prm.get("Precond_Type");
+    mapping_degree = prm.get_integer("Mapping_Degree");
+
     refine_y = false;
 
     materials.transient = prm.get_bool("Transient");
@@ -101,6 +104,15 @@ template <int dim, int n_fe_degree>
 
     // Get changes in the parameters through the command line
     get_parameters_from_command_line();
+    // The transient, noise and reduced-order operators still build their own
+    // straight-edged mapping, so a curved geometry there would be silently
+    // inconsistent with the static solve that feeds them.
+    AssertRelease(
+      mapping_degree == 1
+      or not (prm.get_bool("Transient") or prm.get_bool("Noise_Calculation")
+              or prm.get_bool("ROM_Static") or prm.get_bool("ROM_Transient")),
+      "Mapping_Degree > 1 is implemented for the static solve only, not for"
+      " Transient, Noise_Calculation or the ROM modes.");
 
     if (to_init == false)
       adjoint = true;
@@ -228,6 +240,19 @@ template <int dim, int n_fe_degree>
       materials.reinit(xs_file, xs_type, n_groups, assem_per_dim,
         n_assemblies, listen_to_material_id, geo_ps, precursors_file);
 
+      // A saved triangulation is stored as UCD, which keeps vertices, cells and
+      // material ids but no manifold information. A curved mapping needs the
+      // manifolds, so rebuild from the geometry description instead of reusing
+      // the cache.
+      if (mapping_degree > 1 and fexists(tria_file))
+      {
+        cout
+        << "   Ignoring " << tria_file
+        << ": a saved mesh carries no manifolds, so it cannot be curved."
+        << std::endl;
+        tria_file = "";
+      }
+
       // Load Triangulation
       if (fexists(tria_file))
       {
@@ -258,7 +283,7 @@ template <int dim, int n_fe_degree>
 
         verbose_cout << "make_composed_geometry... " << std::flush;
         make_composed_geometry(input_geometry, tria, n_refinements_radial,
-          n_refinements_axial, refinement_model);
+          n_refinements_axial, refinement_model, mapping_degree);
         verbose_cout << "Done!" << std::endl;
       }
       // Set Geometry Matrix
@@ -577,6 +602,7 @@ template <int dim, int n_fe_degree>
 
     // Integers
     get_uint_from_options("-n_refinements", n_refinements);
+    get_uint_from_options("-mapping_degree", mapping_degree);
     get_uint_from_options("-n_eigenvalues", n_eigenvalues);
     get_uint_from_options("-n_out_ref", n_out_ref);
 
@@ -784,6 +810,8 @@ template <int dim, int n_fe_degree>
   void StaticDiffusion<dim, n_fe_degree>::assemble_system_lambda ()
   {
     // Allocate and assemble block matrices
+    T.set_mapping_degree(mapping_degree);
+    F.set_mapping_degree(mapping_degree);
     T.reinit(materials, boundary_conditions, albedo_factors, matrixfree_type);
     F.reinit(materials, matrixfree_type);
 
@@ -806,6 +834,8 @@ template <int dim, int n_fe_degree>
   {
     // Allocate and assemble block matrices
     // CHANGE
+    L.set_mapping_degree(mapping_degree);
+    G.set_mapping_degree(mapping_degree);
     L.reinit(materials, boundary_conditions, albedo_factors, matrixfree_type);
     G.reinit(materials, matrixfree_type);
 
@@ -1019,9 +1049,9 @@ template <int dim, int n_fe_degree>
       // Initialize all that  is needed to iterate over dofs and cells
       QGauss<dim> quadrature_formula(n_fe_degree + 1);
 
-      FEValues<dim> fe_values(fe, quadrature_formula,
+      const MappingQ<dim> mapping(mapping_degree);
+      FEValues<dim> fe_values(mapping, fe, quadrature_formula,
         update_values | update_quadrature_points
-        | update_volume_elements
         | update_JxW_values);
 
       unsigned int n_q_points = quadrature_formula.size();
@@ -1077,7 +1107,12 @@ template <int dim, int n_fe_degree>
             phi_per_assembly[eig][g][index] += phi_cell;
           }
 
-          vol = cell->measure();
+          // Not cell->measure(): that is computed from the vertices and ignores
+          // the mapping, so on a curved cell it would not match the JxW-based
+          // integrals above that it normalises.
+          vol = 0.0;
+          for (unsigned int q = 0; q < n_q_points; q++)
+            vol += fe_values.JxW(q);
           volume += vol;
           norm[eig] += std::abs(power_cell);
           power_per_assembly[eig][index] += power_cell;

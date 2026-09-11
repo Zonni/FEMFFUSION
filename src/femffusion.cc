@@ -61,6 +61,12 @@ void prm_declare_entries (ParameterHandler &prm)
   prm.declare_entry("FE_Degree", "3", Patterns::Integer(0, 5),
     "Finite element degree");
 
+  prm.declare_entry("Mapping_Degree", "1", Patterns::Integer(1, 3),
+    "Degree of the geometric mapping. 1 draws every cell with straight edges,\n"
+    "the historical behaviour. Above 1 the fuel boundary of a Composed pin is\n"
+    "drawn as a polynomial curve of this degree, and the pin radius is\n"
+    "corrected so that the discretised fuel area still equals pi*r^2.");
+
   // Other Transport approximations
   prm.declare_entry("Transport_Appr", "Diffusion",
     Patterns::Selection("Diffusion | SPN | Full_SPN | SDPN"),

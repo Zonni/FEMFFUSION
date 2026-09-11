@@ -9,6 +9,7 @@
 #include <deal.II/grid/grid_out.h>
 #include <deal.II/grid/grid_in.h>
 #include <deal.II/fe/fe_tools.h>
+#include <deal.II/fe/mapping_q.h>
 
 #include "../include/static_spn.h"
 #include "../include/static_diffusion.h"
@@ -71,6 +72,7 @@ template <int dim, int n_fe_degree>
     // Solver
     show_eps_convergence = not silent;
     solver_type = prm.get("Solver_Type");
+    mapping_degree = prm.get_integer("Mapping_Degree");
     renumbering = prm.get("Renumbering");
     tol_eps = prm.get_double("EPS_Tolerance");
     tol_ksp = prm.get_double("KSP_Tolerance");
@@ -90,6 +92,16 @@ template <int dim, int n_fe_degree>
 
     // Get changes in the parameters through the command line
     get_parameters_from_command_line();
+
+    // The transient, noise and reduced-order operators still build their own
+    // straight-edged mapping, so a curved geometry there would be silently
+    // inconsistent with the static solve that feeds them.
+    AssertRelease(
+      mapping_degree == 1
+      or not (prm.get_bool("Transient") or prm.get_bool("Noise_Calculation")
+              or prm.get_bool("ROM_Static") or prm.get_bool("ROM_Transient")),
+      "Mapping_Degree > 1 is implemented for the static solve only, not for"
+      " Transient, Noise_Calculation or the ROM modes.");
 
     // ---------------------------------------------------------------------------------
     // GEOMETRY SHAPE
@@ -209,6 +221,15 @@ template <int dim, int n_fe_degree>
         n_assemblies, listen_to_material_id, geo_ps, precursors_file);
 
       // Load Triangulation
+      if (mapping_degree > 1 and fexists(tria_file))
+      {
+        cout
+        << "   Ignoring " << tria_file
+        << ": a saved mesh carries no manifolds, so it cannot be curved."
+        << std::endl;
+        tria_file = "";
+      }
+
       if (fexists(tria_file))
       {
         verbose_cout << "load_triangualtion... " << std::flush;
@@ -239,7 +260,7 @@ template <int dim, int n_fe_degree>
 
         verbose_cout << "make_composed_geometry... " << std::flush;
         make_composed_geometry(input_geometry, tria, n_refinements_radial,
-          n_refinements_axial, refinement_model);
+          n_refinements_axial, refinement_model, mapping_degree);
         verbose_cout << "Done!" << std::endl;
       }
       // Set Geometry Matrix
@@ -514,6 +535,7 @@ template <int dim, int n_fe_degree>
 
     // Integers
     get_uint_from_options("-n_refinements", n_refinements);
+    get_uint_from_options("-mapping_degree", mapping_degree);
     get_uint_from_options("-n_eigenvalues", n_eigenvalues);
     get_uint_from_options("-n_out_ref", n_out_ref);
 
@@ -593,6 +615,8 @@ template <int dim, int n_fe_degree>
 template <int dim, int n_fe_degree>
   void StaticSPN<dim, n_fe_degree>::assemble_system ()
   {
+    L.set_mapping_degree(mapping_degree);
+    M.set_mapping_degree(mapping_degree);
     M.reinit(materials, n_moments, matrixfree_type, listen_to_material_id);
     L.reinit(materials, n_moments, boundary_conditions, albedo_factors,
       matrixfree_type, listen_to_material_id);
@@ -787,9 +811,9 @@ template <int dim, int n_fe_degree>
 
       // Initialize all that  is needed to iterate over dofs and cells
       QGauss<dim> quadrature_formula(n_fe_degree + 1);
-      FEValues<dim> fe_values(fe, quadrature_formula,
+      const MappingQ<dim> mapping(mapping_degree);
+      FEValues<dim> fe_values(mapping, fe, quadrature_formula,
         update_values | update_quadrature_points
-        | update_volume_elements
         | update_JxW_values);
 
       unsigned int n_q_points = quadrature_formula.size();
@@ -839,10 +863,16 @@ template <int dim, int n_fe_degree>
             phi_per_assembly[eig][g][cell->user_index()] += phi_cell;
           }
 
-          volume += cell->measure();
+          // Not cell->measure(): that ignores the mapping and so would not
+          // match the JxW-based integrals above that it normalises.
+          double vol = 0.0;
+          for (unsigned int q = 0; q < n_q_points; q++)
+            vol += fe_values.JxW(q);
+
+          volume += vol;
           norm += std::abs(power_cell);
           power_per_assembly[eig][cell->user_index()] += power_cell;
-          volume_per_assembly[cell->user_index()] += cell->measure();
+          volume_per_assembly[cell->user_index()] += vol;
         }
 
         norm /= volume;

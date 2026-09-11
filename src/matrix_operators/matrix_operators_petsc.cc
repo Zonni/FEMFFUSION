@@ -7,6 +7,7 @@
 #include <deal.II/dofs/dof_iterator_selector.h>
 
 #include <deal.II/fe/fe_q.h>
+#include <deal.II/fe/mapping_q.h>
 #include <deal.II/fe/fe_dgq.h>
 
 #include <deal.II/lac/full_matrix.h>
@@ -149,7 +150,7 @@ template <int dim, int n_fe_degree>
     additional_data.tasks_parallel_scheme =
         dealii::MatrixFree<dim, double>::AdditionalData::none;
     additional_data.mapping_update_flags = (update_values | update_JxW_values);
-    MappingQ1<dim> mapping;
+    MappingQ<dim> mapping(this->mapping_degree);
     matfree_data.reinit(mapping, dof_handler, constraints, QGauss<1>(n_fe_degree + 1),
       additional_data);
 
@@ -267,7 +268,7 @@ template <int dim, int n_fe_degree>
                                                              | update_JxW_values
                                                              | update_quadrature_points);
 
-    MappingQ1<dim> mapping;
+    MappingQ<dim> mapping(this->mapping_degree);
     matfree_data.reinit(mapping, dof_handler, constraints, QGauss<1>(n_fe_degree + 1),
       additional_data);
 
@@ -314,11 +315,11 @@ template <int dim, int n_fe_degree>
     QGauss<dim> quadrature_formula(n_fe_degree + 1);
     QGauss<dim - 1> face_quadrature_formula(n_fe_degree + 1);
 
-    FEValues<dim> fe_values(dof_handler.get_fe(),
+    FEValues<dim> fe_values(*this->mapping_for_assembly, dof_handler.get_fe(),
       quadrature_formula,
       update_values | update_gradients | update_quadrature_points
       | update_JxW_values);
-    FEFaceValues<dim> fe_face_values(dof_handler.get_fe(),
+    FEFaceValues<dim> fe_face_values(*this->mapping_for_assembly, dof_handler.get_fe(),
       face_quadrature_formula,
       update_values | update_JxW_values | update_quadrature_points);
 
@@ -438,11 +439,11 @@ template <int dim, int n_fe_degree>
     QGauss<dim> quadrature_formula(n_fe_degree + 1);
     QGauss<dim - 1> face_quadrature_formula(n_fe_degree + 1);
 
-    FEValues<dim> fe_values(dof_handler.get_fe(),
+    FEValues<dim> fe_values(*this->mapping_for_assembly, dof_handler.get_fe(),
       quadrature_formula,
       update_values | update_gradients | update_quadrature_points
       | update_JxW_values);
-    FEFaceValues<dim> fe_face_values(dof_handler.get_fe(),
+    FEFaceValues<dim> fe_face_values(*this->mapping_for_assembly, dof_handler.get_fe(),
       face_quadrature_formula,
       update_values | update_JxW_values | update_quadrature_points);
 
@@ -784,7 +785,7 @@ template <int dim, int n_fe_degree>
                                                              | update_JxW_values
                                                              | update_quadrature_points);
 
-    MappingQ1<dim> mapping;
+    MappingQ<dim> mapping(this->mapping_degree);
     matfree_data.reinit(mapping, dof_handler, constraints, QGauss<1>(n_fe_degree + 1),
       additional_data);
 
@@ -831,11 +832,11 @@ template <int dim, int n_fe_degree>
     QGauss<dim> quadrature_formula(n_fe_degree + 1);
     QGauss<dim - 1> face_quadrature_formula(n_fe_degree + 1);
 
-    FEValues<dim> fe_values(dof_handler.get_fe(),
+    FEValues<dim> fe_values(*this->mapping_for_assembly, dof_handler.get_fe(),
       quadrature_formula,
       update_values | update_gradients | update_quadrature_points
       | update_JxW_values);
-    FEFaceValues<dim> fe_face_values(dof_handler.get_fe(),
+    FEFaceValues<dim> fe_face_values(*this->mapping_for_assembly, dof_handler.get_fe(),
       face_quadrature_formula,
       update_values | update_JxW_values | update_quadrature_points);
 
@@ -1094,7 +1095,7 @@ template <int dim, int n_fe_degree>
     additional_data.tasks_parallel_scheme =
         dealii::MatrixFree<dim, double>::AdditionalData::none;
     additional_data.mapping_update_flags = (update_values | update_JxW_values);
-    MappingQ1<dim> mapping;
+    MappingQ<dim> mapping(this->mapping_degree);
     matfree_data.reinit(mapping, dof_handler, constraints, QGauss<1>(n_fe_degree + 1),
       additional_data);
 
@@ -1208,7 +1209,7 @@ template <int dim, int n_fe_degree>
                                                              | update_JxW_values
                                                              | update_quadrature_points);
 
-    MappingQ1<dim> mapping;
+    MappingQ<dim> mapping(this->mapping_degree);
     matfree_data.reinit(mapping, dof_handler, constraints, QGauss<1>(n_fe_degree + 1),
       additional_data);
 
@@ -1252,11 +1253,11 @@ template <int dim, int n_fe_degree>
     QGauss<dim> quadrature_formula(n_fe_degree + 1);
     QGauss<dim - 1> face_quadrature_formula(n_fe_degree + 1);
 
-    FEValues<dim> fe_values(dof_handler.get_fe(),
+    FEValues<dim> fe_values(*this->mapping_for_assembly, dof_handler.get_fe(),
       quadrature_formula,
       update_values | update_gradients | update_quadrature_points
       | update_JxW_values);
-    FEFaceValues<dim> fe_face_values(dof_handler.get_fe(),
+    FEFaceValues<dim> fe_face_values(*this->mapping_for_assembly, dof_handler.get_fe(),
       face_quadrature_formula,
       update_values | update_JxW_values | update_quadrature_points);
 
@@ -1376,11 +1377,11 @@ template <int dim, int n_fe_degree>
     QGauss<dim> quadrature_formula(n_fe_degree + 1);
     QGauss<dim - 1> face_quadrature_formula(n_fe_degree + 1);
 
-    FEValues<dim> fe_values(dof_handler.get_fe(),
+    FEValues<dim> fe_values(*this->mapping_for_assembly, dof_handler.get_fe(),
       quadrature_formula,
       update_values | update_gradients | update_quadrature_points
       | update_JxW_values);
-    FEFaceValues<dim> fe_face_values(dof_handler.get_fe(),
+    FEFaceValues<dim> fe_face_values(*this->mapping_for_assembly, dof_handler.get_fe(),
       face_quadrature_formula,
       update_values | update_JxW_values | update_quadrature_points);
 
@@ -1603,7 +1604,7 @@ template <int dim, int n_fe_degree>
       additional_data.tasks_parallel_scheme =
           dealii::MatrixFree<dim, double>::AdditionalData::none;
       additional_data.mapping_update_flags = (update_values | update_JxW_values);
-      MappingQ1<dim> mapping;
+      MappingQ<dim> mapping(this->mapping_degree);
       matfree_data.reinit(mapping, dof_handler, constraints, QGauss<1>(n_fe_degree + 1),
         additional_data);
 
@@ -1664,7 +1665,7 @@ template <int dim, int n_fe_degree>
       dof_handler.get_fe().dofs_per_cell);
     QGauss<dim> quadrature_formula(n_fe_degree + 1);
 
-    FEValues<dim> fe_values(dof_handler.get_fe(), quadrature_formula,
+    FEValues<dim> fe_values(*this->mapping_for_assembly, dof_handler.get_fe(), quadrature_formula,
       update_values | update_quadrature_points | update_JxW_values);
 
     const unsigned int dofs_per_cell = dof_handler.get_fe().dofs_per_cell;
@@ -1809,7 +1810,7 @@ template <int dim, int n_fe_degree>
       additional_data.tasks_parallel_scheme =
           dealii::MatrixFree<dim, double>::AdditionalData::none;
       additional_data.mapping_update_flags = (update_values | update_JxW_values);
-      MappingQ1<dim> mapping;
+      MappingQ<dim> mapping(this->mapping_degree);
       matfree_data.reinit(mapping, dof_handler, constraints, QGauss<1>(n_fe_degree + 1),
         additional_data);
 
@@ -1869,7 +1870,7 @@ template <int dim, int n_fe_degree>
       dof_handler.get_fe().dofs_per_cell);
     QGauss<dim> quadrature_formula(n_fe_degree + 1);
 
-    FEValues<dim> fe_values(dof_handler.get_fe(), quadrature_formula,
+    FEValues<dim> fe_values(*this->mapping_for_assembly, dof_handler.get_fe(), quadrature_formula,
       update_values | update_quadrature_points | update_JxW_values);
 
     const unsigned int dofs_per_cell = dof_handler.get_fe().dofs_per_cell;
@@ -2013,7 +2014,7 @@ template <int dim, int n_fe_degree>
       additional_data.tasks_parallel_scheme =
           dealii::MatrixFree<dim, double>::AdditionalData::none;
       additional_data.mapping_update_flags = (update_values | update_JxW_values);
-      MappingQ1<dim> mapping;
+      MappingQ<dim> mapping(this->mapping_degree);
       matfree_data.reinit(mapping, dof_handler, constraints, QGauss<1>(n_fe_degree + 1),
         additional_data);
 
@@ -2073,7 +2074,7 @@ template <int dim, int n_fe_degree>
       dof_handler.get_fe().dofs_per_cell);
     QGauss<dim> quadrature_formula(n_fe_degree + 1);
 
-    FEValues<dim> fe_values(dof_handler.get_fe(), quadrature_formula,
+    FEValues<dim> fe_values(*this->mapping_for_assembly, dof_handler.get_fe(), quadrature_formula,
       update_values | update_quadrature_points | update_JxW_values);
 
     const unsigned int dofs_per_cell = dof_handler.get_fe().dofs_per_cell;
@@ -2216,7 +2217,7 @@ template <int dim, int n_fe_degree>
       additional_data.tasks_parallel_scheme =
           dealii::MatrixFree<dim, double>::AdditionalData::none;
       additional_data.mapping_update_flags = (update_values | update_JxW_values);
-      MappingQ1<dim> mapping;
+      MappingQ<dim> mapping(this->mapping_degree);
       matfree_data.reinit(mapping, dof_handler, constraints, QGauss<1>(n_fe_degree + 1),
         additional_data);
 
@@ -2287,7 +2288,7 @@ template <int dim, int n_fe_degree>
       dof_handler.get_fe().dofs_per_cell);
     QGauss<dim> quadrature_formula(n_fe_degree + 1);
 
-    FEValues<dim> fe_values(dof_handler.get_fe(), quadrature_formula,
+    FEValues<dim> fe_values(*this->mapping_for_assembly, dof_handler.get_fe(), quadrature_formula,
       update_values | update_quadrature_points | update_JxW_values);
 
     const unsigned int dofs_per_cell = dof_handler.get_fe().dofs_per_cell;
@@ -2423,7 +2424,7 @@ template <int dim, int n_fe_degree>
       additional_data.tasks_parallel_scheme =
           dealii::MatrixFree<dim, double>::AdditionalData::none;
       additional_data.mapping_update_flags = (update_values | update_JxW_values);
-      MappingQ1<dim> mapping;
+      MappingQ<dim> mapping(this->mapping_degree);
       matfree_data.reinit(mapping, dof_handler, constraints, QGauss<1>(n_fe_degree + 1),
         additional_data);
 
@@ -2494,7 +2495,7 @@ template <int dim, int n_fe_degree>
       dof_handler.get_fe().dofs_per_cell);
     QGauss<dim> quadrature_formula(n_fe_degree + 1);
 
-    FEValues<dim> fe_values(dof_handler.get_fe(), quadrature_formula,
+    FEValues<dim> fe_values(*this->mapping_for_assembly, dof_handler.get_fe(), quadrature_formula,
       update_values | update_quadrature_points | update_JxW_values);
 
     const unsigned int dofs_per_cell = dof_handler.get_fe().dofs_per_cell;
@@ -2641,7 +2642,7 @@ template <int dim, int n_fe_degree>
           dealii::MatrixFree<dim, double>::AdditionalData::none;
       additional_data.mapping_update_flags = (update_values
                                               | update_JxW_values);
-      MappingQ1<dim> mapping;
+      MappingQ<dim> mapping(this->mapping_degree);
       matfree_data.reinit(mapping, dof_handler, constraints,
         QGauss<1>(n_fe_degree + 1), additional_data);
 
@@ -2702,7 +2703,7 @@ template <int dim, int n_fe_degree>
       dof_handler.get_fe().dofs_per_cell);
     QGauss<dim> quadrature_formula(n_fe_degree + 1);
 
-    FEValues<dim> fe_values(dof_handler.get_fe(), quadrature_formula,
+    FEValues<dim> fe_values(*this->mapping_for_assembly, dof_handler.get_fe(), quadrature_formula,
       update_values | update_quadrature_points | update_JxW_values);
 
     const unsigned int dofs_per_cell = dof_handler.get_fe().dofs_per_cell;

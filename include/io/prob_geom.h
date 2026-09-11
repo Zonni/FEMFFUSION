@@ -83,7 +83,17 @@ template <int dim>
  */
 double calculate_effective_radius (
   const double radius,
-  const unsigned int n_refinements);
+  const unsigned int n_refinements,
+  const unsigned int mapping_degree = 1,
+  const std::string &refinement_model = "local");
+
+/**
+ * @brief Discretised fuel area of a pin of unit circumradius.
+ */
+double pin_area_coefficient (
+  const unsigned int n_refinements,
+  const unsigned int mapping_degree,
+  const std::string &refinement_model);
 
 /**
  * @brief Stack the 2D plane triangulations in @p tria_in into the 3D assembly
@@ -106,7 +116,8 @@ template <int dim>
     const std::vector<Pin_type> & pin_types,
     const unsigned int n_ref,
     const unsigned int first_manifold,
-    const std::string refinement_model);
+    const std::string refinement_model,
+    const unsigned int mapping_degree = 1);
 
 /**
  * @brief Set the standard boundary ids on a rectangular triangulation spanning
@@ -134,7 +145,8 @@ template <int dim>
  *        calculate_effective_radius() preserved the fuel area after refinement.
  */
 template <int dim>
-  void pin_area (const Triangulation<dim> & tria);
+  void pin_area (const Triangulation<dim> & tria,
+    const unsigned int mapping_degree = 1);
 
 /**
  * @brief Build the triangulation for a Composed geometry, assembling the
@@ -145,6 +157,7 @@ template <int dim>
     Triangulation<dim> &tria,
     const unsigned int n_ref_radial,
     const unsigned int n_ref_axial,
-    const std::string refinement_model = "local");
+    const std::string refinement_model = "local",
+    const unsigned int mapping_degree = 1);
 
 #endif
