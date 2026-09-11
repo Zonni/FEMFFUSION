@@ -3470,15 +3470,56 @@ template <int dim>
       fe_coarse.dofs_per_cell);
 
     FETools::get_interpolation_matrix(fe_coarse, fe_fine, transfer_mat);
+
+    // Do the cell-wise transfer here rather than through
+    // VectorTools::interpolate(). That function visits only locally owned
+    // cells and then divides each dof by the number of cells that touched it,
+    // so on a parallel::shared::Triangulation every dof outside this process's
+    // subdomain ends up as 0/0. The mesh is replicated and the input is
+    // complete on every process, so looping over all cells needs no
+    // communication and gives every process the same answer.
+    const unsigned int dofs_coarse = fe_coarse.dofs_per_cell;
+    const unsigned int dofs_fine = fe_fine.dofs_per_cell;
+
+    std::vector<types::global_dof_index> idx_coarse(dofs_coarse);
+    std::vector<types::global_dof_index> idx_fine(dofs_fine);
+    Vector<double> u_coarse(dofs_coarse), u_fine(dofs_fine);
+    Vector<double> touch_count(n_dofs);
+
     for (unsigned int eig = 0; eig < n_eigenvalues; eig++)
-    {
       for (unsigned int g = 0; g < n_groups; g++)
       {
-        VectorTools::interpolate(dof_handler_coarse, dof_handler_fine,
-          transfer_mat, phi_coarse[eig].block(g),
-          phi_fine[eig].block(g));
+        Vector<double> &out = phi_fine[eig].block(g);
+        const Vector<double> &in = phi_coarse[eig].block(g);
+        out = 0.0;
+        touch_count = 0.0;
+
+        typename DoFHandler<dim>::active_cell_iterator
+        cell_coarse = dof_handler_coarse.begin_active(),
+        cell_fine = dof_handler_fine.begin_active(),
+        endc = dof_handler_coarse.end();
+
+        for (; cell_coarse != endc; ++cell_coarse, ++cell_fine)
+        {
+          cell_coarse->get_dof_indices(idx_coarse);
+          cell_fine->get_dof_indices(idx_fine);
+
+          for (unsigned int i = 0; i < dofs_coarse; ++i)
+            u_coarse(i) = in(idx_coarse[i]);
+
+          transfer_mat.vmult(u_fine, u_coarse);
+
+          for (unsigned int i = 0; i < dofs_fine; ++i)
+          {
+            out(idx_fine[i]) += u_fine(i);
+            touch_count(idx_fine[i]) += 1.0;
+          }
+        }
+
+        for (unsigned int i = 0; i < n_dofs; ++i)
+          if (touch_count(i) > 0.0)
+            out(i) /= touch_count(i);
       }
-    }
 
   }
 

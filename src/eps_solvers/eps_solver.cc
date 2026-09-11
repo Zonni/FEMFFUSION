@@ -118,19 +118,9 @@ template <int dim, int n_fe_degree>
      */
     if (p_init and !to_init and n_fe_degree > 1)
     {
-      // The coarse-to-fine interpolation inside p_initialization is not
-      // parallel. Fall back to the solver's own initial guess rather than
-      // deadlocking, and say so.
-      if (Utilities::MPI::n_mpi_processes(comm) > 1)
-      {
-        if (Utilities::MPI::this_mpi_process(comm) == 0)
-          std::cout
-          << "   Skipping the multilevel initialization: it is not"
-             " implemented for more than one MPI process."
-          << std::endl;
-      }
-      else
-        p_initialization(eigenvalues, phi_initial);
+      // The transfer runs on serial vectors over the replicated mesh, so every
+      // rank does the same work and needs no communication.
+      p_initialization(eigenvalues, phi_initial);
     }
 
     /*
@@ -497,7 +487,10 @@ template <int dim, int n_fe_degree>
           verbose_cout.is_active(), !verbose_cout.is_active(), true);
       problem.tol_eps = 1e-4;
       problem.tol_ksp = 1e-5;
-      problem.solver_type = "gd";
+      // gd is the fastest choice for this small coarse solve but does not
+      // work on more than one rank.
+      problem.solver_type =
+          (Utilities::MPI::n_mpi_processes(comm) > 1) ? "bifpam" : "gd";
       problem.matrixfree_type = non_diagonal;
       problem.run(prm);
       eigenvalues = problem.eigenvalues;
@@ -513,7 +506,8 @@ template <int dim, int n_fe_degree>
       {
         phi_coarse[eig].reinit(n_groups, problem.n_dofs);
         for (unsigned int g = 0; g < n_groups; g++)
-          phi_coarse[eig].block(g) = problem.phi[eig].block(g);
+          copy_to_Vector_all(phi_coarse[eig].block(g),
+            problem.phi[eig].block(g));
       }
 
       solution_transfer_dof(tria, 1, dof_handler, fe, phi_coarse, phi_fine);
