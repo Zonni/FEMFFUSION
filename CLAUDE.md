@@ -169,11 +169,19 @@ Main switches:
 |---|---|
 | `Transport_Appr` | `Diffusion`, `SPN`, `SDPN`, `Full_SPN` (+ `N_SPN`, `SPDN_Type`) |
 | `Geometry_Type` | `Rectangular`, `Hexagonal`, `Unstructured`, `Composed` |
-| `Solver_Type` | `bifpam`, `power_it`, `slepc_2g`, `slepc_7g`, `newton`, `gd`, `ks` |
+| `Solver_Type` | `bifpam`, `power_it`, `slepc_2g`, `newton`, `gd`, `hybrid` |
+| `Precond_Type` | `default`, `gs-cgilu`, `gs-cgamg`, `gs-cgcheb`, `gs-preconly`, `gmresnone` |
 | `Matrix_Free_Type` | `full_allocated`, `non_diagonal`, `full_matrixfree` |
 | `Spatial_Modes` | `lambda`, `alpha`, `gamma` |
 | `Transient` / `Noise_Calculation` / `ROM_Transient` / `ROM_Static` | `true`/`false` — pick the downstream solver |
 | `Type_Perturbation` | `Rods`, `Mechanical_Vibration`, `Single_Material`, `Flux_Distributed`, `Out_Of_Phase`, `Ramp_Two_Mats`, `Step_Change_Material`, `AECL`, `Read_XS_File`, `Read_XML_File`, `C5G7-TD1.1`, `Random_XS`, `None` |
+
+The within-group solves inside the eigenvalue solver are roughly 90% of a steady-state run, so
+`Precond_Type` is the main performance knob. `default` keeps the historical choice (`gs-cgilu`, or
+`gs-cgcheb` under `full_matrixfree`). `gs-cgamg` uses algebraic multigrid per group: it halves the
+run on pin-level multigroup cases such as 2D C5G7 and costs about 1.9x on smoother two-group cores
+such as BIBLIS and 3D IAEA, so it is opt-in. The block solver also takes PETSc options directly
+under the `group_` prefix, e.g. `-group_ksp_type gmres -group_pc_type gamg`.
 
 Companion files referenced from a `.prm`: `.xsec`/`.xs2g`/`.xml` cross sections
 (`XSECS_Filename`), `.bar` rod movement (`Bar_Filename`), `.prec` precursors (`PREC_Filename`),

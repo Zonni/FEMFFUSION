@@ -67,6 +67,7 @@ template <int dim, int n_fe_degree>
     // General Options
     n_eigenvalues = prm.get_integer("N_Eigenvalues");
     n_refinements = prm.get_integer("N_Refinements");
+    precond_type = prm.get("Precond_Type");
     refine_y = false;
 
     materials.transient = prm.get_bool("Transient");
@@ -927,6 +928,7 @@ template <int dim, int n_fe_degree>
     solver->equations = "diffusion";
     solver->out_file = out_file;
     solver->adjoint = adjoint;
+    solver->precond_type = precond_type;
 
     solver->solve(eigenvalues, phi);
 

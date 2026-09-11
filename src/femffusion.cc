@@ -143,6 +143,16 @@ void prm_declare_entries (ParameterHandler &prm)
     Patterns::Selection(
       "power_it | bifpam | slepc_2g | gd | newton | hybrid"),
     "Solver Type (power_it | bifpam | slepc_2g | gd | newton | hybrid)");
+  prm.declare_entry("Precond_Type", "default",
+    Patterns::Selection(
+      "default | gs-cgilu | gs-cgamg | gs-cgcheb | gs-preconly | gmresnone"),
+    "Preconditioner for the within-group solves inside the eigenvalue solver.\n"
+    "  default   picks gs-cgilu, or gs-cgcheb when Matrix_Free_Type is\n"
+    "            full_matrixfree\n"
+    "  gs-cgamg  algebraic multigrid per group; much faster where the blocks\n"
+    "            are hard, such as the pin-level multigroup cases, and slower\n"
+    "            where they are not");
+
   prm.declare_entry("EPS_Tolerance", "1e-7", Patterns::Double(),
     "Relative tolerance of the Eigenvalue problem solver");
   prm.declare_entry("KSP_Tolerance", "1e-9", Patterns::Double(),

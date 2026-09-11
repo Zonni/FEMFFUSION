@@ -329,10 +329,17 @@ template <int dim, int n_fe_degree>
     // precond_type: 'gmresnone' or 'gs-preconly' or 'gs-cgilu' or 'gs-cgcheb'
     solver.precond = true;
 
-    if (matrixfree_type == full_matrixfree)
-      precond_type = "gs-cgcheb";
+    // Precond_Type from the .prm wins when it is set; "default" means pick
+    // the historical choice. The command line still overrides both.
+    if (this->precond_type.empty() or this->precond_type == "default")
+    {
+      if (matrixfree_type == full_matrixfree)
+        precond_type = "gs-cgcheb";
+      else
+        precond_type = "gs-cgilu"; // Default preconditioner
+    }
     else
-      precond_type = "gs-cgilu"; // Default preconditioner
+      precond_type = this->precond_type;
     get_string_from_options("-precond_type", precond_type);
     solver.precond_type = precond_type;
 
@@ -379,10 +386,17 @@ template <int dim, int n_fe_degree>
 
     // Precond_type: gmresnone' or 'gs-preconly' or 'gs-cgilu' or 'gs-cgcheb'
     std::string precond_type;
-    if (matrixfree_type == full_matrixfree)
-      precond_type = "gs-cgcheb";
+    // Precond_Type from the .prm wins when it is set; "default" means pick
+    // the historical choice. The command line still overrides both.
+    if (this->precond_type.empty() or this->precond_type == "default")
+    {
+      if (matrixfree_type == full_matrixfree)
+        precond_type = "gs-cgcheb";
+      else
+        precond_type = "gs-cgilu"; // Default preconditioner
+    }
     else
-      precond_type = "gs-cgilu"; // Default preconditioner
+      precond_type = this->precond_type;
     get_string_from_options("-precond_type", precond_type);
     solver.precond_type = precond_type;
 
