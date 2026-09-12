@@ -233,12 +233,8 @@ int run_tests ()
   //
   //-----------------------------------------------------------------//
   // TEST 2D_pin_save_load
-  std::remove("test/2D_pin_save_load/mesh.tri.vec");
-  std::remove("test/2D_pin_save_load/mesh.tri");
-
-  input_file = "test/2D_pin_save_load/pin_vacuum.prm";
-  test_keff_problem(input_file, 0.330654);
-  // Make it twice to ensure load mesh is working properly
+  // The directory is named for the mesh save/load feature, which is gone; the
+  // case is kept because it is the only Composed pin with vacuum boundaries.
   input_file = "test/2D_pin_save_load/pin_vacuum.prm";
   test_keff_problem(input_file, 0.330654);
 

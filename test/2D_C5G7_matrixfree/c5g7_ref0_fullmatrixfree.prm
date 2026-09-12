@@ -13,7 +13,6 @@ set Energy_Groups          = 7
 set FE_Degree              = 1
 set N_Refs_Radial          = 0
 set Geometry_Type          = Composed
-set Triangulation_Filename = examples/2D_C5G7_NN/NN1.2/mesh_ref0.tri
 set Geometry_Filename      = examples/2D_C5G7_NN/NN1.2/input.geom.xml
 set XSECS_Filename         = examples/2D_C5G7_NN/NN1.2/input.xs.xml
 set XSEC_Type              = XML

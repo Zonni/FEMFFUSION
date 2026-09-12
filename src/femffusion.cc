@@ -103,8 +103,6 @@ void prm_declare_entries (ParameterHandler &prm)
       "(0  ZeroFlow) (1  Symmetry) (2 Albedo) (3 Vacuum)");
   prm.declare_entry("Albedo_Factors", "", Patterns::Anything(),
     "Set Albedo Factor, beta, defining the BC as,  vec{n} D nabla phi = beta phi");
-  prm.declare_entry("Triangulation_Filename", "", Patterns::Anything(),
-    "Filename where the triangulation is saved/loaded the output");
   prm.declare_entry("Refinement_Model", "local", Patterns::Anything(),
     "Refinement model for the Composed geometry case, available options are\n"
       "Local | Uniform");

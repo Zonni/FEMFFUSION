@@ -19,7 +19,6 @@
 #include "../include/io/printing.h"
 #include "../include/matrix_operators/matrix_operators_sdpn.h"
 
-
 #include <filesystem>
 
 using namespace dealii;
@@ -174,9 +173,6 @@ template <int dim, int n_fe_degree>
       n_refinements_radial = prm.get_integer("N_Refs_Radial");
       n_refinements_axial = prm.get_integer("N_Refs_Axial");
 
-      std::string tria_file = prm.get("Triangulation_Filename");
-      std::string vec_file = tria_file + ".vec";
-
       AssertRelease(xs_type == "XML",
         "Composed geo_type needs XML xs_type ");
       std::string geom_file = prm.get("Geometry_Filename");
@@ -202,40 +198,15 @@ template <int dim, int n_fe_degree>
       materials.reinit(xs_file, xs_type, n_groups, assem_per_dim,
         n_assemblies, listen_to_material_id, geo_ps, precursors_file);
 
-      // Load Triangulation
-      if (fexists(tria_file))
-      {
-        verbose_cout << "load_triangualtion... " << std::flush;
-        GridIn<dim> gridin;
-        std::ifstream f(tria_file.c_str());
-        gridin.attach_triangulation(tria);
-        gridin.read_ucd(f);
+      cout << " N_Refs_Radial " << n_refinements_radial << std::endl;
+      AssertRelease(n_refinements == 0,
+        "Not valid n_refinements for geo_type == Composed");
 
-        std::vector<unsigned int> user_indices;
-        parse_vector_in_file(vec_file, "User_indices", user_indices,
-          tria.n_active_cells(), tria.n_active_cells());
-
-        unsigned int i = 0;
-        typename Triangulation<dim>::active_cell_iterator cell =
-                                                                 tria.begin_active();
-        for (; cell != tria.end(); ++cell, ++i)
-        {
-          cell->set_user_index(user_indices[i]);
-        }
-
-        verbose_cout << "Done!" << std::endl;
-      }
-      else
-      {
-        cout << " N_Refs_Radial " << n_refinements_radial << std::endl;
-        AssertRelease(n_refinements == 0,
-          "Not valid n_refinements for geo_type == Composed");
-
-        verbose_cout << "make_composed_geometry... " << std::flush;
-        make_composed_geometry(input_geometry, tria, n_refinements_radial,
-          n_refinements_axial, refinement_model);
-        verbose_cout << "Done!" << std::endl;
-      }
+      verbose_cout << "make_composed_geometry... " << std::flush;
+      make_composed_geometry(input_geometry, tria, n_refinements_radial,
+        n_refinements_axial, refinement_model);
+      verbose_cout << "Done!" << std::endl;
+    
       // Set Geometry Matrix
       verbose_cout << "reading geometry_matrix... make" << std::endl;
       std::vector<unsigned int> geo_ps = default_geometry_points(
@@ -253,33 +224,6 @@ template <int dim, int n_fe_degree>
       AssertRelease(prm.get("Boundary_Conditions") == "",
         "In Composed Geometry_Type is the boundary condition must be set in the geo.xml file");
 
-      // Save Triangulation
-      if (not tria_file.empty() and not fexists(tria_file))
-      {
-        verbose_cout << "save_triangualtion... " << std::flush;
-        AssertRelease(tria.has_hanging_nodes() == false,
-          "The triangulation must not have hanging nodes \n"
-            "and this triangulation has them");
-        std::ofstream tria_file_stream(tria_file.c_str(), std::ios::out);
-        GridOut grid_out;
-        GridOutFlags::Ucd gridout_flags(true, true, true);
-        grid_out.set_flags(gridout_flags);
-        grid_out.write_ucd<dim>(tria, tria_file_stream);
-
-        std::vector<unsigned int> user_indices;
-        user_indices.reserve(tria.n_active_cells());
-        unsigned int i = 0;
-        typename Triangulation<dim>::active_cell_iterator cell =
-                                                                 tria.begin_active();
-        for (; cell != tria.end(); ++cell, ++i)
-        {
-          user_indices.push_back(cell->user_index());
-        }
-
-        std::ofstream vec_file_stream(vec_file.c_str(), std::ios::out);
-        print_vector_in_file(user_indices, vec_file_stream, "User_indices\n", false, 1);
-        verbose_cout << " Done!" << std::endl;
-      }
     }
     else if (geo_type == "Rectangular")
     {

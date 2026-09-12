@@ -29,7 +29,6 @@ set FE_Degree           = 1
 #
 # GEOMETRY
 # Filename where the triangulation is saved/loaded the output
-set Triangulation_Filename = test/2D_pin_save_load/mesh.tri
 
 # Grid Type, Rectangular, Hexagonal or Unstructured
 set Geometry_Type       = Composed

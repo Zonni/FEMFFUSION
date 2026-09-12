@@ -30,7 +30,6 @@ set Geometry_Type       = Composed
 
 
 # Filename where the triangulation is saved/loaded the output
-set Triangulation_Filename = 2D_C5G7_noise/NN1.1/mesh_ref1.tri
 
 #
 # CROSS SECTIONS

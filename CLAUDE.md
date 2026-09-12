@@ -226,9 +226,7 @@ preserved either way: `calculate_effective_radius()` corrects the radius so the 
 equals `pi*r^2`, using the closed-form polygon formula at degree 1 and a measured coefficient above
 it. Check it with `-print_pin_area true`.
 
-Two consequences worth knowing. A mesh loaded from `Triangulation_Filename` cannot be curved,
-because the saved UCD format stores no manifolds, so a curved run rebuilds from the geometry XML and
-says so. And the option applies to the static diffusion and SPN solves only; combining it with
+One consequence worth knowing: the option applies to the static diffusion and SPN solves only; combining it with
 `Transient`, `Noise_Calculation` or the ROM modes is refused rather than silently mixing orders.
 
 Companion files referenced from a `.prm`: `.xsec`/`.xs2g`/`.xml` cross sections
