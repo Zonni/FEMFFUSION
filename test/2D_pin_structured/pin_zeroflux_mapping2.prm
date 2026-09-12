@@ -1,7 +1,11 @@
-# Curved fuel boundary: the pin circle is drawn with a quadratic mapping and
-# the radius is corrected so the discretised fuel area still equals pi*r^2.
-# Structured rectangular pin with circular fuel 
-# ---------------------------------------------------------------------------
+# Smallest possible curved pin: with no radial refinement the fuel boundary is
+# a four-sided polygon, so drawing it with a quadratic mapping changes the cell
+# shapes as much as it ever will. k-effective moves from 0.1145821 at mapping
+# degree 1 to 0.1355410 at degree 2, a thousand times the test tolerance, so
+# this fails loudly if the pin manifolds stop reaching the mapping or the
+# mapping stops being threaded into the assembly.
+#
+# The fuel area is preserved at both degrees, so the shift is shape, not area.
 
 # Dimension of the problem (1, 2 or 3)
 set Dimension           = 2
@@ -23,10 +27,10 @@ set Output_Filename     = test/2D_pin_structured/pin_zeroflux_mapping2.out
 #
 # MESH PARAMETERS
 #
-set N_Refs_Radial       = 2
+set N_Refs_Radial       = 0
 
 # Finite element Degree
-set FE_Degree           = 3
+set FE_Degree           = 1
 
 #
 # GEOMETRY

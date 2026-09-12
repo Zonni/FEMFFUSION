@@ -197,6 +197,11 @@ int run_tests ()
   input_file = "test/2D_pin_structured/pin_zerocurrent.prm";
   test_keff_problem(input_file, 2.5);
 
+  // Vacuum boundaries, coarse: refinement 2 at degree 1. Came from the former
+  // 2D_pin_save_load directory, which existed to exercise the mesh cache.
+  input_file = "test/2D_pin_structured/pin_vacuum_fe1.prm";
+  test_keff_problem(input_file, 0.330654);
+
   input_file = "test/2D_pin_structured/pin_zeroflux.prm";
   test_keff_problem(input_file, 0.143272);
 
@@ -230,13 +235,6 @@ int run_tests ()
   input_file = "test/2D_pin_unstructured/pin_vacuum.prm";
   test_keff_problem(input_file, 0.332854);
 
-  //
-  //-----------------------------------------------------------------//
-  // TEST 2D_pin_save_load
-  // The directory is named for the mesh save/load feature, which is gone; the
-  // case is kept because it is the only Composed pin with vacuum boundaries.
-  input_file = "test/2D_pin_save_load/pin_vacuum.prm";
-  test_keff_problem(input_file, 0.330654);
 
   //
   //-----------------------------------------------------------------//
@@ -326,11 +324,13 @@ int run_tests ()
   input_file = "test/2D_pin_structured/pin_zeroflux_fullmatrixfree.prm";
   test_keff_problem(input_file, 0.1432704);
 
-  // Curved fuel boundary. The radius is corrected so the discretised fuel area
-  // still equals pi*r^2, so the answer stays put; what this pins down is that
-  // the manifolds survive to the mapping and the area correction follows.
+  // Curved fuel boundary on the coarsest possible pin, where the fuel edge is a
+  // four-sided polygon and curving it changes the cell shapes as much as it
+  // ever will. The same case at mapping degree 1 gives 0.1145821, so this is a
+  // thousand times the tolerance apart and fails loudly if the pin manifolds
+  // stop reaching the mapping.
   input_file = "test/2D_pin_structured/pin_zeroflux_mapping2.prm";
-  test_keff_problem(input_file, 0.1432703);
+  test_keff_problem(input_file, 0.1355410);
 
   // The one that actually reproduces the crash. On a mesh this size the cell
   // user index runs past the end of the material table, which the smaller
