@@ -98,19 +98,15 @@ template <int dim, int spacedim>
       n_vertices += tria[i].n_vertices();
     }
 
-    // we do the loop because we have more than two triangulations, and
-    // delete_duplicated_vertices only works for 2 triangulations.
-    for (unsigned int i = 0; i < n_triangulations - 1; ++i)
-    {
-      // throw out duplicated vertices from the two meshes, reorder vertices as
-      // necessary and create the triangulationeffective_pin_radius
-      SubCellData subcell_data;
-      std::vector<unsigned int> considered_vertices;
-      GridTools::delete_duplicated_vertices(vertices, cells,
-        subcell_data,
-        considered_vertices);
-    }
-    // One more time
+    // Throw out the vertices the pins share along their common edges.
+    //
+    // This used to run once per triangulation, on the grounds that
+    // delete_duplicated_vertices "only works for 2 triangulations". That is
+    // true of the overload taking two Triangulation objects, but not of this
+    // one: it takes the whole merged vertex list and removes every duplicate
+    // in a single pass. deal.II documents it as O(N^1.5) in 2D and slow, so
+    // repeating it once per pin cost 2601 passes over 31000 vertices on C5G7
+    // and did nothing after the first.
     SubCellData subcell_data;
     std::vector<unsigned int> considered_vertices;
     GridTools::delete_duplicated_vertices(vertices, cells,
