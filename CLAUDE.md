@@ -295,11 +295,23 @@ Measured on 3D Langenbuch (`3D_Langenbuch/3D_Langenbuch_ds_fe2.prm`, degree 2, 2
 | full 60 s transient, derived outer 1e-6 | | 1004 s |
 
 At 1e-9 the total power of the full run is identical before and after to 1.8e-10 at every step:
-none of the restructuring changes the arithmetic of a step, only how much of it is redone. The
-SPN transient (`TimeNeutronSPN`) gets the same operator split, and its outer tolerance is now
-initialised at all: it used to be an uninitialised member unless `-tol_ksp` was given, so every
-step of an SPN transient ran to the 400-iteration cap. 2D TWIGL SP3 goes from 230 s to 12 s
-with the power unchanged to 1.8e-11.
+none of the restructuring changes the arithmetic of a step, only how much of it is redone.
+
+`TimeNeutronSPN` gets the same treatment throughout, and one bug of its own: its outer tolerance
+was never initialised, so unless `-tol_ksp` was passed the solve ran against whatever the member
+held and every step hit the 400-iteration cap. Measured at a matched tolerance, so this is the
+loop and not the bug, on 2D C5G7-TD SP3 (`examples/2D_C5G7-TD/c5g7_SP3_ref1_FE2.prm`, seven
+groups, two moments, 116k unknowns per block, 14 blocks):
+
+| per step | before | after |
+|---|---|---|
+| assembly | 16.5 s | 1.4 s |
+| linear solve | 30.0 s | 30.0 s |
+| whole step | 46.6 s | 31.7 s |
+
+Assembly is now 5% of an SPN step and the solve is the rest, at 14 iterations. Because the inner
+block tolerance also moved to 1e-3 the preconditioner differs, so the power agrees to 1.2e-7
+rather than exactly. Adding the tolerance fix on top, 2D TWIGL SP3 goes from 230 s to 9.4 s.
 
 Exact LU block solves and algebraic multigrid were both tried for the inner blocks and both lose:
 the outer FGMRES count stays at 24 whatever the inner accuracy, because the group coupling that
