@@ -229,6 +229,58 @@ it. Check it with `-print_pin_area true`.
 One consequence worth knowing: the option applies to the static diffusion and SPN solves only; combining it with
 `Transient`, `Noise_Calculation` or the ROM modes is refused rather than silently mixing orders.
 
+### Noise solver knobs
+
+A noise run solves one complex system, `(A - i*omega*B) dphi = S`, with a single outer FGMRES on a
+shell matrix preconditioned by a shell PC whose apply does per-block inner solves. Profiling
+2D C5G7 (`examples/2D_C5G7_NN/NN1.2/c5g7_ref1_FE2_DSP3.prm`, SP3, seven groups, 116k unknowns per
+block) puts 87% of the run in that solve and 83% of the total inside the preconditioner apply, so
+these three parameters are where the time goes.
+
+| Parameter | Default | Meaning |
+|---|---|---|
+| `KSP_Noise_Tolerance` | `1e-6` | Relative residual of the outer FGMRES |
+| `KSP_Noise_Block_Tolerance` | `1e-2` | Relative residual of the inner one-block solves |
+| `PC_Noise_Block` | `ilu` | Preconditioner of those block solves: `ilu` or `amg` |
+
+`KSP_Noise_Tolerance` is relative to the norm of the noise source. It used to be applied as an
+absolute residual against a default of 1e-14, which made the effective accuracy depend on how the
+source happened to be scaled. On 2D C5G7 the noise field stops moving below about 1e-6:
+
+| `KSP_Noise_Tolerance` | Outer iterations | Noise solve |
+|---|---|---|
+| 1e-14 | 60 | 599 s |
+| 1e-8  | 32 | 292 s |
+| 1e-6  | 29 | 166 s |
+
+`KSP_Noise_Block_Tolerance` does not have to be tight. The outer solver is FGMRES, which is
+flexible, so the preconditioner may be inexact and may even vary between iterations. Going from
+1e-5 to 1e-2 costs one extra outer iteration and saves about 20% of the apply. Below that the
+preconditioner gets too weak and the outer count climbs, the same shape as `KSP_Tolerance` above.
+
+`PC_Noise_Block = amg` puts BoomerAMG on the block solves instead of an incomplete factorisation.
+It wins by 1.9x once the blocks are large (2D C5G7 at 116k unknowns per block: 166 s to 88 s) and
+loses on small ones, where its setup is not amortised, so it is opt-in exactly like `gs-cgamg`.
+The block solves take PETSc options under the `noiseblock_` prefix. All three are also settable at
+run time as `-tol_ksp_noise`, `-tol_ksp_block` and `-pc_block`.
+
+`PC_Noise` selects the shell preconditioner itself. Of the eight names it accepts, `gauss_seidel`
+(the default) is the fastest on every case measured; `block_jacobi` costs an order of magnitude
+more. `gs_gs` is only implemented for two real blocks and `multilevel` only for Diffusion and SP1;
+both refuse anything else rather than crashing. `PSSS` has no apply and reports as much. `psss_2x2`
+needs `-alpha` set above zero.
+
+The noise solve appends its convergence to the `.log`, after the block the static solver writes:
+
+```
+// Noise solver
+ PC_Noise: gauss_seidel
+ KSP_Noise_Tolerance: 1e-06 (relative residual)
+ Outer FGMRES iterations: 29
+ Final residual norm: 2.4858e-08
+ Total inner block iterations: 1897
+```
+
 Companion files referenced from a `.prm`: `.xsec`/`.xs2g`/`.xml` cross sections
 (`XSECS_Filename`), `.bar` rod movement (`Bar_Filename`), `.prec` precursors (`PREC_Filename`),
 `.dyn.prm` + `.dxs` for noise, `.sta` saved static solution (`STA_Filename` / `Save_Static`),
