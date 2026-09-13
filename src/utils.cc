@@ -2494,19 +2494,29 @@ void copy_to_BlockVector (
   Vec src)
 
 {
-  const double *aray_vec;
-  VecGetArrayRead(src, &aray_vec);
-  IndexSet index_set(dst.locally_owned_elements());
-  int i = 0;
-  for (IndexSet::ElementIterator it = index_set.begin();
-      it != index_set.end(); it++, i++)
+  // The flat vector holds, on every rank, the locally owned range of block 0
+  // followed by that of block 1 and so on, which is exactly the order in which
+  // the element-wise copy this replaces walked locally_owned_elements(). A
+  // straight copy of each block's local array is therefore identical and
+  // avoids one PETSc call per entry.
+  const double *src_array;
+  VecGetArrayRead(src, &src_array);
+  PetscInt offset = 0;
+  for (unsigned int b = 0; b < dst.n_blocks(); b++)
   {
-    dst[*it] = aray_vec[i];
+    Vec block = dst.block(b);
+    PetscInt n_local;
+    VecGetLocalSize(block, &n_local);
+    double *dst_array;
+    VecGetArray(block, &dst_array);
+    std::copy(src_array + offset, src_array + offset + n_local, dst_array);
+    VecRestoreArray(block, &dst_array);
+    offset += n_local;
   }
-  VecRestoreArrayRead(src, &aray_vec);
-
-  dst.compress(VectorOperation::insert);
-  index_set.clear();
+  VecRestoreArrayRead(src, &src_array);
+  PetscInt n_src;
+  VecGetLocalSize(src, &n_src);
+  AssertRelease(n_src == offset, "copy_to_BlockVector: local sizes do not match");
 
   return;
 }
@@ -2629,25 +2639,25 @@ void copy_to_Vec (PETScWrappers::MPI::Vector dst,
 void copy_to_Vec (Vec dst,
   const PETScWrappers::MPI::BlockVector &src)
 {
-
-  // Assert Dimensions
-  int s;
-  VecGetSize(dst, &s);
-  AssertDimension(src.size(), (unsigned int) s);
-
-  double *aray_vec;
-  VecGetArray(dst, &aray_vec);
-  IndexSet index_set(src.locally_owned_elements());
-  int i = 0;
-  for (IndexSet::ElementIterator it = index_set.begin();
-      it != index_set.end(); it++, i++)
+  // Inverse of copy_to_BlockVector above: same layout, same straight copy.
+  double *dst_array;
+  VecGetArray(dst, &dst_array);
+  PetscInt offset = 0;
+  for (unsigned int b = 0; b < src.n_blocks(); b++)
   {
-    aray_vec[i] = src[*it];
+    Vec block = src.block(b);
+    PetscInt n_local;
+    VecGetLocalSize(block, &n_local);
+    const double *src_array;
+    VecGetArrayRead(block, &src_array);
+    std::copy(src_array, src_array + n_local, dst_array + offset);
+    VecRestoreArrayRead(block, &src_array);
+    offset += n_local;
   }
-  VecRestoreArray(dst, &aray_vec);
-
-  VecAssemblyBegin(dst);
-  VecAssemblyEnd(dst);
+  VecRestoreArray(dst, &dst_array);
+  PetscInt n_dst;
+  VecGetLocalSize(dst, &n_dst);
+  AssertRelease(n_dst == offset, "copy_to_Vec: local sizes do not match");
 
   return;
 }

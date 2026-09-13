@@ -59,6 +59,7 @@
 #include <math.h>
 
 #include "../include/time_computation.h"
+#include "../include/time_scheme.h"
 #include "../include/utils.h"
 #include "../include/io/printing.h"
 #include "../include/io/materials.h"
@@ -137,6 +138,12 @@ template <int dim, int n_fe_degree>
     // Solver parameters
     init_delta_t = prm.get_double("Time_Delta");
     tol_ksp = static_problem.tol_ksp;
+    // Same rule as the eigenvalue solvers: left at its declared default,
+    // KSP_Tolerance yields a derived working value; any value set in the input
+    // (or with -tol_ksp) is used exactly as given. 1e-6 moves the total power
+    // of the 60 s Langenbuch transient by 1.4e-7 and saves a third of the run.
+    if (tol_ksp == 1e-9)
+      tol_ksp = 1e-6;
 
     type_preconditioner = prm.get("Type_Time_Preconditioner");
     initial_preconditioner = prm.get("Initial_Time_Preconditioner");
@@ -202,10 +209,15 @@ template <int dim, int n_fe_degree>
     // Precursors coefficients calculations
     // a_hat, a_k,
 
-    std::string noi_file = out_file + ".nos";
-    std::ofstream out3(noi_file.c_str(), std::ios::out);
+    if (print_timefile)
+    {
+      std::string noi_file = out_file + ".nos";
+      std::ofstream out3(noi_file.c_str(), std::ios::out);
+    }
 
     E.reinit(local_dofs_vector, comm);
+    shell_src.reinit(local_dofs_vector, comm);
+    shell_dst.reinit(local_dofs_vector, comm);
 
     PCk.resize(n_prec);
     for (unsigned k = 0; k < n_prec; ++k)
@@ -215,7 +227,7 @@ template <int dim, int n_fe_degree>
 
     // --------------------------------------------------------------------------
 
-    if (time_scheme == "implicit-exponential")
+    if (is_implicit_precursor_scheme(time_scheme))
     {
       if (n_prec > 0)
         BMfree.reinit(materials, full_matrixfree);
@@ -337,13 +349,15 @@ template <int dim, int n_fe_degree>
     Tfree.reinit(materials, boundary_conditions, albedo_factors, delta_t[step],
       time_scheme, matrixfree_type_time, listen_to_material_id);
 
-    MatCreateShell(comm, n_groups * locally_owned_dofs.n_elements(),
-      n_groups * locally_owned_dofs.n_elements(), n_groups * n_dofs,
-      n_groups * n_dofs, this, &shell_T);
+    if (shell_T == NULL)
+    {
+      MatCreateShell(comm, n_groups * locally_owned_dofs.n_elements(),
+        n_groups * locally_owned_dofs.n_elements(), n_groups * n_dofs,
+        n_groups * n_dofs, this, &shell_T);
 
-    MatShellSetOperation(shell_T, MATOP_MULT,
-      (void (*) ()) shell_time_matrix<dim, n_fe_degree>);
-    ;
+      MatShellSetOperation(shell_T, MATOP_MULT,
+        (void (*) ()) shell_time_matrix<dim, n_fe_degree>);
+    }
     if (step == 0)
       cout << "  Memory consumption of the matrix: "
       << Tfree.memory_consumption() * 1e-6
@@ -358,23 +372,34 @@ template <int dim, int n_fe_degree>
 template <int dim, int n_fe_degree>
   void TimeNeutronDiffusion<dim, n_fe_degree>::assemble_small_time_decay_matrix ()
   {
-    LP.resize(n_prec);
-    kspLP.resize(n_prec);
-
-    DynamicSparsityPattern csp8(locally_relevant_dofs);
-    DoFTools::make_sparsity_pattern(dof_handler, csp8, constraints, true);
-
-    SparsityTools::distribute_sparsity_pattern(csp8,
-      Utilities::MPI::all_gather(comm, dof_handler.n_locally_owned_dofs()),
-      comm,
-      locally_relevant_dofs);
-    sp8.copy_from(csp8);
-
-    for (unsigned int np = 0; np < n_prec; np++)
+    // Sparsity pattern, matrices and solvers are built once; each call only
+    // refills the values, since the decay constants of a mixed material can
+    // change under a moving rod. PETSc refactorises the ICC preconditioners
+    // by itself when it sees the operator values change.
+    const bool first_call = LP.empty();
+    if (first_call)
     {
-      LP[np] = new PETScWrappers::MPI::SparseMatrix;
-      LP[np]->reinit(locally_owned_dofs, locally_owned_dofs, sp8, comm);
+      LP.resize(n_prec);
+      kspLP.resize(n_prec);
+
+      DynamicSparsityPattern csp8(locally_relevant_dofs);
+      DoFTools::make_sparsity_pattern(dof_handler, csp8, constraints, true);
+
+      SparsityTools::distribute_sparsity_pattern(csp8,
+        Utilities::MPI::all_gather(comm, dof_handler.n_locally_owned_dofs()),
+        comm,
+        locally_relevant_dofs);
+      sp8.copy_from(csp8);
+
+      for (unsigned int np = 0; np < n_prec; np++)
+      {
+        LP[np] = new PETScWrappers::MPI::SparseMatrix;
+        LP[np]->reinit(locally_owned_dofs, locally_owned_dofs, sp8, comm);
+      }
     }
+    else
+      for (unsigned int np = 0; np < n_prec; np++)
+        *(LP[np]) = 0.0;
 
     // ---------------------------------------------------------------------
 
@@ -436,6 +461,8 @@ template <int dim, int n_fe_degree>
     for (unsigned np = 0; np < n_prec; np++)
     {
       LP[np]->compress(VectorOperation::add);
+      if (!first_call)
+        continue;
 
       KSP *subksp;
       PC subpc;
@@ -956,10 +983,9 @@ template <int dim, int n_fe_degree>
 
     // E =R*phi_old
     Rfree.vmult(E, phi);
-    Rfree.clear();
     E *= 1 / delta_t[step];
 
-    if (time_scheme == "implicit-exponential")
+    if (is_implicit_precursor_scheme(time_scheme))
     {
       // Precursors term
       std::vector<PETScWrappers::MPI::BlockVector> XCk(n_prec);
@@ -975,9 +1001,8 @@ template <int dim, int n_fe_degree>
       for (unsigned int p = 0; p < n_prec; ++p)
       {
         exp_factor = materials.get_delayed_decay_constant(0, p)
-                     * exp(
-                       -materials.get_delayed_decay_constant(0, p)
-                       * delta_t[step]);
+                     * precursor_decay_factor(time_scheme,
+                       materials.get_delayed_decay_constant(0, p), delta_t[step]);
         E.add(exp_factor, XCk[p]);
       }
     }
@@ -1076,12 +1101,22 @@ template <int dim, int n_fe_degree>
       verbose_cout << "   setup_preconditioner... " << std::flush;
       setup_preconditioner();
       verbose_cout << "   Done!!: " << std::endl;
+    }
 
-      // Setup the solver
+    // The operator object and the shell matrix persist across steps (their
+    // coefficients are refreshed in place by assemble_matrices), so the
+    // Krylov solver is created once and keeps its workspace.
+    if (ksp == NULL)
+    {
       KSPCreate(comm, &ksp);
       KSPGetPC(ksp, &pc);
       KSPSetTolerances(ksp, tol_ksp, tol_ksp, PETSC_DEFAULT, 3000);
-      KSPSetType(ksp, KSPGMRES);
+      // FGMRES tolerates an inexact, varying preconditioner, which is what
+      // the loose inner block solves make it; -time_ksp_type gmres restores
+      // the old outer solver.
+      std::string ksp_type = "fgmres";
+      get_string_from_options("-time_ksp_type", ksp_type);
+      KSPSetType(ksp, (ksp_type == "gmres") ? KSPGMRES : KSPFGMRES);
       PCSetType(pc, PCSHELL);
       PCShellSetApply(pc, apply_preconditioner<dim, n_fe_degree>);
       PCShellSetContext(pc, this);
@@ -1113,14 +1148,6 @@ template <int dim, int n_fe_degree>
 
     phivec.clear();
     Evec.clear();
-
-    if (type_perturbation != "Step_Change_Material" or step < 1 or reinit_step < 1)
-    {
-      Tfree.clear();
-      MatDestroy(&shell_T);
-      KSPDestroy(&ksp);
-    }
-
   }
 
 /*
@@ -1133,7 +1160,7 @@ template <int dim, int n_fe_degree>
     double expFactor, ak;
     PETScWrappers::MPI::Vector Mxphi(locally_owned_dofs, comm);
 
-    if (time_scheme == "implicit-exponential"
+    if (is_implicit_precursor_scheme(time_scheme)
         or time_scheme == "semi-implicit-exponential")
     {
       // Computation of XC_k
@@ -1144,9 +1171,9 @@ template <int dim, int n_fe_degree>
           BMfree.vmult_add(ng, k, Mxphi, phi.block(ng));
 
         // In Ck_update it is accumulated the produced precursors
-        expFactor = exp(-materials.get_delayed_decay_constant(0, k) * delta_t[step]);
-        ak = 1.0 / materials.get_delayed_decay_constant(0, k)
-             * (1 - expFactor);
+        const double lambda = materials.get_delayed_decay_constant(0, k);
+        expFactor = precursor_decay_factor(time_scheme, lambda, delta_t[step]);
+        ak = precursor_production_factor(time_scheme, lambda, delta_t[step]);
         //Computes Ck = expFactor *  Ck[k] + ak* Mxphi;
         PCk[k].sadd(expFactor, ak, Mxphi);
 
@@ -1183,21 +1210,11 @@ template <int dim, int n_fe_degree>
 
       Mxphi.clear();
 
-      if (type_perturbation != "Step_Change_Material" or step < 1 or reinit_step < 1)
-      {
-        for (unsigned int np = 0; np < n_prec; np++)
-        {
-          KSPDestroy(&kspLP[np]);
-          LP[np]->clear();
-        }
-      }
     }
     else
     {
       AssertRelease(false, "Invalid type of time scheme.");
     }
-
-    BMfree.clear();
   }
 
 /**
@@ -1874,8 +1891,10 @@ template <int dim, int n_fe_degree>
                    << " s" << std::endl;
 
       verbose_cout << "   Assembling the time system...  " << std::endl;
+      double t_phase = timer.wall_time();
       if (type_perturbation != "Step_Change_Material" or step < 2)
         assemble_matrices();
+      time_assembly.push_back(timer.wall_time() - t_phase);
       verbose_cout << "                                          CPU Time = "
                    << timer.wall_time()
                    << " s" << std::endl;
@@ -1886,7 +1905,9 @@ template <int dim, int n_fe_degree>
                    << std::endl;
 
       verbose_cout << "   Solving the LHS...             " << std::flush;
+      t_phase = timer.wall_time();
       solve_LHS();
+      time_solve.push_back(timer.wall_time() - t_phase);
       verbose_cout << "        CPU Time = " << timer.wall_time() << " s"
                    << std::endl;
 
@@ -1899,8 +1920,11 @@ template <int dim, int n_fe_degree>
       verbose_cout << "        CPU Time = " << timer.wall_time() << " s"
                    << std::endl;
 
-      verbose_cout << "      postprocess_noise..." << std::flush;
-      postprocess_noise();
+      if (print_timefile)
+      {
+        verbose_cout << "      postprocess_noise..." << std::flush;
+        postprocess_noise();
+      }
 
       // ------------------------------------------------------------------------
       if (step % out_interval == 0)
@@ -1930,10 +1954,13 @@ template <int dim, int n_fe_degree>
         MPI_Barrier(comm);
       }
 
-      PetscMemorySetGetMaximumUsage();
-      PetscLogDouble memory;
-      PetscMemoryGetMaximumUsage(&memory);
-      verbose_cout << "   Max Memory " << memory * 1e-6 << " MB" << std::endl;
+      if (verbose_cout.is_active())
+      {
+        PetscMemorySetGetMaximumUsage();
+        PetscLogDouble memory;
+        PetscMemoryGetMaximumUsage(&memory);
+        verbose_cout << "   Max Memory " << memory * 1e-6 << " MB" << std::endl;
+      }
 
       verbose_cout << "---------------------------------------------------"
                    << std::endl;
@@ -1962,6 +1989,21 @@ template <int dim, int n_fe_degree>
 
     }
 
+    Tfree.clear();
+    Rfree.clear();
+    if (n_prec > 0)
+      BMfree.clear();
+    MatDestroy(&shell_T);
+    KSPDestroy(&ksp);
+    for (unsigned int np = 0; np < kspLP.size(); np++)
+    {
+      KSPDestroy(&kspLP[np]);
+      LP[np]->clear();
+      delete LP[np];
+    }
+    LP.clear();
+    kspLP.clear();
+
     if (this_mpi_process == 0)
     {
       // Print Total power evolution in time
@@ -1971,6 +2013,9 @@ template <int dim, int n_fe_degree>
       print_vector_in_file(delta_t, out_file, "Delta t\n", true, 10);
       print_vector_in_file(cpu_time, out_file, "Wall Time\n", true, 10);
       print_vector_in_file(solver_its, out_file, "Solver Its\n", true, 10);
+    print_in_file(tol_ksp, out_file, "Time KSP Tolerance used: ", 3);
+      print_vector_in_file(time_assembly, out_file, "Assembly Time per Step\n", true, 10);
+      print_vector_in_file(time_solve, out_file, "Solve Time per Step\n", true, 10);
 
       if (print_timefile)
         print_vector_in_file(print_time_vect, filename_time, "Time\n", true, 10);
@@ -2029,22 +2074,11 @@ template <int dim, int n_fe_degree>
     TimeNeutronDiffusion<dim, n_fe_degree> *TSobject = (TimeNeutronDiffusion<
         dim, n_fe_degree>*) ctx;
 
-    PETScWrappers::MPI::BlockVector src_block;
-    src_block.reinit(TSobject->local_dofs_vector, TSobject->comm);
-    PETScWrappers::MPI::BlockVector dst_block;
-    dst_block.reinit(TSobject->local_dofs_vector, TSobject->comm);
-
-    // Multiplication
-    copy_to_BlockVector(src_block, src_);
-    TSobject->Tfree.vmult(dst_block, src_block);
+    // Multiplication through the persistent work vectors
+    copy_to_BlockVector(TSobject->shell_src, src_);
+    TSobject->Tfree.vmult(TSobject->shell_dst, TSobject->shell_src);
     TSobject->n_matsvecs++;
-    copy_to_Vec(dst_, dst_block);
-
-    for (unsigned int ng = 0; ng < TSobject->n_groups; ng++)
-    {
-      src_block.block(ng).clear();
-      dst_block.block(ng).clear();
-    }
+    copy_to_Vec(dst_, TSobject->shell_dst);
 
     return;
   }

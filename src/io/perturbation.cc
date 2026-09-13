@@ -1064,58 +1064,35 @@ template <int dim>
     }
     else if (perturbation_function == "Ramp")
     {
-      AssertRelease(false, "Ramp perturbation not implemented yet");
-      /*
-       if (group_changing != static_cast<unsigned int>(-1)) // One energy groups is selected
-       {
-       for (unsigned int ng = 0; ng < n_groups; ng++)
-       new_xsec[ng] = xsec_init[ng][pert_mat];
+      // Linear ramp on the cross section named by XS_Name, relative to its
+      // initial value: up with Slope_Up until Cut_Time, then down with
+      // Slope_Down. Either one energy group (Group_Changing) or all of them.
+      // One slope/cut entry per perturbed material; a shorter list is
+      // reused for the remaining materials.
+      AssertRelease(xs_pert_name == "sigma_f" or xs_pert_name == "sigma_a",
+        "Ramp perturbation implemented for XS_Name = sigma_f or sigma_a");
+      const std::vector<std::vector<double> > &base =
+          (xs_pert_name == "sigma_f") ? init_nu_sigma_f : init_sigma_r;
 
-       if (sim_time <= cut_time[nm])
-       new_xsec[group_changing] += xsec_init[group_changing][pert_mat]
-       * (slope_up[nm] * sim_time);
-       else
-       new_xsec[group_changing] =
-       xsec_init[group_changing][pert_mat]
-       + xsec_init[group_changing][pert_mat] * slope_up[nm] * cut_time[nm]
-       - xsec_init[group_changing][pert_mat] * slope_down[nm]
-       * (sim_time - cut_time[nm]);
-       //            new_xsec[group_changing] += xsec_init[group_changing][nmat]
-       //                                        * (slope_up[nm] * cut_time[nm])
-       //                                        - (xsec_init[group_changing][nmat]
-       //                                           + xsec_init[group_changing][nmat]
-       //                                             * (slope_down[nm] * cut_time[nm]))
-       //                                          * (slope_down[nm] * (sim_time - cut_time[nm]));
-       }
-       else // All groups changing
-       {
-       //std::cout << " ALL GRUPS " << "mat " << nmat << std::endl;
-       //std::cout << " new_xsec.size() " << new_xsec.size()<< std::endl;
+      std::vector<double> new_xsec(n_groups);
+      for (unsigned int nm = 0; nm < mat_chan.size(); nm++)
+      {
+        const unsigned int pert_mat = mat_chan[nm];
+        const double up = slope_up[std::min<std::size_t>(nm, slope_up.size() - 1)];
+        const double down = slope_down[std::min<std::size_t>(nm, slope_down.size() - 1)];
+        const double cut = cut_time[std::min<std::size_t>(nm, cut_time.size() - 1)];
+        const double ramp = (sim_time <= cut) ?
+                            up * sim_time :
+                            up * cut - down * (sim_time - cut);
 
-       for (unsigned int ng = 0; ng < n_groups; ng++)
-       {
-       if (sim_time <= cut_time[nm])
-       {
-       new_xsec[ng] = xsec_init[ng][pert_mat]
-       * (1 + (slope_up[nm] * sim_time));
-       }
-       else // sim_time > cut_time[nm]
-       {
-       // TODO check
-       new_xsec[ng] = xsec_init[ng][pert_mat]
-       + xsec_init[ng][pert_mat] * slope_up[nm] * cut_time[nm]
-       - xsec_init[ng][pert_mat] * slope_down[nm]
-       * (sim_time - cut_time[nm]);
-       //              new_xsec[ng] += xsec_init[ng][nmat]
-       //                                          * (slope_up[nm] * cut_time[nm])
-       //                                          - (xsec_init[ng][nmat]
-       //                                             + xsec_init[ng][nmat]
-       //                                               * (slope_down[nm] * cut_time[nm]))
-       //                                            * (slope_down[nm] * (sim_time - cut_time[nm]));
-       }
-       }
-       }
-       */
+        for (unsigned int ng = 0; ng < n_groups; ng++)
+        {
+          new_xsec[ng] = base[ng][pert_mat];
+          if (group_changing == static_cast<unsigned int>(-1) or ng == group_changing)
+            new_xsec[ng] += base[ng][pert_mat] * ramp;
+        }
+        materials.modify_xsec(xs_pert_name, pert_mat, new_xsec);
+      }
     }
     else if (perturbation_function == "Ramp_hex")
     // Exact values for ...TODO

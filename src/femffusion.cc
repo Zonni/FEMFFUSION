@@ -212,8 +212,10 @@ void prm_declare_entries (ParameterHandler &prm)
   // Time Domain Variables
   prm.declare_entry("Distributed_Time_Scheme", "Implicit-Exponential",
     Patterns::Selection(
-      "Implicit-Exponential | Semi-Implicit-Exponential | Semi-Implicit-Euler"),
-    "Time Scheme used to solve the distributed time equation");
+      "Implicit-Exponential | Semi-Implicit-Exponential | Semi-Implicit-Euler | Backward-Euler"),
+    "Time Scheme used to solve the distributed time equation. Backward-Euler is "
+    "implicit Euler on flux and precursors together; Implicit-Exponential "
+    "integrates the precursors exactly over the step");
   prm.declare_entry("Time_Delta", "0.01", Patterns::Double(),
     "Delta time of the iteration");
   prm.declare_entry("Time_Delta_Updating", "0.0", Patterns::Double(),

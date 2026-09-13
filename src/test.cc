@@ -467,6 +467,15 @@ int run_tests ()
   input_file = "test/3D_Langenbuch/3D_Langenbuch_ds_rods_mov.prm";
   test_power_evolution(input_file, power_langen, 1e-4);
 
+  // Same transient with Backward-Euler on the precursors. At this coarse step
+  // (1 s) the two precursor treatments differ by about 1%, which is the point.
+  double power_langenbuch_be[] =
+                                   { 1, 1.06134, 1.14746 };
+  std::vector<double> power_langen_be(power_langenbuch_be,
+    power_langenbuch_be + sizeof(power_langenbuch_be) / sizeof(double));
+  input_file = "test/3D_Langenbuch/3D_Langenbuch_ds_rods_mov_be.prm";
+  test_power_evolution(input_file, power_langen_be, 1e-4);
+
   //TODO IMPLEMENT IT
   // "Test Langenbuch reactor with Out-Of-Phase (sigma_f):"
   /*
@@ -533,7 +542,7 @@ int run_tests ()
   std::vector<double> power_7_groups_s(power_7_groups_S,
     power_7_groups_S + sizeof(power_7_groups_S) / sizeof(double));
 
-  /** FIXME
+  // 7-group 1D cases: the three time schemes driven by the Ramp perturbation.
   //  Static cases:
   input_file = "test/1D_C5G7_3cells/1D_C5G7_all_cte_xsec_static_ix.prm";
   test_power_evolution(input_file, power_7_groups_s, 1e-4);
@@ -685,7 +694,6 @@ int run_tests ()
   //run_test_rom_LUPOD_2();
   //input_file = "test/3D_Langenbuch/3D_Langenbuch_rom_rods.prm";
   //run_test_static_rom(input_file, 3);
-   */
   // ---------------------------------------------------------------------//
   std::cout << std::endl;
   std::cout << "  ALL TEST PASSED!" << std::endl;

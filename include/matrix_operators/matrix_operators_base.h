@@ -387,6 +387,10 @@ template <int dim, int n_fe_degree>
     //std::vector<types::global_dof_index> local_dofs_per_process;
 
     MatrixFreeType matrixfree_type;
+    // Time operators build the mesh-dependent part of reinit (MatrixFree
+    // data, sparsity pattern, allocations) once and then only refill
+    // coefficients; clear() drops it so the next reinit rebuilds everything.
+    bool geometry_ready = false;
 
     /**
      * Degree of the geometric mapping used to integrate over the cells.
@@ -688,6 +692,10 @@ template <int dim, int n_fe_degree>
 
     // Members
     MatrixFreeType matrixfree_type;
+    // Time operators build the mesh-dependent part of reinit (MatrixFree
+    // data, sparsity pattern, allocations) once and then only refill
+    // coefficients; clear() drops it so the next reinit rebuilds everything.
+    bool geometry_ready = false;
 
     /**
      * Degree of the geometric mapping used to integrate over the cells.

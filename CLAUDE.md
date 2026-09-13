@@ -229,6 +229,87 @@ it. Check it with `-print_pin_area true`.
 One consequence worth knowing: the option applies to the static diffusion and SPN solves only; combining it with
 `Transient`, `Noise_Calculation` or the ROM modes is refused rather than silently mixing orders.
 
+### Time-domain solver
+
+The transient loop (`TimeNeutronDiffusion`, `src/time_computation.cc`) advances the flux with
+implicit Euler and the delayed precursors with the treatment chosen by `Distributed_Time_Scheme`.
+The mesh-dependent part of every operator (deal.II `MatrixFree` data, sparsity pattern, matrix
+allocation, per-cell mass/stiffness/boundary integrals) is built on the first step and only the
+coefficient tables are refreshed afterwards, so a step costs an assembly of coefficient
+combinations plus one FGMRES solve. The Krylov solver, the shell matrix and the work vectors
+persist across steps. Per-step `Assembly Time per Step` and `Solve Time per Step` vectors are
+written to the `.out` next to `Solver Its`.
+
+| Scheme | Precursor update over a step (x = lambda dt) |
+|---|---|
+| `Implicit-Exponential` (default) | exact: `C^{n+1} = e^{-x} C^n + (1-e^{-x})/lambda S^{n+1}` |
+| `Backward-Euler` | implicit Euler: `C^{n+1} = C^n/(1+x) + dt/(1+x) S^{n+1}` |
+| `Semi-Implicit-Exponential` | exact decay, explicit source |
+| `Semi-Implicit-Euler` | implicit Euler on the precursor equation, explicit coupling |
+
+The two implicit schemes differ only in three coefficients (`include/time_scheme.h`), which agree
+to `O(x^2)`; the global errors are both `O(dt)` with different constants. Measured on the 60 s
+3D Langenbuch rod transient, maximum relative error of the total power at t = 10, 20, ... 60 s
+against a Richardson-extrapolated reference (the extrapolations of the two schemes agree to
+5e-7, which is the check that both converge to the same solution):
+
+| `dt` | `Implicit-Exponential` | `Backward-Euler` |
+|---|---|---|
+| 0.2 | 8.5e-3 | 1.9e-3 |
+| 0.1 | 4.3e-3 | 9.6e-4 |
+| 0.05 | 2.1e-3 | 4.8e-4 |
+| 0.02 | 8.5e-4 | 9.3e-4 |
+| 0.01 | 4.3e-4 | 4.6e-4 |
+
+Backward Euler has the smaller error constant at coarse steps on this transient and the two are
+equal below `dt = 0.02`; the cost per step is the same. `postprocess/langenbuch_scheme_study.py`
+builds this table from the `Time vector` / `Total Power vector` blocks of the `.out` files.
+
+Solver knobs, all command line only:
+
+| Option | Default | Meaning |
+|---|---|---|
+| `-time_block_tol` | `1e-3` | Relative tolerance of the inner block solves of the Gauss-Seidel preconditioner (was 1e-7) |
+| `-time_block_pc` | `ilu` | `ilu`, `lu` (frozen factorisation of the step-0 blocks) or `amg` |
+| `-time_ksp_type` | `fgmres` | Outer Krylov solver; `gmres` restores the old one |
+| `-tol_ksp` | derived | Outer relative tolerance, see below |
+
+`KSP_Tolerance` follows the same rule in the transient as in the eigenvalue solvers: left at its
+declared default it yields a derived working value of 1e-6, and any value set in the input or
+with `-tol_ksp` is used exactly as given. The `.out` records `Time KSP Tolerance used`. On the
+60 s Langenbuch run 1e-6 moves the total power by 1.4e-7 relative to 1e-9 and saves a third of
+the wall time. The two precursor treatments differ by 3.4e-4 at that step and the time
+discretisation error is 4e-4, so the linear solver is three orders of magnitude away from being
+what limits the answer.
+
+Measured on 3D Langenbuch (`3D_Langenbuch/3D_Langenbuch_ds_fe2.prm`, degree 2, 21.5k unknowns,
+`dt = 0.01`), per step on the first 200 steps:
+
+| | before | after |
+|---|---|---|
+| assembly | 124 ms | 23 ms |
+| linear solve + precursors | 357 ms | 216 ms |
+| whole step | 489 ms | 242 ms |
+| whole step, derived outer tolerance | | 184 ms |
+| full 60 s transient (6000 steps), outer 1e-9 | 3090 s | 1464 s |
+| full 60 s transient, derived outer 1e-6 | | 1004 s |
+
+At 1e-9 the total power of the full run is identical before and after to 1.8e-10 at every step:
+none of the restructuring changes the arithmetic of a step, only how much of it is redone. The
+SPN transient (`TimeNeutronSPN`) gets the same operator split, and its outer tolerance is now
+initialised at all: it used to be an uninitialised member unless `-tol_ksp` was given, so every
+step of an SPN transient ran to the 400-iteration cap. 2D TWIGL SP3 goes from 230 s to 12 s
+with the power unchanged to 1.8e-11.
+
+Exact LU block solves and algebraic multigrid were both tried for the inner blocks and both lose:
+the outer FGMRES count stays at 24 whatever the inner accuracy, because the group coupling that
+block Gauss-Seidel leaves to the Krylov solver is what limits convergence, not the block solves.
+
+The `Ramp` perturbation function (`Perturbation_Function = Ramp`, used by the 2D TWIGL examples
+and the 1D seven-group tests) had been disabled behind an assertion; it is back, and the 24
+seven-group transient tests it drives run again in `-t`, reproducing their recorded values to
+5e-10 across all three original schemes.
+
 ### Noise solver knobs
 
 A noise run solves one complex system, `(A - i*omega*B) dphi = S`, with a single outer FGMRES on a

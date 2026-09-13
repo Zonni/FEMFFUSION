@@ -59,6 +59,7 @@
 
 #include "../include/static_spn.h"
 #include "../include/time_computation_spn.h"
+#include "../include/time_scheme.h"
 #include "../include/utils.h"
 #include "../include/io/materials.h"
 #include "../include/io/printing.h"
@@ -126,6 +127,13 @@ template <int dim, int n_fe_degree>
 
     // Solver parameters
     init_delta_t = prm.get_double("Time_Delta");
+    // tol_ksp was never initialised here (only -tol_ksp set it), so the outer
+    // FGMRES tolerance was whatever the memory held. Same rule as the
+    // diffusion transient: a declared-default KSP_Tolerance gives 1e-6, an
+    // explicit value is used as given.
+    tol_ksp = static_problem.tol_ksp;
+    if (tol_ksp == 1e-9)
+      tol_ksp = 1e-6;
 
     step = 0;
     delta_t.push_back(init_delta_t);
@@ -184,8 +192,11 @@ template <int dim, int n_fe_degree>
     // Precursors coefficients calculations
     // a_hat, a_k,
 
-    std::string noi_file = out_file + ".nos";
-    std::ofstream out3(noi_file.c_str(), std::ios::out);
+    if (print_timefile)
+    {
+      std::string noi_file = out_file + ".nos";
+      std::ofstream out3(noi_file.c_str(), std::ios::out);
+    }
 
     E.reinit(n_groups * n_moments, comm, n_dofs, n_dofs);
 
@@ -197,7 +208,7 @@ template <int dim, int n_fe_degree>
 
     // --------------------------------------------------------------------------
 
-    if (time_scheme == "implicit-exponential")
+    if (is_implicit_precursor_scheme(time_scheme))
     {
       if (n_prec > 0)
         BMfree.reinit(materials, full_matrixfree, listen_to_material_id);
@@ -210,8 +221,6 @@ template <int dim, int n_fe_degree>
         PCk[k] *= (1.0 / materials.get_delayed_decay_constant(0, k));
 
       }
-
-      BMfree.clear();
 
     }
     else if (time_scheme == "semi-implicit-exponential")
@@ -235,8 +244,6 @@ template <int dim, int n_fe_degree>
         PCk[k] *= (1.0 / materials.get_delayed_decay_constant(0, k));
 
       }
-
-      BMfree.clear();
     }
     else if (time_scheme == "semi-implicit-euler")
     {
@@ -260,8 +267,6 @@ template <int dim, int n_fe_degree>
         }
         KSPSolve(kspL[np], PCk[np], Ck[np]);
       }
-
-      BMfree.clear();
     }
 
   }
@@ -326,12 +331,14 @@ template <int dim, int n_fe_degree>
 
     unsigned int n_size = Tfree.m();
 
-    MatCreateShell(PETSC_COMM_WORLD, n_size, n_size, n_size, n_size, this,
-      &shell_T);
+    if (shell_T == NULL)
+    {
+      MatCreateShell(PETSC_COMM_WORLD, n_size, n_size, n_size, n_size, this,
+        &shell_T);
 
-    MatShellSetOperation(shell_T, MATOP_MULT,
-      (void (*) ()) shell_time_matrix_spn<dim, n_fe_degree>);
-    ;
+      MatShellSetOperation(shell_T, MATOP_MULT,
+        (void (*) ()) shell_time_matrix_spn<dim, n_fe_degree>);
+    }
     if (step == 0)
       verbose_cout << "  Memory consumption of the matrix SPN: "
       << Tfree.memory_consumption() * 1e-6
@@ -825,10 +832,9 @@ template <int dim, int n_fe_degree>
 
     // E =R*u_old
     Rfree.vmult(E, u);
-    Rfree.clear();
     E *= 1 / delta_t[step];
 
-    if (time_scheme == "implicit-exponential")
+    if (is_implicit_precursor_scheme(time_scheme))
     {
       // Precursors term
       std::vector<PETScWrappers::MPI::BlockVector> XCk(n_prec);
@@ -847,9 +853,8 @@ template <int dim, int n_fe_degree>
       for (unsigned int p = 0; p < n_prec; ++p)
       {
         exp_factor = materials.get_delayed_decay_constant(0, p)
-                     * exp(
-                       -materials.get_delayed_decay_constant(0, p)
-                       * delta_t[step]);
+                     * precursor_decay_factor(time_scheme,
+                       materials.get_delayed_decay_constant(0, p), delta_t[step]);
         E.add(exp_factor, XCk[p]);
       }
 
@@ -910,7 +915,11 @@ template <int dim, int n_fe_degree>
     {
       // Setup the preconditioner
       setup_preconditioner();
+    }
 
+    // Operators, shell matrix and Krylov solver persist across steps.
+    if (ksp == NULL)
+    {
       // Setup the solver
       KSPCreate(comm, &ksp);
       KSPGetPC(ksp, &pc);
@@ -950,14 +959,6 @@ template <int dim, int n_fe_degree>
 
     uvec.clear();
     Evec.clear();
-
-    if (type_perturbation != "Step_Change_Material" or step < 1)
-    {
-      Tfree.clear();
-      MatDestroy(&shell_T);
-      KSPDestroy(&ksp);
-    }
-
   }
 
 /*
@@ -970,7 +971,7 @@ template <int dim, int n_fe_degree>
     double expFactor, ak;
     PETScWrappers::MPI::Vector Mxu(comm, n_dofs, n_dofs);
 
-    if (time_scheme == "implicit-exponential"
+    if (is_implicit_precursor_scheme(time_scheme)
         or time_scheme == "semi-implicit-exponential")
     {
       // Computation of XC_k
@@ -980,11 +981,9 @@ template <int dim, int n_fe_degree>
         for (unsigned int ng = 0; ng < n_groups; ++ng)
           BMfree.vmult_add(ng, k, Mxu, phi[0].block(ng));
         // In Ck_update it is accumulated the produced precursors
-        expFactor = exp(
-          -materials.get_delayed_decay_constant(0, k)
-          * delta_t[step]);
-        ak = 1.0 / materials.get_delayed_decay_constant(0, k)
-             * (1 - expFactor);
+        const double lambda = materials.get_delayed_decay_constant(0, k);
+        expFactor = precursor_decay_factor(time_scheme, lambda, delta_t[step]);
+        ak = precursor_production_factor(time_scheme, lambda, delta_t[step]);
         //Computes Ck = expFactor *  Ck[k] + ak* Mxu;
         PCk[k].sadd(expFactor, ak, Mxu);
 
@@ -1035,9 +1034,6 @@ template <int dim, int n_fe_degree>
     {
       AssertRelease(false, "Invalid type of time scheme.");
     }
-
-    if (type_perturbation != "Step_Change_Material" or step < 1)
-      BMfree.clear();
 
   }
 
@@ -1479,8 +1475,11 @@ template <int dim, int n_fe_degree>
                    << std::endl;
 
       // ------------------------------------------------------------------------
-      verbose_cout << "      postprocess_noise..." << std::flush;
-      postprocess_noise();
+      if (print_timefile)
+      {
+        verbose_cout << "      postprocess_noise..." << std::flush;
+        postprocess_noise();
+      }
 
       if (out_flag and step % out_interval == 0)
       {
@@ -1526,6 +1525,14 @@ template <int dim, int n_fe_degree>
     print_vector_in_file(cpu_time, out_file, "Wall Time\n", true, 10);
 
     print_vector_in_file(solver_its, out_file, "Solver Its\n", true, 10);
+    print_in_file(tol_ksp, out_file, "Time KSP Tolerance used: ", 3);
+
+    Tfree.clear();
+    Rfree.clear();
+    if (n_prec > 0)
+      BMfree.clear();
+    MatDestroy(&shell_T);
+    KSPDestroy(&ksp);
 
     if (print_timefile)
     {

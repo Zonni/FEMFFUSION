@@ -125,10 +125,16 @@ class Preconditioner {
     PC_MLFE_Time<dim, n_fe_degree> pc_multilevel;
 
   std::vector<KSP> ksp_blocks;
+  // Work vectors of the shell preconditioner apply, allocated once in pc_gs_setup.
+  PETScWrappers::MPI::BlockVector pc_src, pc_dst;
+  PETScWrappers::MPI::Vector pc_inter, pc_acc;
   std::vector<PC> pc_blocks;
 
   double tol_ksp_block;
   unsigned int max_its_block;
+  // Preconditioner of the one-block solves inside the block Gauss-Seidel:
+  // ilu (default), lu, amg. Set with -time_block_pc.
+  std::string block_pc;
 
   std::string initial_preconditioner;
 

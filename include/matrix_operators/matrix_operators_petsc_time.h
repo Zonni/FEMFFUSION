@@ -113,6 +113,21 @@ private:
 	 * @brief non_diagonal setup: assemble only the diagonal blocks, keep the
 	 *        off-diagonal ones matrix-free.
 	 */
+	/**
+	 * @brief Per-cell integrals of the diagonal blocks that depend only on the
+	 * mesh: mass, stiffness and, for cells on an albedo boundary, the face
+	 * term of every group. Filled by the first assemble_diagonal_matrices()
+	 * and recombined with the cross sections on every later call.
+	 */
+	struct CellGeometry
+	{
+		typename DoFHandler<dim>::active_cell_iterator cell;
+		std::vector<types::global_dof_index> dofs;
+		FullMatrix<double> val, grad;
+		std::vector<FullMatrix<double> > bound; // empty away from the boundary
+	};
+	std::vector<CellGeometry> cell_cache;
+
 	void reinit_non_diagonal(const Materials &materials,
 			bool listen_to_material_id,
 			const std::vector<unsigned int> &boundary_conditions,

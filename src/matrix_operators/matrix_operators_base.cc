@@ -118,6 +118,7 @@ template <int dim, int n_fe_degree>
 template <int dim, int n_fe_degree>
   void TransportMatrixBase<dim, n_fe_degree>::clear ()
   {
+    geometry_ready = false;
 
     if (matrixfree_type == non_diagonal)
     {
@@ -904,6 +905,7 @@ template <int dim, int n_fe_degree>
 template <int dim, int n_fe_degree>
   void FisionMatrixBase<dim, n_fe_degree>::clear ()
   {
+    geometry_ready = false;
     if (matrixfree_type == non_diagonal
         or matrixfree_type == full_matrixfree)
       for (unsigned int row = 0; row < n_blocks; ++row)

@@ -198,6 +198,9 @@ template <int dim, int n_fe_degree>
       const ParallelVector &src) const;
 
     dealii::MatrixFree<dim, double> matfree_data;
+	// The mesh-dependent part of reinit (MatrixFree data, sparsity pattern,
+	// matrix allocation) is built once; later calls only refill coefficients.
+	bool geometry_ready = false;
 
     MPI_Comm comm;
 
