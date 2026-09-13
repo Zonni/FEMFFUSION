@@ -66,3 +66,7 @@ set DYN_Filename        = examples/2D_C5G7_NN/NN1.2/c5g7.dyn.prm
 
 # Filename where it is stored some dynamic data.
 set PREC_Filename        = examples/2D_C5G7_NN/NN1.2/c5g7.prec
+
+# The blocks here are large (pin-resolved, 116k dofs), so algebraic multigrid
+# on the one-block solves beats the incomplete factorisation by about 2x.
+set PC_Noise_Block       = amg

@@ -86,7 +86,7 @@ template <int dim, int n_fe_degree>
     n_out_ref = static_problem.n_out_ref;
     out_file = static_problem.out_file;
     out_flag = static_problem.out_flag;
-    tol_ksp_noise = 1e-12;
+    tol_ksp_noise = prm.get_double("KSP_Noise_Tolerance");
 
     // Copy phi critic and normalize it
     phi_crit.reinit(PETSC_COMM_WORLD, // @suppress("Invalid arguments")

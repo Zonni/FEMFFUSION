@@ -248,6 +248,12 @@ template <int dim, int n_fe_degree>
       PETScWrappers::MPI::BlockVector &delta_phi);
 
     /**
+     * @brief Append the convergence data of the last solve() to <out_file>.log,
+     * next to the block the static solver already wrote there.
+     */
+    void append_log_file (const std::string &out_file);
+
+    /**
      * @brief Reorder a vector from the interleaved (re0, im0, re1, im1, ...) block
      *        layout used by the operators into the grouped layout
      *        (re0, re1, ..., im0, im1, ...) that the 2x2 block solvers expect.
@@ -326,6 +332,10 @@ template <int dim, int n_fe_degree>
     double tol_ksp;
     unsigned int max_iterations_ksp;
     int n_ksp_iterations;
+    // Convergence data of the last solve(), reported in the *.log file.
+    double residual_norm_ksp;
+    int n_inner_iterations;
+    double solve_wall_time;
 
     //std::vector<double> times_gd, res_gd;
     // Sub Global
@@ -347,6 +357,7 @@ template <int dim, int n_fe_degree>
     std::vector<KSP> ksp_blocks;
     double tol_ksp_oneblock;
     unsigned int max_iterations_ksp_oneblock;
+    std::string pc_oneblock;
     //unsigned int n_ksp_onegroup_its;
 
     // Sizes

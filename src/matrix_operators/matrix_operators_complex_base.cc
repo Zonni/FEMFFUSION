@@ -550,20 +550,30 @@ template <int dim, int n_fe_degree>
     PETScWrappers::MPI::Vector inter = src.block(1);
     inter *= -1;
 
-    if (matrixfree_type == full_matrixfree or
-        (matrixfree_type == non_diagonal and g1 != g2))
-    {
-      mass_mf_blocks_real[g1][g2]->vmult(dst.block(0), src.block(0));
-      mass_mf_blocks_imag[g1][g2]->vmult_add(dst.block(0), inter);
-      mass_mf_blocks_imag[g1][g2]->vmult(dst.block(1), src.block(0));
-      mass_mf_blocks_real[g1][g2]->vmult_add(dst.block(1), src.block(1));
-    }
-    else if (matrixfree_type == full_matrixfree and g1 == g2)
+    if (matrixfree_type == full_matrixfree and g1 == g2)
     {
       poison_mf_blocks_real[g1]->vmult(dst.block(0), src.block(0));
       mass_mf_blocks_imag[g1][g2]->vmult_add(dst.block(0), inter);
       mass_mf_blocks_imag[g1][g2]->vmult(dst.block(1), src.block(0));
       poison_mf_blocks_real[g1]->vmult_add(dst.block(1), src.block(1));
+    }
+    else if (matrixfree_type == non_diagonal and g1 == g2)
+    {
+      // In this mode only the real diagonal blocks are assembled; the
+      // imaginary ones are applied matrix-free like every off-diagonal block.
+      // Falling through to the full_allocated branch here used to index
+      // matrix_blocks_imag, which is never allocated in this mode.
+      matrix_blocks_real[g1][g2]->vmult(dst.block(0), src.block(0));
+      mass_mf_blocks_imag[g1][g2]->vmult_add(dst.block(0), inter);
+      mass_mf_blocks_imag[g1][g2]->vmult(dst.block(1), src.block(0));
+      matrix_blocks_real[g1][g2]->vmult_add(dst.block(1), src.block(1));
+    }
+    else if (matrixfree_type == full_matrixfree or matrixfree_type == non_diagonal)
+    {
+      mass_mf_blocks_real[g1][g2]->vmult(dst.block(0), src.block(0));
+      mass_mf_blocks_imag[g1][g2]->vmult_add(dst.block(0), inter);
+      mass_mf_blocks_imag[g1][g2]->vmult(dst.block(1), src.block(0));
+      mass_mf_blocks_real[g1][g2]->vmult_add(dst.block(1), src.block(1));
     }
     else // full_allocated
     {

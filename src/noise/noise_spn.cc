@@ -82,6 +82,8 @@ template <int dim, int n_fe_degree>
     out_flag = static_problem.out_flag;
     tol_ksp_noise = prm.get_double("KSP_Noise_Tolerance");
     pc_complex = prm.get("PC_Noise");
+    pc_complex_block = prm.get("PC_Noise_Block");
+    tol_ksp_noise_block = prm.get_double("KSP_Noise_Block_Tolerance");
 
     // ---------------------------------------------------------------------------------
     // Make reactor critical
@@ -201,6 +203,7 @@ template <int dim, int n_fe_degree>
 
     // Reals
     get_double_from_options("-tol_ksp_noise", tol_ksp_noise);
+    get_double_from_options("-tol_ksp_block", tol_ksp_noise_block);
     double freq = 0.0;
     get_double_from_options("-frequency", freq);
     if (freq > 1e-10)
@@ -208,6 +211,7 @@ template <int dim, int n_fe_degree>
 
     // String
     get_string_from_options("-pc_complex", pc_complex);
+    get_string_from_options("-pc_block", pc_complex_block);
     get_string_from_options("-dtc_file", detectors_file);
     //get_string_from_options("-refinement_model", refinement_model);
     // lower_case(refinement_model);
@@ -288,6 +292,11 @@ template <int dim, int n_fe_degree>
       show_ksp_convergence);
     complex_solver.tol_ksp = tol_ksp_noise;
     complex_solver.pc_complex = pc_complex;
+    complex_solver.pc_oneblock = pc_complex_block;
+    complex_solver.tol_ksp_oneblock = tol_ksp_noise_block;
+    double alpha = 0.0;
+    get_double_from_options("-alpha", alpha);
+    complex_solver.alpha = alpha;
 
     cout << "      Complex preconditioner: " << complex_solver.pc_complex << std::endl;
 
@@ -300,6 +309,8 @@ template <int dim, int n_fe_degree>
 
     cout << "      system_rhs norm: " << system_rhs.l2_norm() << " " << std::endl;
     cout << "      delta_phi norm: " << delta_u.l2_norm() << std::endl;
+
+    complex_solver.append_log_file(out_file);
 
   }
 

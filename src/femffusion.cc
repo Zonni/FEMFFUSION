@@ -201,8 +201,13 @@ void prm_declare_entries (ParameterHandler &prm)
     " Type of the perturbation (Cell_Wise or Borders)");
   prm.declare_entry("PC_Noise", "gauss_seidel", Patterns::Anything(),
     "Preconditioner used for the noise complex linear system solver");
-  prm.declare_entry("KSP_Noise_Tolerance", "1e-14", Patterns::Double(),
+  prm.declare_entry("KSP_Noise_Tolerance", "1e-6", Patterns::Double(),
     "Relative tolerance of the noise complex linear system solver");
+  prm.declare_entry("PC_Noise_Block", "ilu", Patterns::Selection("ilu | amg"),
+    "Preconditioner of the one-block solves inside the noise preconditioner. "
+    "amg (BoomerAMG) pays off on large blocks, ilu on small ones");
+  prm.declare_entry("KSP_Noise_Block_Tolerance", "1e-2", Patterns::Double(),
+    "Relative tolerance of the one-block solves inside the noise preconditioner");
 
   // Time Domain Variables
   prm.declare_entry("Distributed_Time_Scheme", "Implicit-Exponential",

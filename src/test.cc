@@ -373,6 +373,11 @@ int run_tests ()
   input_file = "test/2D_biblis_noise/biblis_FE2.prm";
   test_noise_problem(input_file, 0.816894, 1e-4);
 
+  // Same problem through the gs_gs preconditioner with algebraic multigrid on
+  // the one-block solves. Neither path is exercised by any other case.
+  input_file = "test/2D_biblis_noise/biblis_FE2_amg.prm";
+  test_noise_problem(input_file, 0.816894, 1e-4);
+
   //
   // --------------------------------------------------------------- //
   // 3D IAEA Noise
