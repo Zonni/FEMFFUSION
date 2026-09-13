@@ -199,6 +199,8 @@ template <int dim, int n_fe_degree>
     }
 
     E.reinit(n_groups * n_moments, comm, n_dofs, n_dofs);
+    shell_src.reinit(n_groups * n_moments, comm, n_dofs, n_dofs);
+    shell_dst.reinit(n_groups * n_moments, comm, n_dofs, n_dofs);
 
     PCk.resize(n_prec);
     for (unsigned k = 0; k < n_prec; ++k)
@@ -354,23 +356,33 @@ template <int dim, int n_fe_degree>
   void TimeNeutronSPN<dim, n_fe_degree>::assemble_small_time_decay_matrix ()
   {
 
-    LP.resize(n_prec);
-    kspLP.resize(n_prec);
-
-    // Making and allocating matrices
-    DynamicSparsityPattern csp8(n_dofs);
-
-    csp8.reinit(n_dofs, n_dofs);
-    DoFTools::make_sparsity_pattern(dof_handler, csp8, constraints, true);
-
-    sp8.copy_from(csp8);
-    sp8.compress();
-
-    for (unsigned int np = 0; np < n_prec; np++)
+    // Sparsity pattern, matrices and solvers are built once; each call only
+    // refills the values, since the decay constants of a mixed material can
+    // change under a moving rod.
+    const bool first_call = LP.empty();
+    if (first_call)
     {
-      LP[np] = new PETScWrappers::SparseMatrix;
-      LP[np]->reinit(sp8);
+      LP.resize(n_prec);
+      kspLP.resize(n_prec);
+
+      // Making and allocating matrices
+      DynamicSparsityPattern csp8(n_dofs);
+
+      csp8.reinit(n_dofs, n_dofs);
+      DoFTools::make_sparsity_pattern(dof_handler, csp8, constraints, true);
+
+      sp8.copy_from(csp8);
+      sp8.compress();
+
+      for (unsigned int np = 0; np < n_prec; np++)
+      {
+        LP[np] = new PETScWrappers::SparseMatrix;
+        LP[np]->reinit(sp8);
+      }
     }
+    else
+      for (unsigned int np = 0; np < n_prec; np++)
+        *(LP[np]) = 0.0;
 
     // ---------------------------------------------------------------------
 
@@ -429,6 +441,8 @@ template <int dim, int n_fe_degree>
       }
 
       LP[np]->compress(VectorOperation::add);
+      if (!first_call)
+        continue;
 
       KSPCreate(PETSC_COMM_WORLD, &kspLP[np]);
       KSPGetPC(kspLP[np], &pcLP[np]);
@@ -1025,8 +1039,7 @@ template <int dim, int n_fe_degree>
       if (type_perturbation != "Step_Change_Material" or step < 1)
         for (unsigned int np = 0; np < n_prec; np++)
         {
-          KSPDestroy(&kspLP[np]);
-          LP[np]->clear();
+          // kept across steps; released after the loop
         }
 
     }
@@ -1450,8 +1463,10 @@ template <int dim, int n_fe_degree>
                    << " s" << std::endl;
 
       verbose_cout << "   Assembling the time system...  " << std::endl;
+      double t_phase = timer.wall_time();
       if (type_perturbation != "Step_Change_Material" or step < 2)
         assemble_matrices();
+      time_assembly.push_back(timer.wall_time() - t_phase);
       verbose_cout << "                                          CPU Time = "
                    << timer.wall_time()
                    << " s" << std::endl;
@@ -1462,7 +1477,9 @@ template <int dim, int n_fe_degree>
                    << std::endl;
 
       verbose_cout << "   Solving the LHS...             " << std::flush;
+      t_phase = timer.wall_time();
       solve_LHS();
+      time_solve.push_back(timer.wall_time() - t_phase);
       verbose_cout << "        CPU Time = " << timer.wall_time() << " s"
                    << std::endl;
 
@@ -1525,6 +1542,8 @@ template <int dim, int n_fe_degree>
     print_vector_in_file(cpu_time, out_file, "Wall Time\n", true, 10);
 
     print_vector_in_file(solver_its, out_file, "Solver Its\n", true, 10);
+    print_vector_in_file(time_assembly, out_file, "Assembly Time per Step\n", true, 10);
+    print_vector_in_file(time_solve, out_file, "Solve Time per Step\n", true, 10);
     print_in_file(tol_ksp, out_file, "Time KSP Tolerance used: ", 3);
 
     Tfree.clear();
@@ -1533,6 +1552,14 @@ template <int dim, int n_fe_degree>
       BMfree.clear();
     MatDestroy(&shell_T);
     KSPDestroy(&ksp);
+    for (unsigned int np = 0; np < kspLP.size(); np++)
+    {
+      KSPDestroy(&kspLP[np]);
+      LP[np]->clear();
+      delete LP[np];
+    }
+    LP.clear();
+    kspLP.clear();
 
     if (print_timefile)
     {
@@ -1589,24 +1616,10 @@ template <int dim, int n_fe_degree>
     TimeNeutronSPN<dim, n_fe_degree> *TSobject = (TimeNeutronSPN<dim,
         n_fe_degree>*) ctx;
 
-    PETScWrappers::MPI::BlockVector src_block;
-    src_block.reinit(TSobject->n_groups * TSobject->n_moments, TSobject->comm,
-      TSobject->n_dofs, TSobject->n_dofs);
-    PETScWrappers::MPI::BlockVector dst_block;
-    dst_block.reinit(TSobject->n_groups * TSobject->n_moments, TSobject->comm,
-      TSobject->n_dofs, TSobject->n_dofs);
-
-    //Multiplication
-    copy_to_BlockVector(src_block, src_);
-    TSobject->Tfree.vmult(dst_block, src_block);
-    copy_to_Vec(dst_, dst_block);
-
-    for (unsigned int ng = 0; ng < TSobject->n_groups * TSobject->n_moments;
-        ng++)
-    {
-      src_block.block(ng).clear();
-      dst_block.block(ng).clear();
-    }
+    // Multiplication through the persistent work vectors
+    copy_to_BlockVector(TSobject->shell_src, src_);
+    TSobject->Tfree.vmult(TSobject->shell_dst, TSobject->shell_src);
+    copy_to_Vec(dst_, TSobject->shell_dst);
 
     return;
   }

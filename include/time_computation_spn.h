@@ -162,6 +162,8 @@ template <int dim, int n_fe_degree>
 
     std::vector<PETScWrappers::MPI::BlockVector> phi;
     PETScWrappers::MPI::BlockVector u, E, phi_critic;
+    // Work vectors of the shell matrix-vector product, allocated once.
+    PETScWrappers::MPI::BlockVector shell_src, shell_dst;
     PETScWrappers::MPI::BlockVector phi_norm;
     std::vector<PETScWrappers::MPI::Vector> PCk;
     std::vector<PETScWrappers::MPI::Vector> Ck;
@@ -211,6 +213,8 @@ template <int dim, int n_fe_degree>
     PetscInt totalits;
     std::vector<double> solver_its;
     std::vector<double> cpu_time;
+    // Wall time of the assembly and of the linear solve, per step.
+    std::vector<double> time_assembly, time_solve;
 
     std::vector<KSP> ksp_blocks;
 

@@ -503,127 +503,112 @@ template <int dim, int n_fe_degree>
     const std::vector<unsigned int> &boundary_conditions,
     const std::vector<double> &albedo_factors)
   {
-    double val, grad;
-    double D, sigma, bc_coeff;
-    double factor = 0.0;
-    QGauss<dim> quadrature_formula(n_fe_degree + 1);
-    QGauss<dim - 1> face_quadrature_formula(n_fe_degree + 1);
-
-    FEValues<dim> fe_values(*this->mapping_for_assembly, dof_handler.get_fe(), quadrature_formula,
-      update_values | update_gradients | update_quadrature_points
-      | update_JxW_values);
-    FEFaceValues<dim> fe_face_values(*this->mapping_for_assembly, dof_handler.get_fe(),
-      face_quadrature_formula,
-      update_values | update_JxW_values | update_quadrature_points);
-
+    const unsigned int n_groups = materials.get_n_groups();
     const unsigned int dofs_per_cell = dof_handler.get_fe().dofs_per_cell;
-    const unsigned int n_q_points = quadrature_formula.size();
-    const unsigned int n_face_q_points = face_quadrature_formula.size();
 
-    FullMatrix<double> cell_val(dofs_per_cell, dofs_per_cell);
-    FullMatrix<double> cell_grad(dofs_per_cell, dofs_per_cell);
-    FullMatrix<double> cell_bound(dofs_per_cell, dofs_per_cell);
-    FullMatrix<double> cell_L(dofs_per_cell, dofs_per_cell);
-    std::vector<types::global_dof_index> local_dof_indices(dofs_per_cell);
+    // ---- First call: integrate the mesh-dependent cell matrices once ----
+    if (cell_cache.empty())
+    {
+      QGauss<dim> quadrature_formula(n_fe_degree + 1);
+      QGauss<dim - 1> face_quadrature_formula(n_fe_degree + 1);
 
-    bool show_materials = false;
-    bool show_boundary = false;
-    get_bool_from_options("-show_boundary", show_boundary);
-    get_bool_from_options("-show_materials", show_materials);
+      FEValues<dim> fe_values(*this->mapping_for_assembly, dof_handler.get_fe(),
+        quadrature_formula,
+        update_values | update_gradients | update_quadrature_points
+        | update_JxW_values);
+      FEFaceValues<dim> fe_face_values(*this->mapping_for_assembly,
+        dof_handler.get_fe(), face_quadrature_formula,
+        update_values | update_JxW_values | update_quadrature_points);
 
-    typename DoFHandler<dim>::active_cell_iterator cell =
-                                                          dof_handler.begin_active(),
-        endc = dof_handler.end();
-    for (; cell != endc; ++cell)
-      if (cell->is_locally_owned())
-      {
-        fe_values.reinit(cell);
+      const unsigned int n_q_points = quadrature_formula.size();
+      const unsigned int n_face_q_points = face_quadrature_formula.size();
 
-        const unsigned int mat = materials.get_material_id<dim>(cell);
+      bool show_boundary = false;
+      get_bool_from_options("-show_boundary", show_boundary);
 
-        cell_grad = 0;
-        cell_val = 0;
-        cell_bound = 0;
+      cell_cache.reserve(dof_handler.get_triangulation().n_active_cells());
 
-        //
-        for (unsigned int i = 0; i < dofs_per_cell; ++i)
-          for (unsigned int j = 0; j < dofs_per_cell; ++j)
-            for (unsigned int q_p = 0; q_p < n_q_points; ++q_p)
-            {
-              val = fe_values.shape_value(i, q_p)
-                    * fe_values.shape_value(j, q_p)
-                    * fe_values.JxW(q_p);
+      typename DoFHandler<dim>::active_cell_iterator cell =
+                                                            dof_handler.begin_active(),
+          endc = dof_handler.end();
+      for (; cell != endc; ++cell)
+        if (cell->is_locally_owned())
+        {
+          fe_values.reinit(cell);
+          cell_cache.emplace_back();
+          CellGeometry &cg = cell_cache.back();
+          cg.cell = cell;
+          cg.dofs.resize(dofs_per_cell);
+          cell->get_dof_indices(cg.dofs);
+          cg.val.reinit(dofs_per_cell, dofs_per_cell);
+          cg.grad.reinit(dofs_per_cell, dofs_per_cell);
+          cg.bound.reinit(dofs_per_cell, dofs_per_cell);
 
-              cell_val(i, j) += val;
-
-              grad = fe_values.shape_grad(i, q_p)
-                     * fe_values.shape_grad(j, q_p)
-                     * fe_values.JxW(q_p);
-
-              cell_grad(i, j) += grad;
-            }
-
-        // Take care of albedo Boundary Conditions: Boundary integral
-        for (unsigned int f = 0; f < GeometryInfo<dim>::faces_per_cell; ++f)
-          if (cell->face(f)->at_boundary())
-          {
-            types::boundary_id boundary_id =
-                                             cell->face(f)->boundary_id();
-            AssertIndexRange(boundary_id, boundary_conditions.size());
-
-            if (boundary_conditions[boundary_id] > 1)
-            {
-              fe_face_values.reinit(cell, f);
-              switch (boundary_conditions[boundary_id])
+          for (unsigned int i = 0; i < dofs_per_cell; ++i)
+            for (unsigned int j = 0; j < dofs_per_cell; ++j)
+              for (unsigned int q_p = 0; q_p < n_q_points; ++q_p)
               {
-                case 2: // Vacuum BC
-                  factor = 1.0;
-                  break;
-                default: // Custom Albedo BC
-                  factor =
-                           albedo_factors[boundary_conditions[boundary_id]
-                                          - 3];
-                  break;
+                cg.val(i, j) += fe_values.shape_value(i, q_p)
+                                * fe_values.shape_value(j, q_p)
+                                * fe_values.JxW(q_p);
+                cg.grad(i, j) += fe_values.shape_grad(i, q_p)
+                                 * fe_values.shape_grad(j, q_p)
+                                 * fe_values.JxW(q_p);
               }
 
+          for (unsigned int f = 0; f < GeometryInfo<dim>::faces_per_cell; ++f)
+            if (cell->face(f)->at_boundary())
+            {
+              types::boundary_id boundary_id = cell->face(f)->boundary_id();
+              AssertIndexRange(boundary_id, boundary_conditions.size());
+              if (show_boundary)
+                std::cout << " Cell " << cell->user_index() + 1 << " face " << f
+                          << " at boundary " << int(boundary_id)
+                          << " with bc conditions "
+                          << boundary_conditions[boundary_id] << std::endl;
+              if (boundary_conditions[boundary_id] <= 1)
+                continue;
+
+              cg.at_boundary = true;
+              const double factor =
+                  (boundary_conditions[boundary_id] == 2) ?
+                      1.0 : // Vacuum BC
+                      albedo_factors[boundary_conditions[boundary_id] - 3];
+              fe_face_values.reinit(cell, f);
               for (unsigned int q_p = 0; q_p < n_face_q_points; ++q_p)
                 for (unsigned int i = 0; i < dofs_per_cell; ++i)
-                  for (unsigned int j = 0; j < dofs_per_cell;
-                      ++j)
-                  {
-                    val = fe_face_values.shape_value(i, q_p)
-                          * fe_face_values.shape_value(j, q_p)
-                          * fe_face_values.JxW(q_p);
-
-                    cell_bound(i, j) += factor * val;
-                  }
+                  for (unsigned int j = 0; j < dofs_per_cell; ++j)
+                    cg.bound(i, j) += factor
+                                      * fe_face_values.shape_value(i, q_p)
+                                      * fe_face_values.shape_value(j, q_p)
+                                      * fe_face_values.JxW(q_p);
             }
-          }
+        }
+    }
 
-        // Distribute in the Sparse matrix
-
-        cell->get_dof_indices(local_dof_indices);
-        for (unsigned int gi = 0; gi < materials.get_n_groups(); ++gi)
-          for (unsigned int mi = 0; mi < this->n_moments; ++mi)
-          {
-            // Get the material coefficients:
-            D = diff_coeff[mi] / (materials.get_sigma_tr(gi, mat));
-            sigma = coeffs_L[gi][gi][mi][mi][mat];
-            bc_coeff = marshack_coeff[mi][mi];
-            cell_L.equ(D, cell_grad, sigma, cell_val, bc_coeff,
-              cell_bound);
-            constraints.distribute_local_to_global(cell_L,
-              local_dof_indices,
-              *(this->matrix_blocks[gm_to_b(gi, mi)][gm_to_b(gi,
-                mi)]));
-          }
-
-      }
+    // ---- Every call: combine the cached integrals with the cross sections ----
+    FullMatrix<double> cell_L(dofs_per_cell, dofs_per_cell);
+    for (CellGeometry &cg : cell_cache)
+    {
+      const unsigned int mat = materials.get_material_id<dim>(cg.cell);
+      for (unsigned int gi = 0; gi < n_groups; ++gi)
+        for (unsigned int mi = 0; mi < this->n_moments; ++mi)
+        {
+          const double D = diff_coeff[mi] / (materials.get_sigma_tr(gi, mat));
+          const double sigma = coeffs_L[gi][gi][mi][mi][mat];
+          if (cg.at_boundary)
+            cell_L.equ(D, cg.grad, sigma, cg.val, marshack_coeff[mi][mi],
+              cg.bound);
+          else
+            cell_L.equ(D, cg.grad, sigma, cg.val);
+          constraints.distribute_local_to_global(cell_L, cg.dofs,
+            *(this->matrix_blocks[gm_to_b(gi, mi)][gm_to_b(gi, mi)]));
+        }
+    }
 
     // Compress the matrices
     for (unsigned int bi = 0; bi < this->n_blocks; ++bi)
       this->matrix_blocks[bi][bi]->compress(VectorOperation::add);
-
   }
 
 /**
