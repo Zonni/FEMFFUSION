@@ -175,12 +175,16 @@ numbers are also members, which is what `test_rom_static()` asserts on. Measured
 
 So `ROM_Group_Wise = Group_Wise` reproduces the full-order solve to machine precision and is what
 the tests anchor on, while `Monolithic` is much weaker and, with `LUPOD_ext`, produces a flux
-unrelated to the full-order one. Two known holes: `LUPOD_Type = LUPOD` crashes outright (SIGSEGV
-group-wise, SIGFPE inside SLEPc monolithic, whatever `N_LUPOD_Points` is set to), and on
-`3D_Langenbuch_rom_rods.prm` the reduced *transient* settles about 3% below the converged
-full-order power at t = 1 s (1.0260 against 1.0583) and does not approach it as `N_Snapshots`
-grows from 2 to 9 — so `test_rom_power_evolution()` there is a regression guard, not an accuracy
-claim.
+unrelated to the full-order one. `LUPOD_Type = LUPOD` is a collocation method: it builds its basis from the handful of points its
+LU factorisation selects rather than from the whole snapshot, so it is the one technique not
+expected to reproduce the full order solve to machine precision. Group-wise it lands at 1.26 pcm
+and 0.014% on the case above. Monolithic it still ends in a singular reduced matrix, which is the
+same `ROM_Group_Wise = Monolithic` weakness as the table.
+
+One hole remains: on `3D_Langenbuch_rom_rods.prm` the reduced *transient* settles about 3% below
+the converged full-order power at t = 1 s (1.0260 against 1.0583) and does not approach it as
+`N_Snapshots` grows from 2 to 9 — so `test_rom_power_evolution()` there is a regression guard, not
+an accuracy claim.
 
 One more thing to know before trusting a ROM number: the reduced transient depends on what ran
 before it in the same process. `3D_Langenbuch_rom_rods.prm` gives 1.0005361112 at step 8 when run

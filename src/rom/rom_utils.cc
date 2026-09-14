@@ -227,6 +227,13 @@ void LUPOD (
   const unsigned int K = S.n();
 
   LAPACKFullMatrix<double> S_mod(S);
+
+  // These are outputs, not accumulators. compute_LUPOD_basis_group_wise()
+  // hands the same snaps vector to every block, so appending to it left the
+  // second block asking for an SVD of a matrix whose columns outnumbered its
+  // rows, and then indexing points with it.
+  snaps.clear();
+  points.clear();
   snaps.reserve(K);
   points.reserve(K);
 
@@ -304,16 +311,36 @@ void LUPOD (
   for (unsigned int i = 0; i < N; i++)
   {
     Sigma(i) = S_reduced.singular_value(i);
-    std::cout << "   Singular value " << i << ": " << std::scientific << Sigma(i)
-              << std::fixed
-              << std::endl;
+    // Debug output, off by default: this is a free function with no
+    // ConditionalOStream to gate it and it prints into the test suite output.
+    //std::cout << "   Singular value " << i << ": " << std::scientific << Sigma(i)
+    //          << std::fixed
+    //          << std::endl;
+    AssertRelease(Sigma(i) > 0.0,
+      "LUPOD: singular value " + num_to_str(i)
+      + " of the reduced snapshot matrix is zero, so it cannot be inverted");
     Sigma_mat_inv(i, i) = 1 / Sigma(i);
   }
 
   // std::cout << "   LUPOD Points:  " << std::flush;
   // print_vector (points);
+  // How many modes to keep. M_req == 0 means "not requested, decide from
+  // epsilon_M", which is the convention petsc_svd() uses and every caller
+  // relies on: they all default M_req to 0 and only set it from -m_req. This
+  // used to test M_req against (unsigned) -1, a value nothing ever passes, so
+  // the else branch always won and M came out 0. A basis of no modes then went
+  // downstream and took the run with it, by segfault group-wise and by a
+  // division by zero inside SLEPc monolithic.
   unsigned int M = 0;
-  if (M_req == static_cast<unsigned int>(-1))
+  if (M_req != 0)
+  {
+    std::cout << "   LUPOD: M_req = " << M_req << " -> Ignoring epsilon_M = "
+    << std::scientific << epsilon_M << std::fixed << std::endl;
+    M = M_req;
+  }
+  else if (epsilon_M == 0.0)
+    M = N; // Keep every mode the reduced snapshot matrix has.
+  else
   {
     // Determine the number of modes to retain based on epsilon_M
     double total_energy = Sigma.l2_norm();
@@ -332,14 +359,11 @@ void LUPOD (
       }
     }
   }
-  else
-  {
-    std::cout << "   LUPOD: M_req = " << M_req << " -> Ignoring epsilon_M = "
-    << std::scientific << epsilon_M << std::fixed << std::endl;
-    M=M_req;
-  }
 
-
+  AssertRelease(M > 0 and M <= N,
+    "LUPOD kept " + num_to_str(M) + " of the " + num_to_str(N)
+    + " modes available, which is not a basis. Check N_LUPOD_Points,"
+      " Epsilon_M and Epsilon_N.");
   // Perform QR decomposition using LAPACK
   LAPACKFullMatrix<double> Q, R, aux(N, N), R_inv;
   LAPACKFullMatrix<double> P(N, N);
@@ -347,10 +371,8 @@ void LUPOD (
 
   // P = V*inv(Sigma_mat)*inv(R);
   R.invert();
-
   vt.Tmmult(aux, Sigma_mat_inv); // We get V transposed by get_svd_vt();
   aux.mmult(P, R);
-
   LAPACKFullMatrix<double> S2(J, M);
   U_full.reinit(J, M);
 
@@ -358,7 +380,6 @@ void LUPOD (
   for (unsigned int j = 0; j < J; j++)
     for (unsigned int k = 0; k < M; k++)
       S2(j, k) = S(j, snaps[k]);
-
   // U_full = S(:, snaps)*P;
   S2.mmult(U_full, P);
 }
@@ -526,6 +547,7 @@ void find_max_index (
 void compute_LUPOD_basis_monolithic (
   std::vector<PETScWrappers::MPI::BlockVector> &snapshots,
   const double epsilon_M,
+  const unsigned int M_req,
   const double epsilon_N,
   std::vector<std::vector<unsigned int> > &points_per_block,
   unsigned int &dim_rom,
@@ -549,22 +571,35 @@ void compute_LUPOD_basis_monolithic (
   LAPACKFullMatrix<double> U_red;
   LAPACKFullMatrix<double> U_full;
 
-  //FIXME LUPOD(S, epsilon_M, epsilon_N, snaps, points, U_full, U_red);
+  // This call was commented out, so points, snaps, U_red and U_full all stayed
+  // empty, dim_rom came out 0 below and the empty basis reached SLEPc, which
+  // divided by its dimension. It is back, with the M_req argument that was
+  // added to LUPOD() after it was commented out and is what made it stale.
+  LUPOD(S, epsilon_M, M_req, epsilon_N, snaps, points, U_full, U_red);
 
+  // Which block a point belongs to follows from the degree of freedom it names,
+  // not from its position in the list: this divided the loop counter by n_dofs,
+  // so every point was filed under block 0 and the other blocks were left
+  // empty for the rest of the run to trip over.
   points_per_block.resize(n_blocks);
   for (unsigned int i = 0; i < points.size(); i++)
-  {
-    points_per_block[i / n_dofs].push_back(points[i] % n_dofs);
-  }
+    points_per_block[points[i] / n_dofs].push_back(points[i] % n_dofs);
 
   // ---------------------------------------
   // Copy snap_basis_red
-  dim_rom = snaps.size();
+  // U_full has one column per retained mode, which is what both bases below are
+  // indexed by; snaps.size() counts the points LUPOD selected, which is only
+  // the same number when every mode is kept.
+  dim_rom = U_full.n();
+  AssertRelease(dim_rom > 0, "LUPOD produced an empty basis");
 
-  snap_basis_red.resize(dim_rom, BlockVector<double>(points.size()));
+  // reinit() takes the number of blocks and their size; passing the point count
+  // alone asked for that many empty blocks, and writing the basis into them
+  // walked off the end. compute_LUPODext_basis_monolithic() has the shape.
+  snap_basis_red.resize(dim_rom, BlockVector<double>(n_blocks, points.size()));
   for (unsigned int j = 0; j < dim_rom; ++j)
   {
-    snap_basis_red[j].reinit(points.size());
+    snap_basis_red[j].reinit(n_blocks, points.size());
     for (unsigned int i = 0; i < points.size(); ++i)
     {
       snap_basis_red[j](i) = U_red(i, j);
@@ -622,12 +657,23 @@ void compute_LUPOD_basis_group_wise (
   std::vector<LAPACKFullMatrix<double> > U_red(n_blocks,
     LAPACKFullMatrix<double>(J, K));
 
+  // One basis per block, laid out back to back, the way
+  // compute_LUPODext_basis_group_wise() does it. dim_rom used to be set to zero
+  // here and never touched again, so both bases below were resized to nothing
+  // and then written into.
   dim_rom = 0;
+  std::vector<unsigned int> modes_per_block(n_blocks);
+  std::vector<unsigned int> first_mode_of_block(n_blocks);
 
   for (unsigned int b = 0; b < n_blocks; b++)
   {
     LUPOD(S[b], epsilon_M, M_req, epsilon_N, snaps_per_block, points_per_block[b],
       U_full[b], U_red[b]);
+
+    // LUPOD returns one column per retained mode.
+    modes_per_block[b] = U_full[b].n();
+    first_mode_of_block[b] = dim_rom;
+    dim_rom += modes_per_block[b];
 
     //std::cout << "points_per_block" << b << std::endl;
     //print_vector(points_per_block[b]);
@@ -636,9 +682,12 @@ void compute_LUPOD_basis_group_wise (
     //    std::cout << "U_reduced " << std::endl;
     //    U_red[b].print_formatted(std::cout, 6, true);
   }
+  AssertRelease(dim_rom > 0, "LUPOD produced an empty basis");
+
   const unsigned int n_points = points_per_block[0].size();
   for (unsigned int b = 0; b < n_blocks; b++)
-    AssertRelease(n_points == points_per_block[0].size(),
+    // This compared points_per_block[0] against itself and so never fired.
+    AssertRelease(n_points == points_per_block[b].size(),
       "N_LUPOD_points is different in each blocks -> Use LUPOD EXT");
 
   // -------------------------------------
@@ -650,13 +699,9 @@ void compute_LUPOD_basis_group_wise (
     snap_basis_red[dr].reinit(n_blocks, n_points);
 
   for (unsigned int b = 0; b < n_blocks; b++)
-    for (unsigned int k = 0; k < K; k++)
-    {
-      for (unsigned int j = 0; j < points_per_block[0].size(); j++)
-      {
-        snap_basis_red[k + b * K](j + b * points_per_block[b].size()) = U_red[b](j, k);
-      }
-    }
+    for (unsigned int k = 0; k < modes_per_block[b]; k++)
+      for (unsigned int j = 0; j < n_points; j++)
+        snap_basis_red[first_mode_of_block[b] + k].block(b)(j) = U_red[b](j, k);
 
   // Copy snap_basis
   snap_basis_ful.resize(dim_rom, BlockVector<double>(n_blocks, n_dofs));
@@ -664,13 +709,13 @@ void compute_LUPOD_basis_group_wise (
     snap_basis_ful[dr].reinit(n_blocks, n_dofs);
 
   for (unsigned int b = 0; b < n_blocks; b++)
-    for (unsigned int k = 0; k < K; k++)
+    for (unsigned int k = 0; k < modes_per_block[b]; k++)
     {
+      const unsigned int dr = first_mode_of_block[b] + k;
       for (unsigned int j = 0; j < J; j++)
-      {
-        snap_basis_ful[k + b * K].block(b)(j) = U_full[b](j, k);
-      }
-      snap_basis_ful[k].compress(VectorOperation::insert);
+        snap_basis_ful[dr].block(b)(j) = U_full[b](j, k);
+      // This compressed snap_basis_ful[k] rather than the vector just written.
+      snap_basis_ful[dr].compress(VectorOperation::insert);
     }
 
 }

@@ -134,6 +134,7 @@ void petsc_svd (
 void compute_LUPOD_basis_monolithic (
   std::vector<PETScWrappers::MPI::BlockVector> &snapshots,
   const double epsilon_M,
+  const unsigned int M_req,
   const double epsilon_N,
   std::vector<std::vector<unsigned int> > &points,
   unsigned int &dim_rom,

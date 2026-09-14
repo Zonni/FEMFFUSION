@@ -724,7 +724,7 @@ template <int dim, int n_fe_degree>
       if (LUPOD_type == "LUPOD")
       {
         cout << "   LUPOD ----- MONOLITHIC" << std::endl;
-        compute_LUPOD_basis_monolithic(snapshots, epsilon_M, epsilon_N,
+        compute_LUPOD_basis_monolithic(snapshots, epsilon_M, M_req, epsilon_N,
           points_per_block, dim_rom, snap_basis_full, snap_basis_red);
       }
       else if (LUPOD_type == "LUPOD_ext")

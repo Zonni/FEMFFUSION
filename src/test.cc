@@ -884,9 +884,9 @@ int run_tests ()
   // model, so these check the reduction itself: group-wise bases reproduce the
   // full order solve to machine precision on this reactor, which makes the
   // tolerances below a real assertion rather than a recorded number.
-  // One reduction technique is missing here on purpose: LUPOD_Type = LUPOD
-  // crashes (SIGSEGV group-wise, SIGFPE monolithic), and ROM_Group_Wise =
-  // Monolithic is far less accurate than Group_Wise on the same input.
+  // Every LUPOD_Type is covered here except through ROM_Group_Wise =
+  // Monolithic, which is far less accurate than Group_Wise on the same input
+  // and, with LUPOD, still produces a singular reduced matrix.
   input_file = "test/1D_hom_ROM_static/1D_hom_POD_groupwise.prm";
   test_rom_static(input_file, 1e-6, 1e-9);
   input_file = "test/1D_hom_ROM_static/1D_hom_LUPODext_groupwise.prm";
@@ -897,6 +897,13 @@ int run_tests ()
   test_rom_static(input_file, 1e-6, 1e-9);
   input_file = "test/1D_hom_ROM_static/1D_hom_FEM1_groupwise.prm";
   test_rom_static(input_file, 1e-6, 1e-9);
+
+  // LUPOD is a collocation method: it builds its basis from a handful of
+  // selected points rather than the whole snapshot, so unlike the others it is
+  // not expected to reproduce the full order solve to machine precision. It
+  // lands at 1.26 pcm and 0.014% here. This one used to crash outright.
+  input_file = "test/1D_hom_ROM_static/1D_hom_LUPOD_groupwise.prm";
+  test_rom_static(input_file, 5.0, 1e-1);
 
   // A second reactor, two groups and FE degree 3.
   input_file = "test/1D_hom_slab_2g_2cm/1D_hom_ROM.prm";
