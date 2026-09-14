@@ -58,6 +58,13 @@ template <int dim, int n_fe_degree>
     n_refinements = prm.get_integer("N_Refinements");
 
     n_moments = prm.get_integer("N_SPN") + 1;
+    // N_SPN is declared up to 7 for the SPN solver, but the SDPN closure
+    // coefficients in matrix_operators_sdpn.cc are only tabulated up to SDP3.
+    // Without this the higher moments get zero-filled tables and the solve
+    // reports keff = nan with a zero exit status.
+    AssertRelease(n_moments <= 4,
+      "SDPN is implemented for N_SPN = 1, 2 or 3 (SDP1, SDP2, SDP3), not "
+      + num_to_str(n_moments - 1));
     sdpn_type = prm.get("SPDN_Type");
 
     materials.transient = prm.get_bool("Transient");
@@ -653,8 +660,9 @@ template <int dim, int n_fe_degree>
     std::vector<std::vector<double> > sdpn_u_to_phi_coeff = get_sdpn_u_to_phi_coeff(
       sdpn_type, n_moments);
 
-    std::cout << "n_moments " << n_moments << std::endl;
-    print_vector(sdpn_u_to_phi_coeff[0]);
+    verbose_cout << "n_moments " << n_moments << std::endl;
+    if (verbose_cout.is_active())
+      print_vector(sdpn_u_to_phi_coeff[0]);
     materials.make_critical(eigenvalues[0]);
 
     // Create Folder if Does not exist
@@ -1001,7 +1009,7 @@ template <int dim, int n_fe_degree>
       true,
       precision);
 
-    std::cout << "phi_sol[0].size(): " << u[0].size() << std::endl;
+    verbose_cout << "phi_sol[0].size(): " << u[0].size() << std::endl;
 
     out.close();
   }

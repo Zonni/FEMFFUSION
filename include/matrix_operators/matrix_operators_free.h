@@ -75,13 +75,19 @@ template <int dim, int n_fe_degree, typename number>
       const bool listen_to_material_id);
 
     /**
-     * @brief
+     * @brief Reinit and Assemble the Mass matrix, including the vacuum/albedo
+     *        boundary term weighted by @p _bc_coeff.
+     *
+     * @p _albedo_factors holds one factor per albedo boundary condition, which
+     * is the convention the SPN/SDPN assembled operators use. This overload is
+     * only called by those, the diffusion mass blocks carry no boundary term.
      */
     void reinit (
       const AffineConstraints<double> &_contraints,
       const std::vector<unsigned int> &_materials,
       const Vector<double> &_alpha,
       const std::vector<unsigned int> &_boundary_conditions,
+      const std::vector<double> &_albedo_factors,
       const double &_bc_coeff,
       const bool _listen_to_material_id);
 
@@ -224,6 +230,7 @@ template <int dim, int n_fe_degree, typename number>
     // Boundary
     bool boundary_req;
     const std::vector<unsigned int> *boundary_conditions;
+    const std::vector<double> *albedo_factors;
     double bc_coeff;
 
     // ROM - LUPOD
@@ -256,6 +263,19 @@ template <int dim, int n_fe_degree, typename number>
     /**
      * @brief
      */
+    /**
+     * @brief Reinit the Poisson (diagonal) block.
+     *
+     * @p _spn_albedo selects which of the two albedo conventions this block
+     * follows, so that it matches the assembled operator of its own family:
+     *
+     *  - false (default, diffusion and its time/noise variants): Albedo_Factors
+     *    holds one factor per energy group and albedo boundary, @p _group is
+     *    the energy group, and the factor replaces the 0.5 of a vacuum face.
+     *  - true (SPN, SDPN): Albedo_Factors holds one factor per albedo boundary,
+     *    @p _group is a (group, moment) block index, and the factor multiplies
+     *    the Marshak coefficient passed as @p bc_factor.
+     */
     void reinit (
       const unsigned int _group,
       const AffineConstraints<double> &_contraints,
@@ -266,7 +286,8 @@ template <int dim, int n_fe_degree, typename number>
       const std::vector<unsigned int> &_boundary_conditions,
       const std::vector<double> &_albedo_factors,
       const bool _alpha_modes = false,
-      const double bc_factor = 0.5);
+      const double bc_factor = 0.5,
+      const bool _spn_albedo = false);
 
     unsigned int size () const;
 
@@ -415,6 +436,18 @@ template <int dim, int n_fe_degree, typename number>
       const unsigned int&,
       const std::pair<unsigned int, unsigned int> &cell_range) const;
 
+    /**
+     * @brief Index of an albedo boundary condition inside Albedo_Factors, in
+     *        whichever of the two conventions this block was reinit'ed with.
+     */
+    unsigned int albedo_index (const unsigned int boundary_condition) const;
+
+    /**
+     * @brief Weight of an albedo boundary face, in whichever of the two
+     *        conventions this block was reinit'ed with. See reinit().
+     */
+    double albedo_weight (const unsigned int boundary_condition) const;
+
     dealii::MatrixFree<dim, number> &matfree_data;
     const std::vector<unsigned int> *materials_vector;
     const Vector<double> *coef_val, *coef_grad;
@@ -423,6 +456,7 @@ template <int dim, int n_fe_degree, typename number>
     unsigned int group;
     bool alpha_modes;
     double bc_factor;
+    bool spn_albedo;
 
     // Materials
     const Materials *materials;

@@ -27,9 +27,20 @@
 #include <fstream>
 #include <sstream>
 
+/**
+ * @brief Highest number of SDPN moments the closure coefficients below are
+ *        tabulated for. n_moments is N_SPN + 1, so this is N_SPN = 3 (SDP3).
+ */
+const unsigned int max_sdpn_moments = 4;
+
 std::vector<std::vector<double> > get_sdpn_u_to_phi_coeff (std::string &sdpn_type,
   unsigned int n_moments)
 {
+  AssertRelease(n_moments >= 2 and n_moments <= max_sdpn_moments,
+    "SDPN is implemented for N_SPN = 1, 2 or 3 (SDP1, SDP2, SDP3), not "
+    + num_to_str(n_moments - 1)
+    + ". The closure coefficients are not tabulated above that, and without"
+      " them the solve returns nan.");
 
   const unsigned int max_moment = n_moments;
   std::vector<std::vector<double> > sdpn_u_to_phi_coeff(max_moment,
@@ -104,6 +115,12 @@ std::vector<std::vector<double> > get_sdpn_u_to_phi_coeff (std::string &sdpn_typ
 void define_sdpn_coeffs (std::string &sdpn_type,
   unsigned int n_moments)
 {
+  AssertRelease(n_moments >= 2 and n_moments <= max_sdpn_moments,
+    "SDPN is implemented for N_SPN = 1, 2 or 3 (SDP1, SDP2, SDP3), not "
+    + num_to_str(n_moments - 1)
+    + ". The closure coefficients are not tabulated above that, and without"
+      " them the solve returns nan.");
+
   const unsigned int max_moment = n_moments;
 
   sdpn_coeff2.resize(max_moment,
@@ -245,7 +262,6 @@ void define_sdpn_coeffs (std::string &sdpn_type,
     }
     if (n_moments == 3) // Damian SDP2
     {
-      std::cout << "Damian SDP2 " << std::endl;
       sdpn_coeff2 =
                       {
                           {
@@ -484,6 +500,7 @@ template <int dim, int n_fe_degree>
                   materials.get_materials_vector(),
                   coeffs_L[gi][gj][mi][mj],
                   boundary_conditions,
+                  albedo_factors,
                   sdpn_marshack_coeff2[mi][mj],
                   listen_to_material_id); // With BC
               else
@@ -610,6 +627,7 @@ template <int dim, int n_fe_degree>
                   materials.get_materials_vector(),
                   coeffs_L[gi][gj][mi][mj],
                   boundary_conditions,
+                  albedo_factors,
                   sdpn_marshack_coeff2[mi][mj],
                   listen_to_material_id); // With BC
               else
@@ -653,7 +671,10 @@ template <int dim, int n_fe_degree>
       this->poison_mf_blocks[b]->reinit(b, this->constraints, materials,
         materials.get_materials_vector(), coeffs_val[b],
         coeffs_grad[b], boundary_conditions, albedo_factors, true,
-        coeffs_bound[b]);
+        coeffs_bound[b],
+        // SPN albedo convention: one Albedo_Factors entry per albedo
+        // boundary, scaling the Marshak coefficient above.
+        true);
     }
 
   }

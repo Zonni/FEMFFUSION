@@ -92,6 +92,7 @@ template <int dim, int n_fe_degree, typename number>
     constraints = NULL;
 
     boundary_conditions = NULL;
+    albedo_factors = NULL;
     bc_coeff = 0.0;
 
     zero_matrix = false;
@@ -142,6 +143,7 @@ template <int dim, int n_fe_degree, typename number>
     materials = NULL;
     alpha = NULL;
     boundary_conditions = NULL;
+    albedo_factors = NULL;
 
     boundary_req = false;
     zero_matrix = false;
@@ -183,6 +185,7 @@ template <int dim, int n_fe_degree, typename number>
     const std::vector<unsigned int> &_materials,
     const Vector<double> &_alpha,
     const std::vector<unsigned int> &_boundary_conditions,
+    const std::vector<double> &_albedo_factors,
     const double &_bc_coeff,
     const bool _listen_to_material_id)
 
@@ -196,6 +199,7 @@ template <int dim, int n_fe_degree, typename number>
 
     // Boundary
     boundary_conditions = &_boundary_conditions;
+    albedo_factors = &_albedo_factors;
     bc_coeff = _bc_coeff;
 
     for (unsigned int bc = 0; bc < boundary_conditions->size(); bc++)
@@ -204,7 +208,12 @@ template <int dim, int n_fe_degree, typename number>
       {
         boundary_req = true;
 
-        break;
+        // One factor per albedo boundary condition, indexed by its id minus
+        // the three reserved values, as the assembled SPN/SDPN operators do.
+        if ((*boundary_conditions)[bc] > 2)
+          AssertRelease((*boundary_conditions)[bc] - 3 < albedo_factors->size(),
+            "Not enough Albedo_Factors for the albedo boundary condition "
+            + num_to_str((*boundary_conditions)[bc]));
       }
     }
   }
@@ -377,7 +386,7 @@ template <int dim, int n_fe_degree, typename number>
       types::boundary_id boundary_id = matfree_data.get_boundary_id(face);
       switch ((*boundary_conditions)[boundary_id])
       {
-        case 0: // Vacuum BC
+        case 0: // Zero Flux BC
           AssertRelease(false,
             "Zero Flux Bc not possible, fake it with albedo_factor=100.0");
           break;
@@ -388,7 +397,9 @@ template <int dim, int n_fe_degree, typename number>
           break;
 
         default: // Custom Albedo BC
-          albedo_factor = (bc_coeff) * 100.0;
+          albedo_factor = (bc_coeff)
+                          * (*albedo_factors)[(*boundary_conditions)[boundary_id]
+                                              - 3];
           break;
       }
 
@@ -757,6 +768,7 @@ template <int dim, int n_fe_degree, typename number>
 
     alpha_modes = false;
     bc_factor = 0.5;
+    spn_albedo = false;
 
     inverse_diagonal = 0;
     apply_on_row_index = 0;
@@ -827,11 +839,13 @@ template <int dim, int n_fe_degree, typename number>
     const std::vector<unsigned int> &_boundary_conditions,
     const std::vector<double> &_albedo_factors,
     const bool _alpha_modes,
-    const double _bc_factor)
+    const double _bc_factor,
+    const bool _spn_albedo)
 
   {
     // Easy access to problem structures
     group = _group;
+    spn_albedo = _spn_albedo;
 
     constraints = &_contraints;
 
@@ -847,10 +861,48 @@ template <int dim, int n_fe_degree, typename number>
       if ((*boundary_conditions)[bc] > 1)
       {
         boundary_req = true;
-        break;
+
+        if ((*boundary_conditions)[bc] > 2)
+          AssertRelease(albedo_index((*boundary_conditions)[bc])
+                        < albedo_factors->size(),
+            "Not enough Albedo_Factors for the albedo boundary condition "
+            + num_to_str((*boundary_conditions)[bc]));
       }
 
     alpha_modes = _alpha_modes;
+  }
+
+/**
+ * @brief Index of the factor of an albedo boundary condition inside
+ *        Albedo_Factors, in whichever of the two conventions this block was
+ *        reinit'ed with. See the reinit() declaration.
+ */
+template <int dim, int n_fe_degree, typename number>
+  unsigned int PoissonOperator<dim, n_fe_degree, number>::albedo_index (
+    const unsigned int boundary_condition) const
+  {
+    if (spn_albedo)
+      return boundary_condition - 3;
+
+    return (boundary_condition - 3) * materials->get_n_groups() + group;
+  }
+
+/**
+ * @brief Weight of an albedo boundary face. The diffusion operators let the
+ *        factor stand in for the 0.5 of a vacuum face, the SPN/SDPN ones let it
+ *        scale the Marshak coefficient of the block, which is what their
+ *        assembled counterparts do.
+ */
+template <int dim, int n_fe_degree, typename number>
+  double PoissonOperator<dim, n_fe_degree, number>::albedo_weight (
+    const unsigned int boundary_condition) const
+  {
+    const double factor = (*albedo_factors)[albedo_index(boundary_condition)];
+
+    if (spn_albedo)
+      return bc_factor * factor;
+
+    return factor;
   }
 
 template <int dim, int n_fe_degree, typename number>
@@ -1087,7 +1139,7 @@ template <int dim, int n_fe_degree, typename number>
       types::boundary_id boundary_id = matfree_data.get_boundary_id(face);
       switch ((*boundary_conditions)[boundary_id])
       {
-        case 0: // Vacuum BC
+        case 0: // Zero Flux BC
           AssertRelease(false,
             "Zero Flux Bc not possible, fake it with albedo_factor=100.0");
           break;
@@ -1098,10 +1150,8 @@ template <int dim, int n_fe_degree, typename number>
           break;
 
         default: // Custom Albedo BC
-          albedo_factor =
-                          (*albedo_factors)[((*boundary_conditions)[boundary_id] - 3)
-                                            * materials->get_n_groups()
-                                            + group];
+          albedo_factor = albedo_weight(
+            (*boundary_conditions)[boundary_id]);
           break;
       }
 
