@@ -1998,6 +1998,7 @@ template <int dim>
     verbose_cout << "Update XS towards the final XML...   t= " << sim_time
                  << ", " << frac << std::endl;
 
+
     for (unsigned int mat = 0; mat < n_mats; mat++)
       for (unsigned int g = 0; g < n_groups; g++)
       {
@@ -2010,15 +2011,16 @@ template <int dim>
         materials.set_sigma_r(
           (1.0 - frac) * init_sigma_r[g][mat] + frac * final_sigma_r[g][mat], g,
           mat);
+        // make_critical() divided the fission cross sections by keff before
+        // save_initial_xsec() recorded them, so the initial values are already
+        // critical while the ones read from the XML are raw. Only the second
+        // half of the blend carries the division.
         materials.set_sigma_f(
-          (1.0 - frac) * init_sigma_f[g][mat] + frac * final_sigma_f[g][mat], g,
-          mat);
-
-        // As everywhere else in this file, nu_sigma_f carries the keff of the
-        // critical static solution that started the transient.
+          (1.0 - frac) * init_sigma_f[g][mat]
+          + frac * final_sigma_f[g][mat] / materials.keff, g, mat);
         materials.set_nu_sigma_f(
-          ((1.0 - frac) * init_nu_sigma_f[g][mat]
-           + frac * final_nu_sigma_f[g][mat]) / materials.keff, g, mat);
+          (1.0 - frac) * init_nu_sigma_f[g][mat]
+          + frac * final_nu_sigma_f[g][mat] / materials.keff, g, mat);
 
         for (unsigned int to_g = 0; to_g < n_groups; to_g++)
           if (g != to_g)
@@ -2089,12 +2091,13 @@ template <int dim>
         on ? random_xs[mat * 7 + 1] : init_sigma_r[1][mat], 1, mat);
       materials.set_sigma_s(
         on ? random_xs[mat * 7 + 2] : init_sigma_s[0][1][mat], 0, 1, mat);
+      // No division by keff here: random_xs was drawn from init_nu_sigma_f,
+      // which make_critical() had already scaled before save_initial_xsec()
+      // recorded it.
       materials.set_nu_sigma_f(
-        (on ? random_xs[mat * 7 + 3] : init_nu_sigma_f[0][mat])
-        / materials.keff, 0, mat);
+        on ? random_xs[mat * 7 + 3] : init_nu_sigma_f[0][mat], 0, mat);
       materials.set_nu_sigma_f(
-        (on ? random_xs[mat * 7 + 4] : init_nu_sigma_f[1][mat])
-        / materials.keff, 1, mat);
+        on ? random_xs[mat * 7 + 4] : init_nu_sigma_f[1][mat], 1, mat);
       materials.set_sigma_tr(
         on ? random_xs[mat * 7 + 5] : init_sigma_tr[0][mat], 0, mat);
       materials.set_sigma_tr(

@@ -1,0 +1,107 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Final cross sections for Type_Perturbation = Read_XML_File. The run
+     interpolates linearly from the cross sections of 1D_pert.xsec to these,
+     reaching them exactly at Time_End. Every material ends with 0.5% more
+     thermal absorption than it started with, a mild negative reactivity
+     insertion that takes the power down to about 0.62. -->
+<materials ngroups=" 2 " nprecursors=" 0 ">
+<mix id="0">
+<name>
+Material0
+</name>
+<Chi>
+1.0 0.0 
+</Chi>
+<Nu>
+1.0 1.0 
+</Nu>
+<NuSigF>
+5.622850e-03 1.458650e-01 
+</NuSigF>
+<SigF>
+5.622850e-03 1.458650e-01 
+</SigF>
+<SigmaA>
+1.176590e-02 1.077219e-01 
+</SigmaA>
+<SigmaTR>
+4.678100e-01 1.096200e-01 
+</SigmaTR>
+<SigmaT>
+4.678100e-01 1.096200e-01 
+</SigmaT>
+<SigmaR>
+2.784540e-02 1.077219e-01 
+</SigmaR>
+<SigmaS>
+0.0 0.0 ;
+1.607950e-02 0.0 ;
+</SigmaS>
+</mix>
+<mix id="1">
+<name>
+Material1
+</name>
+<Chi>
+1.0 0.0 
+</Chi>
+<Nu>
+1.0 1.0 
+</Nu>
+<NuSigF>
+5.622850e-03 1.458650e-01 
+</NuSigF>
+<SigF>
+5.622850e-03 1.458650e-01 
+</SigF>
+<SigmaA>
+1.176590e-02 1.077219e-01 
+</SigmaA>
+<SigmaTR>
+4.678100e-01 1.096200e-01 
+</SigmaTR>
+<SigmaT>
+4.678100e-01 1.096200e-01 
+</SigmaT>
+<SigmaR>
+2.784540e-02 1.077219e-01 
+</SigmaR>
+<SigmaS>
+0.0 0.0 ;
+1.607950e-02 0.0 ;
+</SigmaS>
+</mix>
+<mix id="2">
+<name>
+Material2
+</name>
+<Chi>
+1.0 0.0 
+</Chi>
+<Nu>
+1.0 1.0 
+</Nu>
+<NuSigF>
+5.622850e-03 1.458650e-01 
+</NuSigF>
+<SigF>
+5.622850e-03 1.458650e-01 
+</SigF>
+<SigmaA>
+1.176590e-02 1.077219e-01 
+</SigmaA>
+<SigmaTR>
+4.678100e-01 1.096200e-01 
+</SigmaTR>
+<SigmaT>
+4.678100e-01 1.096200e-01 
+</SigmaT>
+<SigmaR>
+2.784540e-02 1.077219e-01 
+</SigmaR>
+<SigmaS>
+0.0 0.0 ;
+1.607950e-02 0.0 ;
+</SigmaS>
+</mix>
+</materials>

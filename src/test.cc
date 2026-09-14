@@ -269,12 +269,12 @@ int run_tests ()
   // XS_Perturbation_Fraction and then held. The draw is seeded, so this is
   // reproducible.
   double power_random[] =
-                            { 1.2609121700e+00, 1.1335039535e-01,
-                              2.8862080068e-01, 2.6132176840e-01,
-                              2.6400036648e-01, 2.6206000080e-01,
-                              2.6083537395e-01, 2.5951691617e-01,
-                              2.5823772827e-01, 2.5697343705e-01,
-                              2.5572908791e-01 };
+                            { 9.9999922405e-01, 1.1636859652e+00,
+                              1.2275146292e+00, 1.2530222738e+00,
+                              1.2637398851e+00, 1.2687395465e+00,
+                              1.2715234160e+00, 1.2734439122e+00,
+                              1.2750234175e+00, 1.2764638333e+00,
+                              1.2778433367e+00 };
   std::vector<double> power_rand(power_random,
     power_random + sizeof(power_random) / sizeof(double));
   input_file = "test/1D_perturbation_functions/1D_random_xs.prm";
@@ -310,6 +310,24 @@ int run_tests ()
   input_file = "test/1D_perturbation_functions/1D_sinus_all_7g.prm";
   test_keff_problem(input_file, 0.837574);
   test_power_evolution(input_file, power_sin_all, 1e-6);
+
+  // Read_XML_File: interpolate from the cross sections the run started with to
+  // the ones of an XML file, reaching them exactly at Time_End. Every material
+  // ends with 0.5% more thermal absorption, so the power falls smoothly to
+  // about 0.62. Setting that XML to the initial cross sections instead leaves
+  // the power flat, which is how the interpolation was checked.
+  double power_read_xml[] =
+                              { 9.9999922405e-01, 9.6081930665e-01,
+                                9.1239145833e-01, 8.6461399862e-01,
+                                8.2026472880e-01, 7.7977528723e-01,
+                                7.4289183729e-01, 7.0921394789e-01,
+                                6.7835257224e-01, 6.4996700500e-01,
+                                6.2376672434e-01 };
+  std::vector<double> power_xml(power_read_xml,
+    power_read_xml + sizeof(power_read_xml) / sizeof(double));
+  input_file = "test/1D_perturbation_functions/1D_read_xml.prm";
+  test_keff_problem(input_file, 0.982768);
+  test_power_evolution(input_file, power_xml, 1e-6);
 
   //
   //-----------------------------------------------------------------//

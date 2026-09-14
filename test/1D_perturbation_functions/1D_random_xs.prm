@@ -1,4 +1,4 @@
-# Random_XS: every material perturbed once by up to 2 percent, then held
+# Random_XS: every material perturbed once by up to 0.2 percent, then held
 # ---------------------------------------------------------------------------
 #
 
@@ -65,4 +65,4 @@ set Material_Changing = 2
 set Perturbation_Function   = Ramp
 
 
-set XS_Perturbation_Fraction = 0.02
+set XS_Perturbation_Fraction = 0.002
