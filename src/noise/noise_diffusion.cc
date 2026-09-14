@@ -342,6 +342,13 @@ template <int dim, int n_fe_degree>
     double alpha = 0.0;
     get_double_from_options("-alpha", alpha);
     complex_solver.alpha = alpha;
+    if (complex_solver.use_fallback_pc_for_one_group())
+      cout << "      PC_Noise = " << pc_complex
+           << " cannot precondition a one-group noise problem, whose real"
+              " diagonal block is the critical operator and so is singular."
+              " Using " << complex_solver.pc_complex << " instead."
+           << std::endl;
+
     cout << "      Complex preconditioner: " << complex_solver.pc_complex << std::endl;
 
     complex_solver.solve(system_rhs, delta_phi);

@@ -483,6 +483,16 @@ loses on small ones, where its setup is not amortised, so it is opt-in exactly l
 The block solves take PETSc options under the `noiseblock_` prefix. All three are also settable at
 run time as `-tol_ksp_noise`, `-tol_ksp_block` and `-pc_block`.
 
+One energy group is a special case. Every Gauss-Seidel variant splits the complex system into its
+real and imaginary halves and inverts the real diagonal block on its own, and with a single group
+that block is the whole static operator `L - F/keff`, which `make_critical()` left singular by
+construction. Its inverse amplifies by about 1e12 on `test/1D_noise_SPN_1g`; the Jacobi variants
+live with that because each block is solved from the original source, while Gauss-Seidel feeds the
+amplified first half into the second and squares it, leaving the outer FGMRES nothing to work
+with. So a one-group run silently falls back from any Gauss-Seidel choice to `block_jacobi` and
+says so. For more than one group the diagonal block is only the within-group part and none of this
+applies.
+
 `PC_Noise` selects the shell preconditioner itself. Of the eight names it accepts, `gauss_seidel`
 (the default) is the fastest on every case measured; `block_jacobi` costs an order of magnitude
 more. `gs_gs` is only implemented for two real blocks and `multilevel` only for Diffusion and SP1;

@@ -354,6 +354,12 @@ template <int dim, int n_fe_degree>
 
     // PC
     std::string pc_complex;
+
+    /**
+     * @brief Swap a Gauss-Seidel preconditioner for block_jacobi on a one-group
+     *        problem, where it cannot work. Returns whether it did.
+     */
+    bool use_fallback_pc_for_one_group ();
     std::vector<KSP> ksp_blocks;
     double tol_ksp_oneblock;
     unsigned int max_iterations_ksp_oneblock;

@@ -414,6 +414,36 @@ template <int dim, int n_fe_degree>
 /**
  * @brief Solve the eigenvalue problem.
  */
+/**
+ * @brief Swap a Gauss-Seidel preconditioner for block_jacobi on a one-group
+ *        problem, where it cannot work. Returns whether it did.
+ *
+ * Every Gauss-Seidel variant here splits the complex system into its real and
+ * imaginary halves and inverts the real diagonal block on its own. With a
+ * single energy group that block is the whole static operator, L - F/keff,
+ * which make_critical() left singular by construction, so its inverse
+ * amplifies enormously: on test/1D_noise_SPN_1g a unit source comes back with
+ * a norm of 2e12. The Jacobi variants live with that because each block is
+ * solved from the original source and the amplification stays where it is, so
+ * the flexible outer FGMRES still makes progress. Gauss-Seidel feeds the
+ * amplified first half into the second, squaring it to 1e23 and leaving the
+ * Arnoldi vectors with no significant digits left. For more than one group the
+ * diagonal block is only the within-group part and none of this applies.
+ */
+template <int dim, int n_fe_degree>
+  bool ComplexSolver<dim, n_fe_degree>::use_fallback_pc_for_one_group ()
+  {
+    if (n_blocks != 2)
+      return false;
+
+    if (pc_complex != "gauss_seidel" and pc_complex != "gauss_seidel_2x2"
+        and pc_complex != "gauss_seidel_up_2x2" and pc_complex != "gs_gs")
+      return false;
+
+    pc_complex = "block_jacobi";
+    return true;
+  }
+
 template <int dim, int n_fe_degree>
   void ComplexSolver<dim, n_fe_degree>::solve (
     PETScWrappers::MPI::BlockVector &rhs,
@@ -468,6 +498,7 @@ template <int dim, int n_fe_degree>
     KSPSetOperators(ksp, shell_mat_A, shell_mat_A);
 
     // Set Preconditioner
+
     PCSetType(pc, PCSHELL);
     PCShellSetContext(pc, this);
 

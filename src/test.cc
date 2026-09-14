@@ -572,9 +572,12 @@ int run_tests ()
   // --------------------------------------------------------------- //
   // 1D SPN Noise
   // --------------------------------------------------------------- //
-  // Not converged
-  //input_file = "test/1D_noise_SPN_1g/1D_noise_diffusion.prm";
-  //test_noise_problem(input_file, 26.0953);
+  // One group. Every Gauss-Seidel preconditioner is ill-posed here, because the
+  // real diagonal block it inverts is the critical operator itself; the solver
+  // falls back to block_jacobi and says so. This case was commented out as
+  // "Not converged".
+  input_file = "test/1D_noise_SPN_1g/1D_noise_diffusion.prm";
+  test_noise_problem(input_file, 26.0953);
   input_file = "test/1D_noise_SPN_1g/1D_noise_sp1.prm";
   test_noise_problem(input_file, 26.095597);
   input_file = "test/1D_noise_SPN_1g/1D_noise_fsp1.prm";
