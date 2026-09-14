@@ -91,10 +91,27 @@ void test_keff_problem_mpi (const std::string &input_file,
 void run_tests_utils ();
 
 /**
- * @brief run_test_static_rom
+ * @brief Run a ROM_Static problem end to end and check that the reduced model
+ *        reproduces the full order one it is built from.
+ *
+ * ROMStatic solves N_Test randomly perturbed configurations both ways and
+ * measures the difference; this asserts that difference stays inside
+ * @p max_delta_keff_pcm (k-effective, pcm) and @p max_rms_phi (flux, %).
  */
-void run_test_static_rom (const std::string &input_file,
-  unsigned int n_tests);
+void test_rom_static (const std::string &input_file,
+  const double max_delta_keff_pcm,
+  const double max_rms_phi);
+
+/**
+ * @brief Run a ROM_Transient problem end to end and compare its power
+ *        evolution against @p ref_power.
+ *
+ * Covers the whole reduced-order pipeline: snapshots, basis, reduced
+ * operators and the time integration on top of them.
+ */
+void test_rom_power_evolution (const std::string &input_file,
+  const std::vector<double> &ref_power,
+  const double tol = 1e-4);
 
 #endif
 

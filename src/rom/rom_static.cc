@@ -100,6 +100,11 @@ template <int dim, int n_fe_degree>
       Tred(comm, dof_handler, _static_problem.constraints),
       Fred(comm, dof_handler, _static_problem.constraints)
   {
+    // Only meaningful once run() has compared the two models.
+    mean_delta_keff_pcm = 0.0;
+    max_delta_keff_pcm = 0.0;
+    mean_rms_phi_percent = 0.0;
+    max_rms_phi_percent = 0.0;
 
     cout << std::endl << std::endl;
     cout << "---------------------------" << std::endl;
@@ -881,11 +886,16 @@ template <int dim, int n_fe_degree>
         rms_phi[t] += (phi_rom[t][i] - phi_fom[t][i]) * (phi_rom[t][i] - phi_fom[t][i]);
       rms_phi[t] = 100 * sqrt(rms_phi[t] / n_dofs * n_groups);
     }
+    mean_delta_keff_pcm = delta_keff.mean_value();
+    max_delta_keff_pcm = delta_keff.linfty_norm();
+    mean_rms_phi_percent = rms_phi.mean_value();
+    max_rms_phi_percent = rms_phi.linfty_norm();
+
     cout << std::scientific;
-    cout << "   Mean Delta Keff = " << delta_keff.mean_value() << " pcm." << std::endl;
-    cout << "   Max  Delta Keff = " << delta_keff.linfty_norm() << " pcm." << std::endl;
-    cout << "   Mean RMS Phi = " << rms_phi.mean_value() << " %." << std::endl;
-    cout << "   Max  RMS Phi = " << rms_phi.linfty_norm() << " %." << std::endl;
+    cout << "   Mean Delta Keff = " << mean_delta_keff_pcm << " pcm." << std::endl;
+    cout << "   Max  Delta Keff = " << max_delta_keff_pcm << " pcm." << std::endl;
+    cout << "   Mean RMS Phi = " << mean_rms_phi_percent << " %." << std::endl;
+    cout << "   Max  RMS Phi = " << max_rms_phi_percent << " %." << std::endl;
     cout << std::fixed << setprecision(2);
     cout << "   Speed Up = " << time_fom / time_rom << "\n";
     cout << "   Speed Up Solver = " << time_fom_eig / time_eig << "\n";

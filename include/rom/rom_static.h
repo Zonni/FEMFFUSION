@@ -151,6 +151,14 @@ template <int dim, int n_fe_degree>
 
     std::vector<PETScWrappers::MPI::BlockVector> phi_fom, phi_rom;
 
+    // How far the reduced model lands from the full order one over the N_Test
+    // random cross section samples: the k-effective difference in pcm and the
+    // RMS flux difference in %. run() prints these; they are kept so that the
+    // test suite can assert on them, since reproducing the full order solve is
+    // the whole point of the reduced one.
+    double mean_delta_keff_pcm, max_delta_keff_pcm;
+    double mean_rms_phi_percent, max_rms_phi_percent;
+
     // Output
     bool out_flag;
     std::ofstream out_matlab;

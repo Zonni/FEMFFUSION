@@ -11,6 +11,7 @@
 #include "../include/femffusion.h"
 #include "../include/static_diffusion.h"
 #include "../include/static_spn.h"
+#include "../include/static_sdpn.h"
 #include "../include/static_full_spn.h"
 #include "../include/time_computation.h"
 #include "../include/time_computation_spn.h"
@@ -20,6 +21,7 @@
 #include "../include/noise/noise_full_spn.h"
 
 #include "../include/rom/rom_kinetics.h"
+#include "../include/rom/rom_static.h"
 #include "../include/rom/rom_utils.h"
 
 using namespace dealii;
@@ -179,6 +181,67 @@ int run_tests ()
   // Bifpam solver with FE=1 initialization for SP3
   input_file = "test/2D_biblis_test/biblis_SP3_bifpam.prm";
   test_keff_problem(input_file, 1.02585);
+
+  // SDPN. Nothing else in the suite exercises this approximation. The closure
+  // coefficients of matrix_operators_sdpn.cc are tabulated per moment order and
+  // per SPDN_Type, so each combination needs its own case; above SDP3 there are
+  // no coefficients at all and the solvers now refuse instead of returning nan.
+  input_file = "test/2D_biblis_test/biblis_SDP1.prm";
+  test_keff_problem(input_file, 1.0258625);
+  input_file = "test/2D_biblis_test/biblis_SDP2.prm";
+  test_keff_problem(input_file, 1.0258582);
+  input_file = "test/2D_biblis_test/biblis_SDP3.prm";
+  test_keff_problem(input_file, 1.0258588);
+
+  // The Nazari closure instead of the Damian one.
+  input_file = "test/2D_biblis_test/biblis_SDP2_nazari.prm";
+  test_keff_problem(input_file, 1.0258582);
+
+  // Same SDP3 problem with every block assembled. The off-diagonal blocks are
+  // applied matrix-free by default, so this pins the two paths together.
+  input_file = "test/2D_biblis_test/biblis_SDP3_allocated.prm";
+  test_keff_problem(input_file, 1.0258588);
+
+  // Albedo boundary conditions through the three Matrix_Free_Types. They must
+  // all give the same k-effective: the matrix-free blocks used to apply a
+  // hard-coded factor of 100 in place of Albedo_Factors (the mass blocks) and
+  // to index it per energy group without the Marshak weight (the diagonal
+  // blocks), so they disagreed with the assembled ones and the eigenvalue
+  // solver did not converge at all under the default non_diagonal.
+  const double keff_albedo = 1.0258650;
+  input_file = "test/2D_biblis_test/biblis_SP3_albedo_full_allocated.prm";
+  test_keff_problem(input_file, keff_albedo);
+  input_file = "test/2D_biblis_test/biblis_SP3_albedo_non_diagonal.prm";
+  test_keff_problem(input_file, keff_albedo);
+  input_file = "test/2D_biblis_test/biblis_SP3_albedo_full_matrixfree.prm";
+  test_keff_problem(input_file, keff_albedo);
+
+  // The SDPN operators share that boundary code.
+  input_file = "test/2D_biblis_test/biblis_SDP3_albedo.prm";
+  test_keff_problem(input_file, 1.0258699);
+
+  //
+  //-----------------------------------------------------------------//
+  // TEST 1D_read_xs_file
+  // Type_Perturbation = Read_XS_File: a table of cross sections against time,
+  // interpolated linearly between its entries. The reader used to sit inside a
+  // commented-out block, so the table stayed empty and the transient ran with
+  // the cross sections never perturbed - the power stayed flat at 1.0 and even
+  // a missing Read_XS_Filename went unreported. Material 2 here loses 2% of its
+  // thermal absorption over the first half second, which has to move the power.
+  double power_read_xs[] =
+                             { 9.9873029078e-01, 1.0148957081e+00,
+                               1.0338997645e+00, 1.0547145696e+00,
+                               1.0774118141e+00, 1.1021913018e+00,
+                               1.1292980892e+00, 1.1590216086e+00,
+                               1.1917042108e+00, 1.2277529903e+00,
+                               1.2676551016e+00 };
+  std::vector<double> power_read_xs_file(power_read_xs,
+    power_read_xs + sizeof(power_read_xs) / sizeof(double));
+
+  input_file = "test/1D_read_xs_file/1D_read_xs.prm";
+  test_keff_problem(input_file, 0.982768);
+  test_power_evolution(input_file, power_read_xs_file, 1e-6);
 
   //
   //-----------------------------------------------------------------//
@@ -711,10 +774,64 @@ int run_tests ()
   std::vector<double> power_7_groups_fi_nc(power_7_groups_Fi_nc,
     power_7_groups_Fi_nc + sizeof(power_7_groups_Fi_nc) / sizeof(double));
 
-  //run_test_rom_LUPOD_1();
-  //run_test_rom_LUPOD_2();
-  //input_file = "test/3D_Langenbuch/3D_Langenbuch_rom_rods.prm";
-  //run_test_static_rom(input_file, 3);
+  //
+  // --------------------------------------------------------------- //
+  // ROM, end to end
+  // --------------------------------------------------------------- //
+  // Until now the suite only exercised the basis construction of rom_utils.cc;
+  // nothing ran a reduced model and looked at its answer. ROMStatic solves
+  // N_Test randomly perturbed configurations with both the reduced and the full
+  // model, so these check the reduction itself: group-wise bases reproduce the
+  // full order solve to machine precision on this reactor, which makes the
+  // tolerances below a real assertion rather than a recorded number.
+  // One reduction technique is missing here on purpose: LUPOD_Type = LUPOD
+  // crashes (SIGSEGV group-wise, SIGFPE monolithic), and ROM_Group_Wise =
+  // Monolithic is far less accurate than Group_Wise on the same input.
+  input_file = "test/1D_hom_ROM_static/1D_hom_POD_groupwise.prm";
+  test_rom_static(input_file, 1e-6, 1e-9);
+  input_file = "test/1D_hom_ROM_static/1D_hom_LUPODext_groupwise.prm";
+  test_rom_static(input_file, 1e-6, 1e-9);
+  input_file = "test/1D_hom_ROM_static/1D_hom_SOPT_groupwise.prm";
+  test_rom_static(input_file, 1e-6, 1e-9);
+  input_file = "test/1D_hom_ROM_static/1D_hom_random_groupwise.prm";
+  test_rom_static(input_file, 1e-6, 1e-9);
+  input_file = "test/1D_hom_ROM_static/1D_hom_FEM1_groupwise.prm";
+  test_rom_static(input_file, 1e-6, 1e-9);
+
+  // A second reactor, two groups and FE degree 3.
+  input_file = "test/1D_hom_slab_2g_2cm/1D_hom_ROM.prm";
+  test_rom_static(input_file, 1e-2, 1e-2);
+
+  // The reduced-order transient. Two caveats on the numbers below.
+  //
+  // They are a recorded reference, not a comparison against the full order run:
+  // with the snapshot basis this input asks for, the ROM settles about 3% below
+  // the converged full order power at t = 1 s (1.0260 against 1.0583) and does
+  // not move towards it as N_Snapshots grows from 2 to 9, so this guards
+  // against regressions and does not claim the reduced transient is accurate.
+  //
+  // The tolerance is 1e-3 rather than the 1e-5 the run reproduces on its own,
+  // because the result depends on what ran before it in the same process: this
+  // input gives 1.0005361112 at step 8 when run alone (identically, run after
+  // run) and 1.0005517558 when run from inside the suite, a shift of about
+  // 5e-5 across the whole trajectory with the same 24 steps. Something upstream
+  // of the reduced model carries state between tests; until that is found, the
+  // tolerance sits well above the drift and well below the percent-level move a
+  // real regression would produce.
+  double power_rom[] =
+                         { 1.0000000000e+00, 1.0000077948e+00, 1.0000214392e+00,
+                           1.0000578950e+00, 1.0001003868e+00, 1.0001493419e+00,
+                           1.0002159158e+00, 1.0003225470e+00, 1.0005361112e+00,
+                           1.0009125388e+00, 1.0016191867e+00, 1.0029614875e+00,
+                           1.0043906924e+00, 1.0058463046e+00, 1.0074050466e+00,
+                           1.0090743483e+00, 1.0108814559e+00, 1.0128541722e+00,
+                           1.0150089709e+00, 1.0173598170e+00, 1.0199192823e+00,
+                           1.0226989715e+00, 1.0243486892e+00, 1.0260211494e+00 };
+  std::vector<double> power_rom_langenbuch(power_rom,
+    power_rom + sizeof(power_rom) / sizeof(double));
+
+  input_file = "test/3D_Langenbuch/3D_Langenbuch_rom_rods.prm";
+  test_rom_power_evolution(input_file, power_rom_langenbuch, 1e-3);
   // ---------------------------------------------------------------------//
   std::cout << std::endl;
   std::cout << "  ALL TEST PASSED!" << std::endl;
@@ -1121,9 +1238,101 @@ void test_keff_problem (const std::string &input_file,
     }
   }
   /* ------------------------------------------------------ */
+  /* ------------------------ SDPN ------------------------ */
+  /* ------------------------------------------------------ */
+  else if (transport == "sdpn")
+  {
+    if (dim == 1)
+    {
+      if (fe_degree == 1)
+      {
+        StaticSDPN<1, 1> problem(prm, input_file, false, true);
+        calculated_keff = problem.eigenvalues[0];
+      }
+      else if (fe_degree == 2)
+      {
+        StaticSDPN<1, 2> problem(prm, input_file, false, true);
+        calculated_keff = problem.eigenvalues[0];
+      }
+      else if (fe_degree == 3)
+      {
+        StaticSDPN<1, 3> problem(prm, input_file, false, true);
+        calculated_keff = problem.eigenvalues[0];
+      }
+      else if (fe_degree == 4)
+      {
+        StaticSDPN<1, 4> problem(prm, input_file, false, true);
+        calculated_keff = problem.eigenvalues[0];
+      }
+      else if (fe_degree == 5)
+      {
+        StaticSDPN<1, 5> problem(prm, input_file, false, true);
+        calculated_keff = problem.eigenvalues[0];
+      }
+    }
+    else if (dim == 2)
+    {
+      if (fe_degree == 1)
+      {
+        StaticSDPN<2, 1> problem(prm, input_file, false, true);
+        calculated_keff = problem.eigenvalues[0];
+      }
+      else if (fe_degree == 2)
+      {
+        StaticSDPN<2, 2> problem(prm, input_file, false, true);
+        calculated_keff = problem.eigenvalues[0];
+      }
+      else if (fe_degree == 3)
+      {
+        StaticSDPN<2, 3> problem(prm, input_file, false, true);
+        calculated_keff = problem.eigenvalues[0];
+      }
+      else if (fe_degree == 4)
+      {
+        StaticSDPN<2, 4> problem(prm, input_file, false, true);
+        calculated_keff = problem.eigenvalues[0];
+      }
+      else if (fe_degree == 5)
+      {
+        StaticSDPN<2, 5> problem(prm, input_file, false, true);
+        calculated_keff = problem.eigenvalues[0];
+      }
+    }
+    else
+    {
+      if (fe_degree == 1)
+      {
+        StaticSDPN<3, 1> problem(prm, input_file, false, true);
+        calculated_keff = problem.eigenvalues[0];
+      }
+      else if (fe_degree == 2)
+      {
+        StaticSDPN<3, 2> problem(prm, input_file, false, true);
+        calculated_keff = problem.eigenvalues[0];
+      }
+      else if (fe_degree == 3)
+      {
+        StaticSDPN<3, 3> problem(prm, input_file, false, true);
+        calculated_keff = problem.eigenvalues[0];
+      }
+      else if (fe_degree == 4)
+      {
+        StaticSDPN<3, 4> problem(prm, input_file, false, true);
+        calculated_keff = problem.eigenvalues[0];
+      }
+      else if (fe_degree == 5)
+      {
+        StaticSDPN<3, 5> problem(prm, input_file, false, true);
+        calculated_keff = problem.eigenvalues[0];
+      }
+    }
+  }
+  /* ------------------------------------------------------ */
   /* --------------------- FUll  SPN   -------------------- */
   /* ------------------------------------------------------ */
-  else if (transport == "spn")
+  // This used to test transport == "spn" again, so it was unreachable and a
+  // Full_SPN input was silently solved by StaticSPN instead.
+  else if (transport == "full_spn")
   {
     if (dim == 1)
     {
@@ -1890,283 +2099,118 @@ void run_tests_utils ()
   std::cout << " Passed!" << std::endl;
 }
 
-///**
-// * @brief run_test_static_rom
-// */
-//void run_test_static_rom (
-//  const std::string &input_file,
-//  unsigned int n_tests)
-//{
-//  std::cout << "Testing ROM Static.. " << input_file << " " << std::flush;
-//
-//  ParameterHandler prm;
-//  prm_declare_entries(prm);
-//  AssertRelease(fexists(input_file),
-//    "ERROR!: Input File .prm Does NOT exist\n Use -f input_file.rm  option");
-//  prm.parse_input(input_file);
-//
-//  int dim = prm.get_integer("Dimension");
-//  AssertRelease(dim == 3,
-//    "This test is only implemented for problems of dimension 3.");
-//
-//  int fe_degree = prm.get_integer("FE_Degree");
-//  AssertRelease(fe_degree == 1,
-//    "This test is only implemented for problems of FE Degree 1.");
-//
-//  std::string transport = prm.get("Transport_Appr");
-//  lower_case(transport);
-//  AssertRelease(transport == "diffusion",
-//    "This test is only implemented for diffusion.");
-//
-//  std::string type_per = prm.get("Type_Perturbation");
-//  AssertRelease(type_per == "Rods",
-//    "This test is implemented for Bars Transient");
-//
-//  bool rom = prm.get_bool("ROM_Transient");
-//  AssertRelease(rom, "This test is implemented for ROM Computation");
-//
-//  double rom_eig;
-//  std::vector<double> static_eig(n_tests);
-//  std::vector<double> rom_eigs(n_tests);
-//
-//  StaticDiffusion<3, 1> static_prob(prm, input_file, false, true);
-//  ROMKinetics<3, 1> rom_prob(prm, static_prob, false, true, false);
-//
-//  const double time_step = rom_prob.t_end / n_tests;
-//
-//  rom_prob.snapshots.resize(1);
-//  rom_prob.snapshots[0].resize(n_tests);
-//  for (unsigned int nt = 0; nt < n_tests; nt++)
-//  {
-//    static_prob.perturbation.move_bars(nt * time_step);
-//
-//    // Compute eigenvalues with static_problem
-//    static_prob.assemble_system_lambda();
-//    static_prob.solve_eps();
-//    static_eig[nt] = static_prob.eigenvalues[0];
-//    static_prob.phi[0].compress(VectorOperation::insert);
-//    rom_prob.snapshots[0][nt] = static_prob.phi[0];
-//  }
-//
-//  for (unsigned int nt = 0; nt < n_tests; nt++)
-//  {
-//    LAPACKFullMatrix<double> romT(n_tests);
-//    LAPACKFullMatrix<double> romTM(n_tests);
-//    LAPACKFullMatrix<double> romM(n_tests);
-//
-//    static_prob.perturbation.move_bars(nt * time_step);
-//
-//    // Compute eigenvalues with ROM method
-//    rom_prob.compute_pod_basis_LUPOD_monolithic(rom_prob.snapshots[0]);
-//
-//    // We use the matrices of the static problem because F in ROM is multiplied by (1-beta)
-//    static_prob.assemble_system_lambda();
-//
-//    for (unsigned int b1 = 0; b1 < n_tests; b1++)
-//      for (unsigned int b2 = 0; b2 < n_tests; b2++)
-//      {
-//        romT(b1, b2) = static_prob.T.vmult_dot(rom_prob.snap_basis[b1],
-//          rom_prob.snap_basis[b2]);
-//        romM(b1, b2) = static_prob.F.vmult_dot(rom_prob.snap_basis[b1],
-//          rom_prob.snap_basis[b2]);
-//      }
-//
-//    static_prob.T.clear();
-//    static_prob.F.clear();
-//
-//    romT.invert();
-//    romT.mmult(romTM, romM);
-//    romTM.compute_eigenvalues(true);
-//    for (unsigned int e = 0; e < n_tests; e++)
-//      rom_eigs[e] = romTM.eigenvalue(e).real();
-//    rom_eig = *std::max_element(rom_eigs.begin(), rom_eigs.end());
-//
-//    AssertRelease(std::abs(rom_eig - static_eig[nt]) < 1e-5,
-//      "  Error solving test " + input_file + '\n'
-//      + "  Calculated ROM "
-//      + num_to_str(rom_eig)
-//      + " and calculated Static "
-//      + num_to_str(static_eig[nt])
-//      + '.');
-//  }
-//
-//  std::cout << " Passed!" << std::endl;
-//}
+/**
+ * @brief Run a ROM_Static problem end to end and check the reduced model
+ *        against the full order one.
+ *
+ * This replaces a commented-out run_test_static_rom() that reached inside
+ * ROMKinetics to rebuild a basis by hand. ROMStatic already solves N_Test
+ * randomly perturbed configurations with both models and measures the gap, so
+ * the test only has to assert that the gap stays small.
+ */
+void test_rom_static (const std::string &input_file,
+  const double max_delta_keff_pcm,
+  const double max_rms_phi)
+{
+  std::cout << "ROM sta. " << input_file << " " << std::flush;
+
+  ParameterHandler prm;
+  prm_declare_entries(prm);
+  AssertRelease(fexists(input_file),
+    "ERROR!: Input File .prm Does NOT exist: " + input_file);
+  prm.parse_input(input_file);
+
+  AssertRelease(prm.get_bool("ROM_Static"),
+    "test_rom_static needs ROM_Static = true in " + input_file);
+
+  const int dim = prm.get_integer("Dimension");
+  const int fe_degree = prm.get_integer("FE_Degree");
+  std::string transport = prm.get("Transport_Appr");
+  lower_case(transport);
+  AssertRelease(transport == "diffusion",
+    "test_rom_static handles Transport_Appr = Diffusion, not " + transport);
+  AssertRelease(dim == 1,
+    "test_rom_static is instantiated for dim 1 only");
+
+  double delta_keff_pcm = 0.0, rms_phi_percent = 0.0;
+  if (fe_degree == 1)
+  {
+    StaticDiffusion<1, 1> static_prob(prm, input_file, false, true);
+    ROMStatic<1, 1> rom_prob(prm, static_prob, false, true);
+    delta_keff_pcm = rom_prob.max_delta_keff_pcm;
+    rms_phi_percent = rom_prob.max_rms_phi_percent;
+  }
+  else if (fe_degree == 2)
+  {
+    StaticDiffusion<1, 2> static_prob(prm, input_file, false, true);
+    ROMStatic<1, 2> rom_prob(prm, static_prob, false, true);
+    delta_keff_pcm = rom_prob.max_delta_keff_pcm;
+    rms_phi_percent = rom_prob.max_rms_phi_percent;
+  }
+  else if (fe_degree == 3)
+  {
+    StaticDiffusion<1, 3> static_prob(prm, input_file, false, true);
+    ROMStatic<1, 3> rom_prob(prm, static_prob, false, true);
+    delta_keff_pcm = rom_prob.max_delta_keff_pcm;
+    rms_phi_percent = rom_prob.max_rms_phi_percent;
+  }
+  else
+    AssertRelease(false, "test_rom_static: FE_Degree 1 to 3 only");
+
+  AssertRelease(delta_keff_pcm < max_delta_keff_pcm,
+    "  Error solving test " + input_file + '\n'
+    + "  The ROM k-effective is " + num_to_str(delta_keff_pcm)
+    + " pcm away from the full order one, more than the "
+    + num_to_str(max_delta_keff_pcm) + " pcm allowed.");
+
+  AssertRelease(rms_phi_percent < max_rms_phi,
+    "  Error solving test " + input_file + '\n'
+    + "  The ROM flux is " + num_to_str(rms_phi_percent)
+    + " % away from the full order one, more than the "
+    + num_to_str(max_rms_phi) + " % allowed.");
+
+  std::cout << " Passed!" << std::endl;
+}
 
 /**
- * @brief run_test_rom_LUPOD
- * Test LUPOD Technique
+ * @brief Run a ROM_Transient problem end to end and compare its power against
+ *        a recorded reference.
+ *
+ * Nothing else covers the reduced-order transient: the ROM unit tests only
+ * exercise the basis construction in rom_utils.cc, and the two tests that used
+ * to live here (run_test_rom_LUPOD_1 and _2) were commented out and read
+ * ROMKinetics internals rather than its answer.
  */
-/**
- void run_test_rom_LUPOD_1 ()
- {
- std::string input_file = "test/1D_hom_5cells_mov_prec/1D_5cells_f1_rom_LUPOD.prm";
- std::cout << "Testing ROM LUPOD 1... " << input_file << " " << std::flush;
+void test_rom_power_evolution (const std::string &input_file,
+  const std::vector<double> &ref_power,
+  const double tol)
+{
+  std::cout << "ROM tra. " << input_file << " " << std::flush;
 
- ParameterHandler prm;
- prm_declare_entries(prm);
- AssertRelease(fexists(input_file),
- "ERROR!: Input File .prm Does NOT exist\n Use -f input_file.rm  option");
- prm.parse_input(input_file);
+  ParameterHandler prm;
+  prm_declare_entries(prm);
+  AssertRelease(fexists(input_file),
+    "ERROR!: Input File .prm Does NOT exist: " + input_file);
+  prm.parse_input(input_file);
 
- std::string transport = prm.get("Transport_Appr");
- lower_case(transport);
- AssertRelease(transport == "diffusion",
- "This test is only implemented for diffusion.");
+  AssertRelease(prm.get_bool("ROM_Transient"),
+    "test_rom_power_evolution needs ROM_Transient = true in " + input_file);
 
- int fe_degree = prm.get_integer("FE_Degree");
- AssertRelease(fe_degree == 1, "This test is implemented for FE_Degree==1");
+  const int dim = prm.get_integer("Dimension");
+  const int fe_degree = prm.get_integer("FE_Degree");
+  std::string transport = prm.get("Transport_Appr");
+  lower_case(transport);
+  AssertRelease(transport == "diffusion",
+    "test_rom_power_evolution handles Transport_Appr = Diffusion, not "
+      + transport);
+  AssertRelease(dim == 3 and fe_degree == 1,
+    "test_rom_power_evolution is instantiated for dim 3 and FE_Degree 1 only");
 
- bool rom = prm.get_bool("ROM_Transient");
- AssertRelease(rom, "This test is implemented for ROM Computation");
+  StaticDiffusion<3, 1> static_prob(prm, input_file, false, true);
+  ROMKinetics<3, 1> rom_prob(prm, static_prob, false, true);
 
- StaticDiffusion<1, 1> static_prob(prm, input_file, false, true);
- ROMKinetics<1, 1> rom_prob(prm, static_prob, false, true, true);
- const double tol = 1e-5;
- std::vector<unsigned int> points_reference =
- { 3, 1, 4 };
- std::vector<unsigned int> snaps_reference =
- { 3, 1, 4 };
- std::cout << "rom_prob.snaps" << std::endl;
- print_vector(rom_prob.snaps);
- std::cout << " rom_prob.points" << std::endl;
- print_vector(rom_prob.points);
- std::cout << " rom_prob.epsilon_M " << rom_prob.epsilon_M << std::endl;
- std::cout << " rom_prob.epsilon_N " << rom_prob.epsilon_N << std::endl;
+  assert_vectors_similar(rom_prob.power_vector, ref_power, tol);
 
- assert_vectors_similar(rom_prob.snaps, snaps_reference, tol);
- assert_vectors_similar(rom_prob.points, points_reference, tol);
+  std::cout << " Passed!" << std::endl;
+}
 
- PETScWrappers::MPI::Vector dst0;
- std::vector<std::vector<double> >
- U_red_ref =
- {
- { -7.554602e-01, +4.166607e-01, -5.056419e-01 },
- { -4.931731e-01, -8.696971e-01, +2.018046e-02 },
- { -4.313468e-01, +2.646145e-01, +8.625074e-01 }
- };
-
- // Test Elements
- for (unsigned int i = 0; i < rom_prob.snap_basis_red.size(); ++i)
- for (unsigned int j = 0; j < rom_prob.snap_basis_red[0].size(); ++j)
- {
- AssertRelease(is_similar(U_red_ref[j][i], rom_prob.snap_basis_red[i][j], tol),
- "Error in U_red_ref[" + num_to_str(i) + "]" + "[" + num_to_str(i) + "]");
- }
- // singular_values = { 1.52834, 0.587737, 0.0365, 3.23611e-16}
-
- //Test U_full
- std::vector<std::vector<double> >
- U_full_ref =
- {
- { +1.775534e-17, -9.415731e-17, -2.753979e-15 },
- { -4.931731e-01, -8.696971e-01, +2.018046e-02 },
- { -7.366730e-01, -3.752936e-01, +8.965586e-01 },
- { -7.554602e-01, +4.166607e-01, -5.056419e-01 },
- { -4.313468e-01, +2.646145e-01, +8.625074e-01 },
- { +5.697307e-17, -1.716882e-16, -1.704035e-15 },
- };
-
- // Test Elements
- for (unsigned int i = 0; i < rom_prob.snap_basis.size(); ++i)
- for (unsigned int j = 0; j < rom_prob.snap_basis[0].size(); ++j)
- {
- AssertRelease(is_similar(U_full_ref[j][i], rom_prob.snap_basis[i][j], tol),
- "Error in U_full[" + num_to_str(i) + "]" + "[" + num_to_str(i) + "]");
- }
-
- std::cout << " Passed!" << std::endl;
- }
- */
-
-/**
- * @brief run_test_rom_LUPOD_2
- * Test LUPOD Technique
- */
-/**
- void run_test_rom_LUPOD_2 ()
- {
- std::string input_file = "test/1D_hom_5cells_mov_prec/1D_5cells_f1_rom_LUPOD2.prm";
- std::cout << "Testing ROM LUPOD 2... " << input_file << " " << std::flush;
-
- ParameterHandler prm;
- prm_declare_entries(prm);
- AssertRelease(fexists(input_file),
- "ERROR!: Input File .prm Does NOT exist\n Use -f input_file.rm  option");
- prm.parse_input(input_file);
-
- std::string transport = prm.get("Transport_Appr");
- lower_case(transport);
- AssertRelease(transport == "diffusion",
- "This test is only implemented for diffusion.");
-
- int fe_degree = prm.get_integer("FE_Degree");
- AssertRelease(fe_degree == 2, "This test is implemented for FE_Degree==1");
-
- bool rom = prm.get_bool("ROM_Transient");
- AssertRelease(rom, "This test is implemented for ROM Computation");
-
- StaticDiffusion<1, 2> static_prob(prm, input_file, false, true);
- ROMKinetics<1, 2> rom_prob(prm, static_prob, false, true, true);
- const double tol = 1e-6;
- std::vector<unsigned int> snaps_reference =
- { 1, 2 };
- std::vector<unsigned int> points_reference =
- { 4, 5 };
-
- assert_vectors_similar(rom_prob.snaps, snaps_reference, tol);
- assert_vectors_similar(rom_prob.points, points_reference, tol);
- std::vector<std::vector<double> >
- U_red_ref =
- {
- { -0.729106, -0.684401 },
- { -0.684401, +0.729106 }
- };
-
- // Test Elements
- for (unsigned int i = 0; i < rom_prob.snap_basis_red.size(); ++i)
- for (unsigned int j = 0; j < rom_prob.snap_basis_red[0].size(); ++j)
- {
- AssertRelease(is_similar(U_red_ref[j][i], rom_prob.snap_basis_red[i][j], tol),
- "Error in U_red[" + num_to_str(i) + "]" + "[" + num_to_str(i) + "]");
- }
-
- // Test U_full
- std::vector<std::vector<double> >
- U_full_ref =
- {
- { -0.000000001266899, +0.000000001404289 },
- { -0.588889993842957, -0.762939586299597 },
- { -0.330700849029543, -0.481982160696203 },
- { -0.758143532925241, -0.159583583017522 },
- { -0.729105631228219, -0.684401182429795 },
- { -0.684401182429795, +0.729105631228219 },
- { -0.741655760998246, +0.443931888864489 },
- { -0.375852267581478, +0.439099210411635 },
- { -0.561536596313876, +0.710273354101464 },
- { -0.000000002552288, +0.000000002829072 },
- { -0.180285863103333, +0.163023661494686 },
- };
-
- // Test Elements
- for (unsigned int i = 0; i < rom_prob.snap_basis.size(); ++i)
- for (unsigned int j = 0; j < rom_prob.snap_basis[0].size(); ++j)
- {
- AssertRelease(is_similar(U_full_ref[j][i], rom_prob.snap_basis[i][j], tol),
- "Error in U_full[" + num_to_str(i) + "]" + "[" + num_to_str(i) + "]");
- }
- //singular_values = { 0.740887, 0.337672}
-
- // Test vmult_row
- rom_prob.assemble_matrices();
- PETScWrappers::MPI::BlockVector src(rom_prob.n_groups, rom_prob.comm, rom_prob.n_dofs,
- rom_prob.n_dofs);
- double dst = 0.0;
- src = 1.0; // Set all vector entries to ones
- rom_prob.F.vmult_row(dst, src, 3);
-
- AssertRelease(is_similar(dst, 0.178074, tol), "  Error in vmult_row ");
-
- std::cout << " Passed!" << std::endl;
- }
- */

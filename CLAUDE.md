@@ -57,8 +57,11 @@ export OMP_NUM_THREADS=1     # or: mpirun -n 1 ./femffusion.exe ...
     reads k-effective back from the `.out`. The suite is a single-process binary, so this is
     the only way it exercises the parallel paths; it skips itself if `mpirun` is missing.
   - `chek_output_vector(out_file, headline, values)` — greps a labelled block out of the `.out` file
-  - `run_test_static_rom(prm, n_tests)`, plus pure unit tests `run_tests_utils()` and the
-    ROM/LUPOD tests (`test_POD_groupwise`, `test_LUPOD_extended`, `test_SOPT`, …)
+  - `test_rom_static(prm, max_delta_keff_pcm, max_rms_phi)` — runs a `ROM_Static` problem and
+    asserts the reduced model stays that close to the full-order one it replaces
+  - `test_rom_power_evolution(prm, power_vector, tol)` — `ROM_Transient` end to end
+  - pure unit tests `run_tests_utils()` and the basis-construction tests
+    (`test_POD_groupwise`, `test_LUPOD_extended`, `test_SOPT`, …)
 - **To run a single test case**, run its `.prm` directly and compare by hand:
   `./femffusion.exe -f test/2D_biblis_test/biblis_FE3.prm` — reference numbers live next to the
   call in `src/test.cc`. Temporarily commenting out the rest of `run_tests()` is the only way to
@@ -159,6 +162,35 @@ POD-based reduced order models. `LUPOD_Type` selects the snapshot-reduction tech
 `N_LUPOD_Points` as its knobs; `ROM_Group_Wise` chooses monolithic vs per-energy-group bases.
 `rom_utils.cc` holds the snapshot/basis algorithms (and is what the ROM unit tests exercise).
 
+`ROMStatic` solves `N_Test` randomly perturbed configurations with both the reduced and the full
+model and prints the gap (`Mean/Max Delta Keff` in pcm, `Mean/Max RMS Phi` in %). Those four
+numbers are also members, which is what `test_rom_static()` asserts on. Measured on
+`test/1D_hom_ROM_static/`, 50 tests at a 0.2 perturbation fraction:
+
+| | max Δkeff | max RMS phi |
+|---|---|---|
+| `Group_Wise`, any of POD / LUPOD_ext / SOPT / Random / FEM1 | ~1e-10 pcm | ~1e-13 % |
+| `Monolithic`, POD | 372 pcm | 1.6 % |
+| `Monolithic`, LUPOD_ext | 18136 pcm | 169 % |
+
+So `ROM_Group_Wise = Group_Wise` reproduces the full-order solve to machine precision and is what
+the tests anchor on, while `Monolithic` is much weaker and, with `LUPOD_ext`, produces a flux
+unrelated to the full-order one. Two known holes: `LUPOD_Type = LUPOD` crashes outright (SIGSEGV
+group-wise, SIGFPE inside SLEPc monolithic, whatever `N_LUPOD_Points` is set to), and on
+`3D_Langenbuch_rom_rods.prm` the reduced *transient* settles about 3% below the converged
+full-order power at t = 1 s (1.0260 against 1.0583) and does not approach it as `N_Snapshots`
+grows from 2 to 9 — so `test_rom_power_evolution()` there is a regression guard, not an accuracy
+claim.
+
+One more thing to know before trusting a ROM number: the reduced transient depends on what ran
+before it in the same process. `3D_Langenbuch_rom_rods.prm` gives 1.0005361112 at step 8 when run
+on its own — identically, run after run — and 1.0005517558 when the same binary reaches it through
+`-t`, a shift of about 5e-5 over the whole trajectory with the same 24 adaptive steps. The silent
+flag and the step count are not the cause. Until that state is found, `test_rom_power_evolution()`
+runs at a 1e-3 tolerance. Relatedly, `get_unique_random_integers()` in `rom_utils.cc` used to seed
+from `std::random_device`, so `LUPOD_Type = Random` drew a different basis on every run; it now
+uses the fixed seed that was sitting commented out beside it.
+
 ## Input Files
 
 All configuration goes through deal.II's `ParameterHandler`. **Every parameter must be declared in
@@ -228,6 +260,31 @@ it. Check it with `-print_pin_area true`.
 
 One consequence worth knowing: the option applies to the static diffusion and SPN solves only; combining it with
 `Transient`, `Noise_Calculation` or the ROM modes is refused rather than silently mixing orders.
+
+### Boundary conditions and `Albedo_Factors`
+
+`Boundary_Conditions` takes one entry per boundary: `0` zero flux, `1` zero current, `2` vacuum, and
+`3` and up an albedo boundary whose factor is read from `Albedo_Factors`. **The two solver families
+index and apply that list differently**, and each matrix-free operator has to match the assembled
+one of its own family:
+
+| | `Albedo_Factors` layout | how the factor is applied |
+|---|---|---|
+| Diffusion (and its time/noise/ROM variants) | one entry per energy group and albedo boundary, `[(bc-3)*n_groups + g]` | replaces the `0.5` of a vacuum face |
+| `SPN`, `SDPN` | one entry per albedo boundary, `[bc-3]` | multiplies the Marshak coefficient of the block |
+
+`PoissonOperator::reinit()` takes a `_spn_albedo` flag for exactly this, and `MassOperator`'s
+boundary overload is only ever called by the SPN family. Getting it wrong does not produce a small
+error: the off-diagonal blocks then describe a different operator than the diagonal ones and the
+eigenvalue solver stops converging. The three `Matrix_Free_Type` values must agree to the last
+digit on any albedo case, which is what `biblis_SP3_albedo_*.prm` check.
+
+`SDPN` is implemented for `N_SPN` = 1, 2 and 3 (SDP1, SDP2, SDP3). `N_SPN` is declared up to 7 for
+the SPN solver; above SDP3 the SDPN closure coefficients in `matrix_operators_sdpn.cc` are not
+tabulated, so `StaticSDPN` refuses at input parsing rather than solving with zero-filled tables and
+reporting `keff = nan` with a zero exit status. The Nazari closure at SDP3 is tabulated only for the
+first row of `get_sdpn_u_to_phi_coeff()`, and on 2D BIBLIS it stalls at a residual of 1.4e-5, so the
+suite covers Nazari at SDP2.
 
 ### Time-domain solver
 
@@ -442,7 +499,28 @@ The noise solve appends its convergence to the `.log`, after the block the stati
 Companion files referenced from a `.prm`: `.xsec`/`.xs2g`/`.xml` cross sections
 (`XSECS_Filename`), `.bar` rod movement (`Bar_Filename`), `.prec` precursors (`PREC_Filename`),
 `.dyn.prm` + `.dxs` for noise, `.sta` saved static solution (`STA_Filename` / `Save_Static`),
-`Reinit_File` for saving/loading transient state.
+`Reinit_File` for saving/loading transient state, and `.xs` tabulated cross sections against time
+(`Read_XS_Filename`).
+
+`Type_Perturbation = Read_XS_File` drives a transient from that last one. It is two-group only, and
+the file gives nine values per perturbed material and time, in the order
+`sigma_tr1 sigma_a1 nu_sigma_f1 sigma_f1 sigma_12 sigma_tr2 sigma_a2 nu_sigma_f2 sigma_f2`:
+
+```
+N_Perturbed_Materials 1
+Perturbed_Materials   2
+N_Time_Steps          3
+XSECS
+Time 0.0
+  2   4.67810e-01 1.17659e-02 ... 1.45865e-01
+```
+
+The solver interpolates linearly between consecutive `Time` entries, so the table has to span the
+whole run; a `Time_End` past the last entry is refused rather than silently freezing the last
+value. The reader used to be commented out of `init_transient()`, which made the whole perturbation
+a no-op: the transient ran with unperturbed cross sections, the power stayed flat, and a
+`Read_XS_Filename` pointing at a nonexistent file finished with status 0. `test/1D_read_xs_file/`
+covers it.
 
 ### Command-line overrides
 
