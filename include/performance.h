@@ -13,8 +13,6 @@ using namespace dealii;
  */
 int run_performance_matmult ();
 
-int run_performance_solvers ();
-
 /**
  * @brief
  */

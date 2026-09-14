@@ -410,7 +410,6 @@ int main (int argc,
         Utilities::MPI::MPI_InitFinalize mpi_initialization(argc, argv, 1);
         {
           run_performance_matmult();
-          run_performance_solvers();
           return 0;
         }
       }

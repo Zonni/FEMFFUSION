@@ -315,17 +315,6 @@ int run_performance_matmult ()
   return 0;
 }
 
-int run_performance_solvers ()
-{
-
-  ConditionalOStream cout(std::cout,
-    Utilities::MPI::this_mpi_process(MPI_COMM_WORLD) == 0);
-
-  cout << "PERFORMANCE OF SOLVERS NOT IMPLEMENTED" << std::endl;
-
-  return 0;
-}
-
 /**
  * @brief
  */
