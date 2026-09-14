@@ -502,6 +502,37 @@ Companion files referenced from a `.prm`: `.xsec`/`.xs2g`/`.xml` cross sections
 `Reinit_File` for saving/loading transient state, and `.xs` tabulated cross sections against time
 (`Read_XS_Filename`).
 
+### Perturbation shapes
+
+`Type_Perturbation` says *what* is perturbed and `Perturbation_Function` says *how it moves in
+time*. The second only applies to the material-driven types (`Single_Material`,
+`Flux_Distributed`, `Out_Of_Phase`, `Ramp_Two_Mats`); the others carry their own law.
+
+| `Perturbation_Function` | What it does |
+|---|---|
+| `Constant` (default) | A step: the cross section named by `XS_Name` jumps by `Amplitude` at t > 0 and stays there. `Amplitude` is an absolute increment in the units of that cross section |
+| `Ramp` | Linear, relative to the initial value: up with `Slope_Up` until `Cut_Time`, then down with `Slope_Down` |
+| `Ramp_hex` | The 2D VVER-440 rod ejection and reinsertion. The thermal cross section falls from 0.118870 to 0.016917 over the first second, returns over the second, and is then held. Two groups only, and the endpoints are the benchmark's own absolute values |
+| `Sinus` | A sinusoid at `Frequency`. Two forms: with `XS_Name = all` the whole `Amplitudes` list moves every cross section of one material, otherwise `Amplitude` moves the single named one |
+| `Noise_7g`, `1D_UOX_FA` | The fixed values of their respective noise benchmarks |
+
+`Sinus` with `XS_Name = all` takes `4 * n_groups - 1` amplitudes, listed group by group as
+`Sigma_tr`, `Sigma_a`, `nuSigma_f` and then the scattering into the next group, which the last
+group does not have. For two groups that is the seven-entry layout this perturbation has always
+used, and it now generalises to any number of groups rather than refusing more than two.
+
+Two `Type_Perturbation` values drive the whole reactor rather than a material list:
+
+- `Random_XS` moves seven cross sections of every material (`sigma_r1`, `sigma_r2`, `sigma_s12`,
+  `nu_sigma_f1`, `nu_sigma_f2`, `sigma_tr1`, `sigma_tr2`) by up to `XS_Perturbation_Fraction`,
+  drawn once at the start and then held, so the transient is a randomised step. Two groups only.
+  The seed is fixed, so the same input gives the same reactor twice. This is the same seven and
+  the same bound that `ROMStatic` samples for its test configurations.
+- `Read_XML_File` names the cross sections the reactor *ends* with, in an XML file given by
+  `Read_XML_Filename`, and interpolates linearly to them from the ones it started with over the
+  whole run, so at `Time_End` the state is exactly that file. `3D_Seaborg/blockage/` is the case
+  this exists for.
+
 `Type_Perturbation = Read_XS_File` drives a transient from that last one. It is two-group only, and
 the file gives nine values per perturbed material and time, in the order
 `sigma_tr1 sigma_a1 nu_sigma_f1 sigma_f1 sigma_12 sigma_tr2 sigma_a2 nu_sigma_f2 sigma_f2`:

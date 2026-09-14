@@ -5,6 +5,7 @@
 #include <deal.II/lac/petsc_vector.h>
 
 #include <cmath>
+#include <random>
 #include <algorithm>
 #include <vector>
 #include <map>
@@ -199,6 +200,32 @@ template <int dim>
       verbose_cout << "   Done!" << std::endl;
     }
 
+    // Read_XML_File names the cross sections the reactor ends the transient
+    // with; the run interpolates linearly from the ones it started with. This
+    // reader existed but nothing ever called it, so the perturbation aborted in
+    // update_xsec() for want of a branch.
+    if (type_perturbation == "Read_XML_File")
+    {
+      verbose_cout << "  read_xml_final_file... " << std::flush;
+      std::string read_xml_filename = prm.get("Read_XML_Filename");
+      trim(read_xml_filename);
+      AssertRelease(!read_xml_filename.empty(),
+        "Type_Perturbation = Read_XML_File needs a Read_XML_Filename");
+      read_xml_final_file(read_xml_filename);
+
+      // The final state is reached at the end of the run: there is no separate
+      // parameter for it, and a transient that stopped short of its own final
+      // cross sections would be a strange thing to ask for.
+      xml_end_time = prm.get_double("Time_End");
+      get_double_from_options("-t_end", xml_end_time);
+      AssertRelease(xml_end_time > 0.0,
+        "Type_Perturbation = Read_XML_File needs a positive Time_End");
+      verbose_cout << "   Done!" << std::endl;
+    }
+
+    if (type_perturbation == "Random_XS")
+      get_random_xs();
+
     get_parameters_from_command_line();
   }
 
@@ -262,6 +289,18 @@ template <int dim>
     {
       verbose_cout << "   move_read_xs_file... " << std::flush;
       move_read_xs_file(sim_time);
+      verbose_cout << " Done!" << std::endl;
+    }
+    else if (type_perturbation == "Read_XML_File")
+    {
+      verbose_cout << "   move_read_xml_file... " << std::flush;
+      move_read_xml_file(sim_time);
+      verbose_cout << " Done!" << std::endl;
+    }
+    else if (type_perturbation == "Random_XS")
+    {
+      verbose_cout << "   move_random_xs... " << std::flush;
+      move_random_xs(sim_time);
       verbose_cout << " Done!" << std::endl;
     }
     else
@@ -1007,70 +1046,128 @@ template <int dim>
   {
     const unsigned int n_groups = materials.get_n_groups();
 
-    if (perturbation_function == "Sinus")
+    if (perturbation_function == "Sinus" and xs_pert_name != "all")
     {
-      AssertRelease(n_groups == 2, "Sinus Perturbation only implemented for 2 groups");
+      // One named cross section oscillating about its initial value with
+      // Amplitude and Frequency, in the group given by Group_Changing or in all
+      // of them. This is the form the single-cross-section inputs use; the
+      // branch below, driven by the Amplitudes list, moves every cross section
+      // of a material at once.
+      AssertRelease(xs_pert_name == "sigma_f" or xs_pert_name == "sigma_a",
+        "Sinus perturbation of a single cross section is implemented for "
+        "XS_Name = sigma_f or sigma_a, not " + xs_pert_name);
+      const std::vector<std::vector<double> > &base =
+          (xs_pert_name == "sigma_f") ? init_nu_sigma_f : init_sigma_r;
+
+      const double sin_t = sin(2 * M_PI * frequency * sim_time);
+
+      std::vector<double> new_xsec(n_groups);
+      for (unsigned int nm = 0; nm < mat_chan.size(); nm++)
+      {
+        const unsigned int pert_mat = mat_chan[nm];
+        for (unsigned int ng = 0; ng < n_groups; ng++)
+        {
+          new_xsec[ng] = base[ng][pert_mat];
+          if (group_changing == static_cast<unsigned int>(-1) or ng == group_changing)
+            new_xsec[ng] += xs_amplitude * sin_t;
+        }
+        materials.modify_xsec(xs_pert_name, pert_mat, new_xsec);
+      }
+    }
+    else if (perturbation_function == "Sinus")
+    {
       AssertRelease(group_changing == static_cast<unsigned int>(-1),
         "Sinus Perturbation only implemented for group_changing == -1");
-      AssertRelease(xs_pert_name == "all", "Implemented only for xs_pert_name == all");
       AssertRelease(mat_chan.size() == 1,
         "For Sinus perturbation only one material can be selected");
 
-      unsigned int pert_mat = mat_chan[0];
+      // Amplitudes are listed group by group: for each group its Sigma_tr,
+      // Sigma_a and nuSigma_f, followed by the scattering to the next group for
+      // every group but the last, so 4 * n_groups - 1 entries in all. For two
+      // groups that is the layout this perturbation has always used,
+      //
+      //  0           1        2          3         4          5        6
+      //  Sigma_tr1 Sigma_a1 nuSigma_f1 Sigma_12 Sigma_tr2 Sigma_a2 nuSigma_f2
+      //
+      // and it generalises to any number of groups unchanged.
+      const unsigned int n_amplitudes = 4 * n_groups - 1;
+      AssertRelease(amplitudes.size() == n_amplitudes,
+        "Sinus perturbation needs " + num_to_str(n_amplitudes)
+        + " Amplitudes for " + num_to_str(n_groups) + " energy groups, got "
+        + num_to_str(static_cast<unsigned int>(amplitudes.size())));
 
-      // The order of amplitudes is:
-      //  0             1         2          3           4             5        6
-      // Sigma_tr1   Sigma_a1 nuSigma_f1 Sigma_12     Sigma_tr2    Sigma_a2   nuSigma_f2
+      const unsigned int pert_mat = mat_chan[0];
       const double sin_t = sin(2 * M_PI * frequency * sim_time);
-      double delta_Sigma_r1 = amplitudes[1] + amplitudes[3];
-      double delta_Sigma_r2 = amplitudes[5];
 
-      // only used in SPN >= 3
-      double sigma_t1 = init_sigma_t[0][pert_mat] + amplitudes[0] * sin_t;
-      materials.set_sigma_t(sigma_t1, 0, pert_mat);
-      double sigma_tr1 = init_sigma_tr[0][pert_mat] + amplitudes[0] * sin_t;
-      materials.set_sigma_tr(sigma_tr1, 0, pert_mat);
+      // Index of the first amplitude of group g, and of the scattering out of
+      // it. Each group contributes 4 entries except the last, which has no
+      // group to scatter down into.
+      auto first_of = [](const unsigned int g)
+      { return 4 * g;};
 
-      double sigma_t2 = init_sigma_t[1][pert_mat] + amplitudes[4] * sin_t;
-      materials.set_sigma_t(sigma_t2, 1, pert_mat);
-      double sigma_tr2 = init_sigma_tr[1][pert_mat] + amplitudes[4] * sin_t;
-      materials.set_sigma_tr(sigma_tr2, 1, pert_mat);
+      for (unsigned int g = 0; g < n_groups; g++)
+      {
+        const double d_sigma_tr = amplitudes[first_of(g) + 0];
+        const double d_sigma_a = amplitudes[first_of(g) + 1];
+        const double d_nu_sigma_f = amplitudes[first_of(g) + 2];
+        // Removal is absorption plus whatever scatters out of this group.
+        const double d_sigma_s = (g + 1 < n_groups) ?
+                                 amplitudes[first_of(g) + 3] : 0.0;
 
-      double sigma_r1 = init_sigma_r[0][pert_mat] + delta_Sigma_r1 * sin_t;
-      materials.set_sigma_r(sigma_r1, 0, pert_mat);
-      double sigma_r2 = init_sigma_r[1][pert_mat] + delta_Sigma_r2 * sin_t;
-      materials.set_sigma_r(sigma_r2, 1, pert_mat);
+        // sigma_t and sigma_tr move together; only SPN of order 3 and above
+        // reads sigma_t.
+        materials.set_sigma_t(init_sigma_t[g][pert_mat] + d_sigma_tr * sin_t, g,
+          pert_mat);
+        materials.set_sigma_tr(init_sigma_tr[g][pert_mat] + d_sigma_tr * sin_t,
+          g, pert_mat);
 
-      // Before this function sigma_f and nu_sigma_f has been set to critical values
-      // This way, the  amplitude oscillation is also reduced by keff.
-      // We do not change sigma_f, only nu_sigma_f to not change the postprocess in any way.
-      //sigma_f = init_sigma_f[gr][mat_chan]
-      //        + frac_f * sin_t * init_sigma_f[gr][mat_chan];
-      //materials.set_sigma_f(sigma_f, gr, mat_chan);
-      double nu_sigma_f1 = init_nu_sigma_f[0][pert_mat]
-                           + amplitudes[2] / materials.keff * sin_t;
-      materials.set_nu_sigma_f(nu_sigma_f1, 0, pert_mat);
-      double nu_sigma_f2 = init_nu_sigma_f[1][pert_mat]
-                           + amplitudes[6] / materials.keff * sin_t;
-      materials.set_nu_sigma_f(nu_sigma_f2, 1, pert_mat);
+        materials.set_sigma_r(
+          init_sigma_r[g][pert_mat] + (d_sigma_a + d_sigma_s) * sin_t, g,
+          pert_mat);
 
-      // We only change sigma_s1->2 (the other values of sigma_s are not defined)
-      double sigma_s12 = init_sigma_s[0][1][pert_mat] + amplitudes[3] * sin_t;
-      materials.set_sigma_s(sigma_s12, 0, 1, pert_mat);
+        // Before this function sigma_f and nu_sigma_f have been set to critical
+        // values, so the amplitude of the oscillation is reduced by keff too.
+        // We do not change sigma_f, only nu_sigma_f, to leave the postprocess
+        // untouched.
+        materials.set_nu_sigma_f(
+          init_nu_sigma_f[g][pert_mat] + d_nu_sigma_f / materials.keff * sin_t,
+          g, pert_mat);
+
+        // Only the scattering to the next group is perturbed; the remaining
+        // entries of sigma_s are not defined for these cases.
+        if (g + 1 < n_groups)
+          materials.set_sigma_s(
+            init_sigma_s[g][g + 1][pert_mat] + d_sigma_s * sin_t, g, g + 1,
+            pert_mat);
+      }
     }
 
-    else if (perturbation_function == "Constant") // FIXME + 1e-4 es Normal?? No seria un Step y com el valor Amplitude
+    else if (perturbation_function == "Constant")
     {
-      AssertRelease(false, "Constant perturbation not implemented yet");
-      /*
-       for (unsigned int ng = 0; ng < n_groups; ng++)
-       {
-       if (sim_time > 0.0)
-       new_xsec[ng] = xsec_init[ng][pert_mat] + 1e-4;
-       else
-       new_xsec[ng] = xsec_init[ng][pert_mat];
-       }
-       */
+      // A step: the cross section named by XS_Name jumps by Amplitude at t > 0
+      // and stays there. Amplitude is an absolute increment, the same meaning
+      // it has in the 1D_UOX_FA perturbation, so it carries the units of the
+      // cross section being moved. Either one energy group (Group_Changing) or
+      // all of them, in every perturbed material.
+      AssertRelease(xs_pert_name == "sigma_f" or xs_pert_name == "sigma_a",
+        "Constant perturbation implemented for XS_Name = sigma_f or sigma_a");
+      const std::vector<std::vector<double> > &base =
+          (xs_pert_name == "sigma_f") ? init_nu_sigma_f : init_sigma_r;
+
+      const double step = (sim_time > 0.0) ? xs_amplitude : 0.0;
+
+      std::vector<double> new_xsec(n_groups);
+      for (unsigned int nm = 0; nm < mat_chan.size(); nm++)
+      {
+        const unsigned int pert_mat = mat_chan[nm];
+        for (unsigned int ng = 0; ng < n_groups; ng++)
+        {
+          new_xsec[ng] = base[ng][pert_mat];
+          if (group_changing == static_cast<unsigned int>(-1) or ng == group_changing)
+            new_xsec[ng] += step;
+        }
+        materials.modify_xsec(xs_pert_name, pert_mat, new_xsec);
+      }
     }
     else if (perturbation_function == "Ramp")
     {
@@ -1105,25 +1202,39 @@ template <int dim>
       }
     }
     else if (perturbation_function == "Ramp_hex")
-    // Exact values for ...TODO
     {
-      AssertRelease(false, "Ramp_hex perturbation not implemented yet");
-      /*
-       new_xsec[0] = xsec_init[0][pert_mat];
-       if (sim_time <= 1.0)
-       {
-       new_xsec[1] = 0.118870 * (1 - sim_time) + 0.016917 * sim_time;
-       }
-       else if ((sim_time > 1.0) and sim_time < 2.0)
-       {
-       new_xsec[1] = 0.118870 * (sim_time - 1)
-       + 0.016917 * (2 - sim_time);
-       }
-       else
-       {
-       new_xsec[1] = 0.118870;
-       }
-       */
+      // The 2D VVER-440 rod ejection and reinsertion: the thermal cross section
+      // of the perturbed material falls from its rodded value to its unrodded
+      // one over the first second, goes back over the second, and is then held.
+      // The two endpoint values are the benchmark's own and are absolute, which
+      // is why this perturbation has its own name rather than being a Ramp.
+      AssertRelease(n_groups == 2,
+        "Ramp_hex perturbation is defined for 2 energy groups");
+      AssertRelease(xs_pert_name == "sigma_f" or xs_pert_name == "sigma_a",
+        "Ramp_hex perturbation implemented for XS_Name = sigma_f or sigma_a");
+      const std::vector<std::vector<double> > &base =
+          (xs_pert_name == "sigma_f") ? init_nu_sigma_f : init_sigma_r;
+
+      const double rodded = 0.118870;
+      const double unrodded = 0.016917;
+
+      double thermal;
+      if (sim_time <= 1.0)
+        thermal = rodded * (1.0 - sim_time) + unrodded * sim_time;
+      else if (sim_time < 2.0)
+        thermal = rodded * (sim_time - 1.0) + unrodded * (2.0 - sim_time);
+      else
+        thermal = rodded;
+
+      std::vector<double> new_xsec(n_groups);
+      for (unsigned int nm = 0; nm < mat_chan.size(); nm++)
+      {
+        const unsigned int pert_mat = mat_chan[nm];
+        // The fast group keeps its initial value, only the thermal one moves.
+        new_xsec[0] = base[0][pert_mat];
+        new_xsec[1] = thermal;
+        materials.modify_xsec(xs_pert_name, pert_mat, new_xsec);
+      }
     }
     else if (perturbation_function == "Noise_7g")
     // Exact values for the C5G7 Noise Benchmark in Neutron Noise
@@ -1856,6 +1967,138 @@ template <int dim>
                        << std::endl;
         }
       }
+    }
+  }
+
+/**
+ * @brief Interpolate every cross section from the value it started the
+ *        transient with to the one read by read_xml_final_file().
+ *
+ * The move is linear over the whole run, so at Time_End the reactor sits
+ * exactly on the cross sections of Read_XML_Filename.
+ */
+template <int dim>
+  void Perturbation<dim>::move_read_xml_file (double sim_time)
+  {
+    AssertRelease(!final_sigma_r.empty(),
+      "move_read_xml_file: no final cross sections were read");
+
+    const unsigned int n_groups = materials.get_n_groups();
+    const unsigned int n_mats = materials.get_n_mats();
+    AssertRelease(final_sigma_r[0].size() >= n_mats,
+      "The Read_XML_Filename defines " + num_to_str(
+        static_cast<unsigned int>(final_sigma_r[0].size()))
+      + " materials, fewer than the " + num_to_str(n_mats) + " of the reactor");
+
+    // Clamped so that a step landing a few ulp past Time_End does not
+    // extrapolate past the final state.
+    double frac = sim_time / xml_end_time;
+    frac = std::min(1.0, std::max(0.0, frac));
+
+    verbose_cout << "Update XS towards the final XML...   t= " << sim_time
+                 << ", " << frac << std::endl;
+
+    for (unsigned int mat = 0; mat < n_mats; mat++)
+      for (unsigned int g = 0; g < n_groups; g++)
+      {
+        materials.set_sigma_tr(
+          (1.0 - frac) * init_sigma_tr[g][mat] + frac * final_sigma_tr[g][mat],
+          g, mat);
+        materials.set_sigma_t(
+          (1.0 - frac) * init_sigma_t[g][mat] + frac * final_sigma_t[g][mat], g,
+          mat);
+        materials.set_sigma_r(
+          (1.0 - frac) * init_sigma_r[g][mat] + frac * final_sigma_r[g][mat], g,
+          mat);
+        materials.set_sigma_f(
+          (1.0 - frac) * init_sigma_f[g][mat] + frac * final_sigma_f[g][mat], g,
+          mat);
+
+        // As everywhere else in this file, nu_sigma_f carries the keff of the
+        // critical static solution that started the transient.
+        materials.set_nu_sigma_f(
+          ((1.0 - frac) * init_nu_sigma_f[g][mat]
+           + frac * final_nu_sigma_f[g][mat]) / materials.keff, g, mat);
+
+        for (unsigned int to_g = 0; to_g < n_groups; to_g++)
+          if (g != to_g)
+            materials.set_sigma_s(
+              (1.0 - frac) * init_sigma_s[g][to_g][mat]
+              + frac * final_sigma_s[g][to_g][mat], g, to_g, mat);
+      }
+  }
+
+/**
+ * @brief Draw the single random cross-section perturbation of Random_XS.
+ *
+ * Every material has seven of its cross sections moved by up to
+ * XS_Perturbation_Fraction, the same seven and the same bound that ROMStatic
+ * samples for its test configurations. The draw happens once, here, and is then
+ * held for the whole transient, so the run is a randomised step rather than
+ * noise. The seed is fixed so that the same input gives the same reactor twice.
+ */
+template <int dim>
+  void Perturbation<dim>::get_random_xs ()
+  {
+    const unsigned int n_groups = materials.get_n_groups();
+    AssertRelease(n_groups == 2,
+      "Type_Perturbation = Random_XS is implemented for 2 energy groups");
+
+    const double frac = prm.get_double("XS_Perturbation_Fraction");
+    AssertRelease(frac > 0.0,
+      "Type_Perturbation = Random_XS needs XS_Perturbation_Fraction > 0");
+
+    const unsigned int n_mats = materials.get_n_mats();
+    random_xs.resize(n_mats * 7);
+
+    const unsigned int seed = 19;
+    std::mt19937 gen(seed);
+    std::uniform_real_distribution<double> dist(1.0 - frac, 1.0 + frac);
+
+    for (unsigned int mat = 0; mat < n_mats; mat++)
+    {
+      random_xs[mat * 7 + 0] = init_sigma_r[0][mat] * dist(gen);
+      random_xs[mat * 7 + 1] = init_sigma_r[1][mat] * dist(gen);
+      random_xs[mat * 7 + 2] = init_sigma_s[0][1][mat] * dist(gen);
+      random_xs[mat * 7 + 3] = init_nu_sigma_f[0][mat] * dist(gen);
+      random_xs[mat * 7 + 4] = init_nu_sigma_f[1][mat] * dist(gen);
+      random_xs[mat * 7 + 5] = init_sigma_tr[0][mat] * dist(gen);
+      random_xs[mat * 7 + 6] = init_sigma_tr[1][mat] * dist(gen);
+    }
+
+    verbose_cout << "  Random_XS: " << n_mats
+                 << " materials perturbed by up to " << frac << std::endl;
+  }
+
+/**
+ * @brief Apply the draw of get_random_xs() from t > 0 onwards.
+ */
+template <int dim>
+  void Perturbation<dim>::move_random_xs (double sim_time)
+  {
+    AssertRelease(!random_xs.empty(),
+      "move_random_xs: no random perturbation was drawn");
+
+    const unsigned int n_mats = materials.get_n_mats();
+    for (unsigned int mat = 0; mat < n_mats; mat++)
+    {
+      const bool on = (sim_time > 0.0);
+      materials.set_sigma_r(
+        on ? random_xs[mat * 7 + 0] : init_sigma_r[0][mat], 0, mat);
+      materials.set_sigma_r(
+        on ? random_xs[mat * 7 + 1] : init_sigma_r[1][mat], 1, mat);
+      materials.set_sigma_s(
+        on ? random_xs[mat * 7 + 2] : init_sigma_s[0][1][mat], 0, 1, mat);
+      materials.set_nu_sigma_f(
+        (on ? random_xs[mat * 7 + 3] : init_nu_sigma_f[0][mat])
+        / materials.keff, 0, mat);
+      materials.set_nu_sigma_f(
+        (on ? random_xs[mat * 7 + 4] : init_nu_sigma_f[1][mat])
+        / materials.keff, 1, mat);
+      materials.set_sigma_tr(
+        on ? random_xs[mat * 7 + 5] : init_sigma_tr[0][mat], 0, mat);
+      materials.set_sigma_tr(
+        on ? random_xs[mat * 7 + 6] : init_sigma_tr[1][mat], 1, mat);
     }
   }
 

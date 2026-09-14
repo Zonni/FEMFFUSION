@@ -245,6 +245,74 @@ int run_tests ()
 
   //
   //-----------------------------------------------------------------//
+  // TEST 1D_perturbation_functions
+  // The perturbation shapes that used to abort with "not implemented yet" or
+  // "Invalid type of perturbation" and are now real: a step, a randomised step,
+  // and the two forms of the sinusoid.
+
+  // Constant: the cross section named by XS_Name jumps by Amplitude at t > 0.
+  // Material 2 loses 1e-3 of its absorption, so the power climbs.
+  double power_constant[] =
+                              { 9.9999922405e-01, 1.9105648716e+00,
+                                2.5629163975e+00, 3.0228323333e+00,
+                                3.3502678191e+00, 3.5881836277e+00,
+                                3.7659137728e+00, 3.9032504284e+00,
+                                4.0135088900e+00, 4.1056414844e+00,
+                                4.1856669660e+00 };
+  std::vector<double> power_const(power_constant,
+    power_constant + sizeof(power_constant) / sizeof(double));
+  input_file = "test/1D_perturbation_functions/1D_constant.prm";
+  test_keff_problem(input_file, 0.982768);
+  test_power_evolution(input_file, power_const, 1e-6);
+
+  // Random_XS: seven cross sections of every material moved once by up to
+  // XS_Perturbation_Fraction and then held. The draw is seeded, so this is
+  // reproducible.
+  double power_random[] =
+                            { 1.2609121700e+00, 1.1335039535e-01,
+                              2.8862080068e-01, 2.6132176840e-01,
+                              2.6400036648e-01, 2.6206000080e-01,
+                              2.6083537395e-01, 2.5951691617e-01,
+                              2.5823772827e-01, 2.5697343705e-01,
+                              2.5572908791e-01 };
+  std::vector<double> power_rand(power_random,
+    power_random + sizeof(power_random) / sizeof(double));
+  input_file = "test/1D_perturbation_functions/1D_random_xs.prm";
+  test_keff_problem(input_file, 0.982768);
+  test_power_evolution(input_file, power_rand, 1e-6);
+
+  // Sinus driven by Amplitude on one named cross section.
+  double power_sinus_one[] =
+                                { 9.9999922405e-01, 1.0204373754e+00,
+                                  1.0496649225e+00, 1.0843999891e+00,
+                                  1.1239187240e+00, 1.1683721409e+00,
+                                  1.2182595998e+00, 1.2742628916e+00,
+                                  1.3371969542e+00, 1.4079977238e+00,
+                                  1.4877193518e+00 };
+  std::vector<double> power_sin_one(power_sinus_one,
+    power_sinus_one + sizeof(power_sinus_one) / sizeof(double));
+  input_file = "test/1D_perturbation_functions/1D_sinus_one_xs.prm";
+  test_keff_problem(input_file, 0.982768);
+  test_power_evolution(input_file, power_sin_one, 1e-6);
+
+  // Sinus driven by the Amplitudes list over every cross section of a material.
+  // Seven energy groups, so 4 * 7 - 1 = 27 amplitudes; this perturbation used
+  // to refuse anything but two groups.
+  double power_sinus_all[] =
+                                { 9.9999999986e-01, 1.0341214336e+00,
+                                  1.0739076057e+00, 1.1170088721e+00,
+                                  1.1633572892e+00, 1.2130836333e+00,
+                                  1.2663220305e+00, 1.3231831296e+00,
+                                  1.3837408606e+00, 1.4480181659e+00,
+                                  1.5159701326e+00 };
+  std::vector<double> power_sin_all(power_sinus_all,
+    power_sinus_all + sizeof(power_sinus_all) / sizeof(double));
+  input_file = "test/1D_perturbation_functions/1D_sinus_all_7g.prm";
+  test_keff_problem(input_file, 0.837574);
+  test_power_evolution(input_file, power_sin_all, 1e-6);
+
+  //
+  //-----------------------------------------------------------------//
   // TEST 2D_hex_hom
   input_file = "test/2D_hex_hom/2D_hex_zerocurrent.prm";
   test_keff_problem(input_file, 0.626177);

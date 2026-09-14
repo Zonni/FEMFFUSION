@@ -73,6 +73,15 @@ template <int dim>
     std::vector<double> perturbed_times;
     std::vector<unsigned int> perturbed_materials;
 
+    // Perturbation Read_XML_File: the run interpolates from the cross sections
+    // of XSECS_Filename to these, reached at xml_end_time.
+    double xml_end_time;
+
+    // Perturbation Random_XS: one random draw, held for the whole transient.
+    // Laid out as ROMStatic does it, 7 cross sections per material:
+    // sigma_r1, sigma_r2, sigma_s12, nu_sigma_f1, nu_sigma_f2, sigma_tr1, sigma_tr2.
+    std::vector<double> random_xs;
+
     std::vector<unsigned int> materials_vector_init;
     std::vector<std::vector<double>> final_sigma_t, final_sigma_r, final_sigma_f,
         final_nu_sigma_f, final_sigma_tr;
@@ -142,6 +151,15 @@ template <int dim>
     void get_read_xs_file (const std::string &xs_file);
 
     void read_xml_final_file (const std::string &xs_file);
+
+    /** Interpolate towards the cross sections read by read_xml_final_file(). */
+    void move_read_xml_file (double sim_time);
+
+    /** Draw the one random cross section perturbation of Random_XS. */
+    void get_random_xs ();
+
+    /** Hold that perturbation for the rest of the transient. */
+    void move_random_xs (double sim_time);
 
     void restore_indices ();
 
