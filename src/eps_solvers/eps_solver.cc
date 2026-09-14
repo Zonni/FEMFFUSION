@@ -78,6 +78,7 @@ template <int dim, int n_fe_degree>
     init_type = "multilevel-sp1";
     n_groups = L.n_blocks_cols();
     adjoint = false;
+    static_ksp_tol = false;
     to_init = false;
     equations = "diffusion";
     matrixfree_type = L.matrixfree_type;
@@ -278,6 +279,8 @@ template <int dim, int n_fe_degree>
 
     solver.tol_eps = tol_eps;
     solver.tol_ksp = tol_ksp;
+    // Static_KSP_Tolerance was read by every static solver and passed to none.
+    solver.static_ksp_tol = static_ksp_tol;
     tol_ksp_used = tol_ksp;
 
     solver.solve(eigenvalues, phi);

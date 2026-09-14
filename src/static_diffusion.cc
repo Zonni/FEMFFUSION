@@ -89,7 +89,7 @@ template <int dim, int n_fe_degree>
     tol_ksp = prm.get_double("KSP_Tolerance");
     adjoint = prm.get_bool("Adjoint");
     static_ksp_tol = prm.get_bool("Static_KSP_Tolerance");
-    spectral_index = prm.get_bool("Spectral_index");
+    out_to_noise = prm.get_bool("Output_To_Noise");
     matrixfree_type = string_to_enum(prm.get("Matrix_Free_Type"));
     p_init = prm.get_bool("P_Init");
     init_type = "sp1";
@@ -114,9 +114,10 @@ template <int dim, int n_fe_degree>
       "Mapping_Degree > 1 is implemented for the static solve only, not for"
       " Transient, Noise_Calculation or the ROM modes.");
 
-    if (to_init == false)
-      adjoint = true;
-
+    // Adjoint had a pair of leftovers around it: this one forced it on for
+    // every run that was not the FE degree 1 initialisation, and another below
+    // forced it back off. Together they made the input parameter inert. Both
+    // are gone, so Adjoint now means what it says.
     init_adjoint_from_direct = true;
 
     if (modes != "none")
@@ -306,9 +307,9 @@ template <int dim, int n_fe_degree>
       AssertRelease(false, "Unrecognized geo_type: " + geo_type);
 
     // ---------------------------------------------------------------------------------
-
-    adjoint = false;
-
+    // Adjoint used to be forced back to false here, after being read from the
+    // input and after the command line had had its say, so the parameter never
+    // reached the solver.
     // ---------------------------------------------------------------------------------
     type_perturbation = prm.get("Type_Perturbation");
 
@@ -337,6 +338,15 @@ template <int dim, int n_fe_degree>
 
       if (save_static == true)
         save_static_calculation(static_file);
+
+      // Output_To_Noise was read by the SPN and SDPN solvers only, so a
+      // diffusion input asking for it got nothing. The file it wants holds
+      // exactly what save_static_calculation() writes, keff and the flux.
+      if (out_to_noise)
+      {
+        std::string noise_file = out_file + ".sta";
+        save_static_calculation(noise_file);
+      }
     }
 
   }
@@ -520,13 +530,13 @@ template <int dim, int n_fe_degree>
   void StaticDiffusion<dim, n_fe_degree>::get_parameters_from_command_line ()
   {
     // Booleans
+    get_bool_from_options("-out_to_noise", out_to_noise);
     get_bool_from_options("-adjoint", adjoint);
     get_bool_from_options("-mk", adjoint);
     get_bool_from_options("-out_flag", out_flag);
     get_bool_from_options("-print_grid", print_grid_flag);
     get_bool_from_options("-show_eps_convergence", show_eps_convergence);
     get_bool_from_options("-residual_norm", residual_norm);
-    get_bool_from_options("-spectral_index", spectral_index);
     get_bool_from_options("-static_ksp_tol", static_ksp_tol);
     get_bool_from_options("-p_init", p_init);
     get_bool_from_options("-refine_y", refine_y);
@@ -890,6 +900,7 @@ template <int dim, int n_fe_degree>
     solver->out_file = out_file;
     solver->adjoint = adjoint;
     solver->precond_type = precond_type;
+    solver->static_ksp_tol = static_ksp_tol;
 
     solver->solve(eigenvalues, phi);
 
@@ -1146,6 +1157,16 @@ template <int dim, int n_fe_degree>
               "Group " + num_to_str(g + 1)
               + "  axial flux distribution:\n");
         }
+
+        // The adjoint flux goes out as a degree of freedom vector rather than
+        // per assembly: the averaging above is inlined over the direct flux
+        // only. Without this, Adjoint = true computed an adjoint and discarded
+        // it.
+        if (adjoint and eig < phi_adj.size())
+          for (unsigned int g = 0; g < n_groups; ++g)
+            print_vector_in_file(phi_adj[eig].block(g), out_stream,
+              "Group " + num_to_str(g + 1) + " adjoint flux (per dof)\n", true,
+              presicion);
 
         out_stream << "\n\n";
         out_stream.close();

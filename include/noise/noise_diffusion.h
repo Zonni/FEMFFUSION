@@ -147,7 +147,6 @@ template <int dim, int n_fe_degree>
 
     // Solver Options
     double memory_consumption;
-    std::string renumbering;
     std::string pc_complex;
     std::string pc_complex_block;
     double tol_ksp_noise_block;

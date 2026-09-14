@@ -67,11 +67,30 @@ template <int dim, int n_fe_degree>
     // Solver
     show_eps_convergence = not silent;
     solver_type = prm.get("Solver_Type");
-    renumbering = prm.get("Renumbering");
     tol_eps = prm.get_double("EPS_Tolerance");
     tol_ksp = prm.get_double("KSP_Tolerance");
     residual_norm = true;
+    // These are read by the diffusion solver only. Refusing beats accepting
+    // them and quietly solving something else.
+    AssertRelease(prm.get_bool("Adjoint") == false,
+      "Adjoint = true is implemented for Transport_Appr = Diffusion only");
+    AssertRelease(prm.get("Spatial_Modes") == "lambda",
+      "Spatial_Modes = " + prm.get("Spatial_Modes")
+      + " is implemented for Transport_Appr = Diffusion only; this solver"
+        " computes lambda modes");
+    AssertRelease(prm.get_bool("Output_To_Noise") == false,
+      "Output_To_Noise is implemented for Diffusion, SPN and SDPN, not Full_SPN");
     static_ksp_tol = prm.get_bool("Static_KSP_Tolerance");
+    // Precond_Type used to be read by the diffusion solver alone, so an SPN
+    // input asking for one of the others was quietly given gs-cgilu.
+    precond_type = prm.get("Precond_Type");
+    // Full_SPN drives SLEPc's EPS itself, with its own Generalized Davidson and
+    // ILU, so neither of these reaches anything here.
+    AssertRelease(precond_type == "default",
+      "Precond_Type is not used by Transport_Appr = Full_SPN, which runs its"
+      " own SLEPc eigenvalue solver");
+    AssertRelease(static_ksp_tol == false,
+      "Static_KSP_Tolerance is not used by Transport_Appr = Full_SPN");
     matrixfree_type = string_to_enum(prm.get("Matrix_Free_Type"));
     std::string refinement_model = prm.get("Refinement_Model");
     p_init = prm.get_bool("P_Init");
@@ -609,13 +628,14 @@ template <int dim, int n_fe_degree>
 
     // String
     get_string_from_options("-solver_type", solver_type);
-    get_string_from_options("-renumbering", renumbering);
+    // -out_file was honoured by the diffusion solver only.
+    get_string_from_options("-out_file", out_file);
+    get_string_from_options("-precond_type", precond_type);
     get_string_from_options("-init_type", init_type);
 
     // Enums
     get_enum_from_options("-matrixfree_type", matrixfree_type);
 
-    lower_case(renumbering);
     lower_case(solver_type);
     lower_case(init_type);
 

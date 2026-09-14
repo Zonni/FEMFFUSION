@@ -111,8 +111,6 @@ void prm_declare_entries (ParameterHandler &prm)
   prm.declare_entry("Spatial_Modes", "lambda",
     Patterns::Selection("lambda | alpha | gamma"),
     "Type of modes equation: lambda or alpha");
-  prm.declare_entry("PseudoStatic", "false", Patterns::Bool(),
-    "True/false - Make a pseudostatic calculation"); // Static  - Move - Static
 
   // Output
   prm.declare_entry("Output_Filename", "out", Patterns::FileName(),
@@ -129,20 +127,13 @@ void prm_declare_entries (ParameterHandler &prm)
     "True/false - Output static values to noise");
 
   // Time Step
-  // FIXME Check if Time_Step is defined but the Transient==false is not set
+  // Time_Delta and Time_End are declared with the rest of the time domain
+  // options below. Time_Step used to be declared here and read nowhere, and
+  // Time_End was declared twice, the second one silently winning.
   prm.declare_entry("Transient", "false", Patterns::Bool(),
     "True/false - Compute the time-dependent computation");
-  prm.declare_entry("Time_Step", "0.0", Patterns::Double(),
-    "Delta time iteration");
-  prm.declare_entry("Time_End", "0.0", Patterns::Double(),
-    "Final time of computation");
 
   // Solver Options
-  prm.declare_entry("Renumbering", "Reversed_Cuthill_McKee",
-    Patterns::Selection("Cuthill_McKee | Reversed_Cuthill_McKee"
-      " | Minimum_degree | King_Ordering | None"),
-    "Renumbering Type (Cuthill_McKee | Reversed_Cuthill_McKee"
-      " | Minimum_degree | King_Ordering | None)");
   prm.declare_entry("Solver_Type", "bifpam",
     Patterns::Selection(
       "power_it | bifpam | slepc_2g | gd | newton | hybrid"),
@@ -165,8 +156,6 @@ void prm_declare_entries (ParameterHandler &prm)
     "True/false - Use an static tolerance for the associated linear systems");
   prm.declare_entry("Adjoint", "false", Patterns::Bool(),
     "True/false - Do the adjoint problem");
-  prm.declare_entry("Spectral_index", "false", Patterns::Bool(),
-    "True/false - Compute the spectral_index ");
   prm.declare_entry("Matrix_Free_Type", "non_diagonal",
     Patterns::Selection(
       "full_allocated | non_diagonal | full_matrixfree"),
@@ -218,13 +207,8 @@ void prm_declare_entries (ParameterHandler &prm)
     "integrates the precursors exactly over the step");
   prm.declare_entry("Time_Delta", "0.01", Patterns::Double(),
     "Delta time of the iteration");
-  prm.declare_entry("Time_Delta_Updating", "0.0", Patterns::Double(),
-    "Delta time for updating the modes");
   prm.declare_entry("Time_End", "1.0", Patterns::Double(),
     "Final time of the computation");
-  prm.declare_entry("TS_Solver", "petsc",
-    Patterns::Selection("euler | arkode | dealii | petsc"),
-    "TS_Solver defined euler | arkode | dealii | petsc");
   prm.declare_entry("Type_Time_Preconditioner", "fixed",
     Patterns::Selection("fixed | good-broyden | bad-broyden "),
     "Time Preconditioner defined fixed | good-broyden | bad-broyden");
@@ -254,8 +238,6 @@ void prm_declare_entries (ParameterHandler &prm)
     "Cut Time for the ramp perturbation");
   prm.declare_entry("Material_Changing", "", Patterns::Anything(),
     "Material where the instability is inserted");
-  //  prm.declare_entry("Material_Changing_1", "0", Patterns::Integer(),
-  //    "Second Material where the instability is inserted");
   prm.declare_entry("Group_Changing", "0", Patterns::Integer(),
     "Second Material where the instability is inserted");
   prm.declare_entry("XS_Name", "Sigma_f", Patterns::Anything(),

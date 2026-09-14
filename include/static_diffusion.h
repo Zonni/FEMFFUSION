@@ -140,9 +140,9 @@ template <int dim, int n_fe_degree>
     bool adjoint;
     bool init_adjoint_from_direct;
     bool static_ksp_tol;
+    bool out_to_noise;
     bool show_eps_convergence;
     bool residual_norm;
-    bool spectral_index;
     bool p_init;
     bool to_init;
     bool refine_y;

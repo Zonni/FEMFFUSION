@@ -124,6 +124,10 @@ template <int dim, int n_fe_degree>
 
     MatrixFreeType matrixfree_type;
     std::string precond_type;
+
+    /** Hold the within-group tolerance fixed instead of tightening it with the
+     *  outer residual. Only the power iteration acts on it. */
+    bool static_ksp_tol;
     unsigned int n_subkry;
     bool adjoint;
 

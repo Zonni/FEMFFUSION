@@ -210,8 +210,8 @@ template <int dim, int n_fe_degree>
     double tol_eps;
     double tol_ksp;
 
-    std::string renumbering;
     std::string solver_type;
+    std::string precond_type;
 
     std::vector<double> albedo_factors;
     double memory_consumption;

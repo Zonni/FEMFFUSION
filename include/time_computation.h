@@ -220,7 +220,6 @@ template <int dim, int n_fe_degree>
 
     // Solver Options
     double tol_ksp;
-    std::string renumbering;
     std::string time_scheme;
     std::string type_preconditioner;
     std::string initial_preconditioner;

@@ -216,6 +216,15 @@ Main switches:
 | `Transient` / `Noise_Calculation` / `ROM_Transient` / `ROM_Static` | `true`/`false` — pick the downstream solver |
 | `Type_Perturbation` | `Rods`, `Mechanical_Vibration`, `Single_Material`, `Flux_Distributed`, `Out_Of_Phase`, `Ramp_Two_Mats`, `Step_Change_Material`, `AECL`, `Read_XS_File`, `Read_XML_File`, `C5G7-TD1.1`, `Random_XS`, `None` |
 
+Not every parameter reaches every solver, and the ones that cannot now say so rather than being
+accepted and ignored. `Adjoint`, `Spatial_Modes` other than `lambda`, and the adjoint flux output
+are `Diffusion` only; `Output_To_Noise` works for `Diffusion`, `SPN` and `SDPN` but not `Full_SPN`;
+`Precond_Type` and `Static_KSP_Tolerance` mean nothing to `Full_SPN`, which drives SLEPc's `EPS`
+itself with its own Generalized Davidson and ILU. `Static_KSP_Tolerance` only changes the power
+iteration, which is the one solver that tightens its within-group tolerance as the outer residual
+falls; on 2D BIBLIS it costs 7272 inner iterations held fixed against 5328 adaptive, for the same
+k-effective.
+
 `KSP_Tolerance` and `EPS_Tolerance` control different things, and neither has to be larger than the
 other.
 
