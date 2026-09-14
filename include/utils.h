@@ -787,6 +787,14 @@ void copy_to_BlockVector (PETScWrappers::MPI::BlockVector &dst,
   Vec src);
 
 /**
+ * @brief Copy the leading entries of a longer flat vector into a BlockVector,
+ *        for the extended system of the Newton eigenvalue solver.
+ */
+void copy_head_to_BlockVector (
+  PETScWrappers::MPI::BlockVector &dst,
+  Vec src);
+
+/**
  * @brief Copy a  BlockVector<double> to Petsc Vec.
  * Be careful this function involves copy a vector.
  */

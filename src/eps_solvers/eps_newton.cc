@@ -76,8 +76,17 @@ template <int dim, int n_fe_degree>
       m_size_local = n_size_local;
     }
 
-    if (_phi_initial.size() < n_eigenvalues)
-      std::cout << "Newton must need an initial guess" << std::endl;
+    // This used to print "Newton must need an initial guess" and then read
+    // _phi_initial anyway, which segfaulted. Refusing is the only safe answer:
+    // started from random vectors the iteration either fails inside its own
+    // Gram-Schmidt or, worse, converges to something that is not the dominant
+    // eigenvalue and reports success for it (0.0016 instead of 0.33 on
+    // 2D_hom, 0.57 instead of 1.03 on 2D BIBLIS).
+    AssertRelease(_phi_initial.size() >= n_eigenvalues,
+      "Solver_Type = newton needs an initial guess for each eigenvalue. Leave "
+      "P_Init at its default of true so that the FE degree 1 solve provides "
+      "one, or use Solver_Type = hybrid, which starts newton from the block "
+      "solver's result.");
 
     phi_init.resize(n_eigenvalues);
     for (unsigned eig = 0; eig < n_eigenvalues; ++eig)
@@ -1166,7 +1175,10 @@ template <int dim, int n_fe_degree>
 
       //    std::cout<<"NEWTON its: "<<its<<std::endl;
       sumits += its;
-      copy_to_BlockVector(incZ, inc);
+      // inc solves the extended system, so it is n_eigenvalues longer than the
+      // flux: its tail holds the eigenvalue increments, which incZ has no room
+      // for and does not want.
+      copy_head_to_BlockVector(incZ, inc);
 
       V[i] = Z[i];
       V[i].add(-1.0, incZ);

@@ -2522,6 +2522,44 @@ void copy_to_BlockVector (
 }
 
 /**
+ * @brief Copy the leading entries of a longer flat vector into a BlockVector.
+ *
+ * The Newton eigenvalue solver works on an extended system whose unknowns are
+ * the eigenvector followed by the eigenvalues, so the vectors it solves for are
+ * n_eigenvalues longer than the flux they describe. This copies just the flux
+ * part; copy_to_BlockVector() above insists the two match exactly, which is the
+ * right check everywhere else.
+ */
+void copy_head_to_BlockVector (
+  PETScWrappers::MPI::BlockVector &dst,
+  Vec src)
+
+{
+  const double *src_array;
+  VecGetArrayRead(src, &src_array);
+  PetscInt offset = 0;
+  for (unsigned int b = 0; b < dst.n_blocks(); b++)
+  {
+    Vec block = dst.block(b);
+    PetscInt n_local;
+    VecGetLocalSize(block, &n_local);
+    double *dst_array;
+    VecGetArray(block, &dst_array);
+    std::copy(src_array + offset, src_array + offset + n_local, dst_array);
+    VecRestoreArray(block, &dst_array);
+    offset += n_local;
+  }
+  VecRestoreArrayRead(src, &src_array);
+
+  PetscInt n_src;
+  VecGetLocalSize(src, &n_src);
+  AssertRelease(n_src >= offset,
+    "copy_head_to_BlockVector: the source is shorter than the destination");
+
+  return;
+}
+
+/**
  * @brief Copy a  BlockVector<double> to Petsc Vec.
  * Be careful this function involves copy a vector.
  */

@@ -182,6 +182,20 @@ int run_tests ()
   input_file = "test/2D_biblis_test/biblis_SP3_bifpam.prm";
   test_keff_problem(input_file, 1.02585);
 
+  // The newton and hybrid solvers on the same reactor, which also has the
+  // degenerate pair above. Both used to die here: newton with a SIGSEGV when
+  // it had no initial guess, and both of them on a vector length mismatch,
+  // since the Newton system carries the eigenvalues alongside the flux.
+  input_file = "test/2D_biblis_test/biblis_newton.prm";
+  test_keff_problem(input_file, 1.02533);
+  out_file = "test/2D_biblis_test/biblis_newton.out";
+  chek_output_vector(out_file, "The Eigenvalues are:", eigs, eigs.size(), 1e-5);
+
+  input_file = "test/2D_biblis_test/biblis_hybrid.prm";
+  test_keff_problem(input_file, 1.02533);
+  out_file = "test/2D_biblis_test/biblis_hybrid.out";
+  chek_output_vector(out_file, "The Eigenvalues are:", eigs, eigs.size(), 1e-5);
+
   // SDPN. Nothing else in the suite exercises this approximation. The closure
   // coefficients of matrix_operators_sdpn.cc are tabulated per moment order and
   // per SPDN_Type, so each combination needs its own case; above SDP3 there are

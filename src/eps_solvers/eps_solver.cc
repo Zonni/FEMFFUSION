@@ -146,6 +146,18 @@ template <int dim, int n_fe_degree>
     /*
      *  Initialization
      */
+    // newton cannot start from nothing: without a guess it either fails inside
+    // its own Gram-Schmidt or converges to something that is not the dominant
+    // eigenvalue and reports success for it. It is the one solver here that
+    // needs the FE degree 1 initialisation rather than merely benefiting from
+    // it, so ask for it whatever the input said.
+    if (solver_type == "newton" and not p_init and n_fe_degree > 1)
+    {
+      cout << "   newton needs an initial guess; running the FE degree 1"
+              " initialization even though P_Init is false." << std::endl;
+      p_init = true;
+    }
+
     if (p_init and !to_init and n_fe_degree > 1)
     {
       // The transfer runs on serial vectors over the replicated mesh, so every
