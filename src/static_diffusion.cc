@@ -1328,7 +1328,17 @@ template <int dim, int n_fe_degree>
     verbose_cout << "   assembling system " + t_modes + " modes..."
                  << std::flush;
     if (t_modes == "alpha")
+    {
+      // The alpha eigenproblem weighs the flux by 1/v, so it needs neutron
+      // velocities; a cross section file without a Velocity block has none and
+      // this used to walk off the end of an empty table.
+      AssertRelease(materials.has_velocities(),
+        "Spatial_Modes = alpha needs neutron velocities, and none are defined "
+        "in " + xs_file
+        + ". Add a Velocity block to it, the way test/3D_Langenbuch does, or "
+          "use Spatial_Modes = lambda or gamma.");
       assemble_system_alpha();
+    }
     else if (t_modes == "gamma")
       assemble_system_gamma();
     else if (t_modes == "lambda")

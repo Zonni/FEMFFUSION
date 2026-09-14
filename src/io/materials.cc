@@ -211,7 +211,18 @@ double Materials::get_velocity (
   const unsigned int mat,
   const unsigned int group) const
 {
-  AssertIndexRange(mat, velocities_vector.size());
+  // AssertRelease, not the deal.II AssertIndexRange this replaces: that one is
+  // compiled out in Release, which is the only configuration this code runs in,
+  // so asking for a velocity that was never defined read past the end of an
+  // empty table and segfaulted.
+  AssertRelease(!velocities_vector.empty(),
+    "No neutron velocities are defined. They come from the Velocity block of "
+    "the .xsec file, or from the .dyn.prm of a noise run.");
+  AssertRelease(mat < velocities_vector.size(),
+    "No neutron velocity for material " + num_to_str(mat));
+  AssertRelease(group < velocities_vector[mat].size(),
+    "No neutron velocity for energy group " + num_to_str(group));
+
   return velocities_vector[mat][group];
 }
 

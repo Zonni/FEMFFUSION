@@ -150,6 +150,18 @@ class Materials
     const unsigned int group) const;
 
   /**
+   * @brief Whether the cross sections carried neutron velocities.
+   *
+   * They come from the Velocity block of a .xsec file or from the .dyn.prm of
+   * a noise run, so a plain static library has none, and everything that needs
+   * them has to say so rather than read past the end of an empty table.
+   */
+  bool has_velocities () const
+  {
+    return !velocities_vector.empty();
+  }
+
+  /**
    * @brief Get the decay constant lambda (1/s) of a precursor group in a material.
    */
   double get_delayed_decay_constant (
