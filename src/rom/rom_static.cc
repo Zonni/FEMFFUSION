@@ -721,20 +721,23 @@ template <int dim, int n_fe_degree>
 
     if (rom_group_wise == "Monolithic")
     {
-      if (LUPOD_type == "LUPOD")
-      {
-        cout << "   LUPOD ----- MONOLITHIC" << std::endl;
-        compute_LUPOD_basis_monolithic(snapshots, epsilon_M, M_req, epsilon_N,
-          points_per_block, dim_rom, snap_basis_full, snap_basis_red);
-      }
-      else if (LUPOD_type == "LUPOD_ext")
-      {
-        cout << "   LUPOD EXTENDED  ----- MONOLITHIC" << std::endl;
-        cout << "   N_LUPOD_POINTS: " << n_LUPOD_points << std::endl;
-        compute_LUPODext_basis_monolithic(snapshots, epsilon_M, M_req, n_LUPOD_points,
-          points_per_block, dim_rom, snap_basis_full, snap_basis_red);
-      }
-      else if (LUPOD_type == "POD")
+      // The collocation techniques do not have a monolithic form here. The
+      // reduced operator is assembled per block and reduced into an
+      // auxT(n_groups, n_LUPOD_points), so it wants exactly n_LUPOD_points
+      // entries from every block, while a monolithic selection picks its points
+      // from the whole vector and leaves the blocks with whatever share falls
+      // to them. The result is not a small error: monolithic LUPOD_ext lands
+      // 1.8e4 pcm from the full order solve and gets worse as N_Snapshots grows,
+      // and monolithic LUPOD ends in a singular reduced matrix. Use
+      // ROM_Group_Wise = Group_Wise, which selects per block and reproduces the
+      // full order solve to about 1e-10 pcm.
+      AssertRelease(LUPOD_type != "LUPOD" and LUPOD_type != "LUPOD_ext",
+        "LUPOD_Type = " + LUPOD_type
+        + " has no monolithic form: its collocation points must be chosen per"
+          " block to match the reduced operator. Use ROM_Group_Wise ="
+          " Group_Wise, or ROM_Group_Wise = Monolithic with LUPOD_Type = POD.");
+
+      if (LUPOD_type == "POD")
       {
         cout << "   POD ----- MONOLITHIC" << std::endl;
         compute_POD_basis_monolithic(snapshots, epsilon_M, M_req, dim_rom,

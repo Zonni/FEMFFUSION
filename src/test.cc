@@ -887,9 +887,11 @@ int run_tests ()
   // model, so these check the reduction itself: group-wise bases reproduce the
   // full order solve to machine precision on this reactor, which makes the
   // tolerances below a real assertion rather than a recorded number.
-  // Every LUPOD_Type is covered here except through ROM_Group_Wise =
-  // Monolithic, which is far less accurate than Group_Wise on the same input
-  // and, with LUPOD, still produces a singular reduced matrix.
+  // Every LUPOD_Type is covered here, all of them group-wise. The two
+  // collocation techniques are refused with ROM_Group_Wise = Monolithic, whose
+  // point selection cannot match the shape the reduced operator is assembled
+  // in; monolithic POD is fine and simply keeps N_Snapshots modes in total
+  // rather than that many per block.
   input_file = "test/1D_hom_ROM_static/1D_hom_POD_groupwise.prm";
   test_rom_static(input_file, 1e-6, 1e-9);
   input_file = "test/1D_hom_ROM_static/1D_hom_LUPODext_groupwise.prm";

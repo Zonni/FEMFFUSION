@@ -164,22 +164,30 @@ POD-based reduced order models. `LUPOD_Type` selects the snapshot-reduction tech
 
 `ROMStatic` solves `N_Test` randomly perturbed configurations with both the reduced and the full
 model and prints the gap (`Mean/Max Delta Keff` in pcm, `Mean/Max RMS Phi` in %). Those four
-numbers are also members, which is what `test_rom_static()` asserts on. Measured on
-`test/1D_hom_ROM_static/`, 50 tests at a 0.2 perturbation fraction:
+numbers are also members, which is what `test_rom_static()` asserts on.
 
-| | max Δkeff | max RMS phi |
+`ROM_Group_Wise` decides whether the basis is built per energy group or over the whole vector at
+once, and it changes how many modes `N_Snapshots` buys you: group-wise keeps that many modes *per
+block*, monolithic that many in total. Comparing the two at the same `N_Snapshots` therefore
+compares bases of different size. On `test/1D_hom_ROM_static`, 50 tests at a 0.2 perturbation
+fraction, monolithic POD converges perfectly once the basis is large enough:
+
+| `N_Snapshots` | max Δkeff | max RMS phi |
 |---|---|---|
-| `Group_Wise`, any of POD / LUPOD_ext / SOPT / Random / FEM1 | ~1e-10 pcm | ~1e-13 % |
-| `Monolithic`, POD | 372 pcm | 1.6 % |
-| `Monolithic`, LUPOD_ext | 18136 pcm | 169 % |
+| 3 | 372 pcm | 1.6 % |
+| 6 | 1.9e-4 pcm | 6.8e-4 % |
+| 10 | 3.8e-10 pcm | 7.5e-10 % |
 
-So `ROM_Group_Wise = Group_Wise` reproduces the full-order solve to machine precision and is what
-the tests anchor on, while `Monolithic` is much weaker and, with `LUPOD_ext`, produces a flux
-unrelated to the full-order one. `LUPOD_Type = LUPOD` is a collocation method: it builds its basis from the handful of points its
+The collocation techniques are the exception: `LUPOD` and `LUPOD_ext` are **refused** with
+`ROM_Group_Wise = Monolithic` and have to be run group-wise. Their points must be chosen per block
+because `assemble_ROM_matrices()` reduces into an `auxT(n_groups, n_LUPOD_points)` and so wants
+that many entries from every block, while a monolithic selection draws from the whole vector and
+leaves the blocks with whatever share falls to them. Monolithic LUPOD_ext landed 1.8e4 pcm from
+the full order solve and drifted further as `N_Snapshots` grew; monolithic LUPOD ended in a
+singular reduced matrix. `LUPOD_Type = LUPOD` is a collocation method: it builds its basis from the handful of points its
 LU factorisation selects rather than from the whole snapshot, so it is the one technique not
 expected to reproduce the full order solve to machine precision. Group-wise it lands at 1.26 pcm
-and 0.014% on the case above. Monolithic it still ends in a singular reduced matrix, which is the
-same `ROM_Group_Wise = Monolithic` weakness as the table.
+and 0.014% on the case above.
 
 One hole remains: on `3D_Langenbuch_rom_rods.prm` the reduced *transient* settles about 3% below
 the converged full-order power at t = 1 s (1.0260 against 1.0583) and does not approach it as
