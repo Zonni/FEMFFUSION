@@ -1209,8 +1209,8 @@ template <int dim, int n_fe_degree>
     TSSetMaxTime(ts, delta_t);
 
     TSSetTolerances(ts, PETSC_DETERMINE, NULL, tol_time_ksp, NULL); // FIXME
-    std::cout << "tol_time_ksp " << std::scientific << tol_time_ksp << std::fixed
-              << std::endl;
+    verbose_cout << "tol_time_ksp " << std::scientific << tol_time_ksp
+                 << std::fixed << std::endl;
     //    else
     //      TSSetMaxTime(ts, delta_t_petsc);
     //TSSetExactFinalTime(ts, TS_EXACTFINALTIME_INTERPOLATE);
@@ -1243,7 +1243,7 @@ template <int dim, int n_fe_degree>
     VecRestoreArrayRead(coeffs_n, &narray);
     if (std::abs(time_vect.back() - (time_init_upd + delta_t)) > 1e-12)
     {
-      std::cout << "time  " << time_init_upd + delta_t << std::endl; //FIXME
+      verbose_cout << "time  " << time_init_upd + delta_t << std::endl; //FIXME
 
       postprocess_time_step();
       cout << std::setprecision(4) << "   Time:   " << time_init_upd + delta_t

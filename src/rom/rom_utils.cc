@@ -866,15 +866,18 @@ void compute_LUPODext_basis_group_wise (
       S_OPT(S, n_points_per_block, snaps_per_block[b],
         points_per_block[b], b);
 
-      std::cout << "   SOPT Points block " << b << ":  " << std::flush;
-      print_vector(points_per_block[b]);
+      // Debug output of the chosen points, off by default: these are free
+      // functions with no ConditionalOStream to gate them, and they print in
+      // the middle of the test suite output.
+      //std::cout << "   SOPT Points block " << b << ":  " << std::flush;
+      //print_vector(points_per_block[b]);
     }
     else
     {
       AssertRelease(false, "You must select LUPOD or SOPT");
     }
 
-    std::cout << "M_true "   << M_true << std::endl;
+    //std::cout << "M_true "   << M_true << std::endl;
 
     // ---------------------------------------
     // Copy snap_basis_red
@@ -1192,11 +1195,12 @@ void get_unique_random_integers (
   std::vector<unsigned int> values(n_max);
   std::iota(values.begin(), values.end(), 0); // Fill with 0,1,2,...,n_max-1
 
-  // Shuffle the vector
-  //const int seed = 19;
-  //std::mt19937 gen(seed);
-  std::random_device rd;
-  std::mt19937 gen(rd());
+  // Shuffle the vector. The seed is fixed on purpose: seeding from
+  // std::random_device made LUPOD_Type = Random draw different points on every
+  // run, so the same input gave a different reduced basis each time and no test
+  // could pin it down.
+  const unsigned int seed = 19;
+  std::mt19937 gen(seed);
   std::shuffle(values.begin(), values.end(), gen);
 
   // Take the first n_points elements
@@ -1359,7 +1363,7 @@ template <int dim>
 
     // Now you can copy them to a vector if needed
     n_points = unique_vertex_dofs.size();
-    std::cout << "   N_FEM1_POINTS: " << n_points << std::endl;
+    //std::cout << "   N_FEM1_POINTS: " << n_points << std::endl;
     std::vector<unsigned int> points(unique_vertex_dofs.begin(),
       unique_vertex_dofs.end());
 
