@@ -470,7 +470,7 @@ template <int dim, int n_fe_degree>
 
       KSPCreate(comm, &kspLP[np]);
       KSPGetPC(kspLP[np], &pcLP[np]);
-      KSPSetTolerances(kspLP[np], tol_ksp, tol_ksp, PETSC_DEFAULT, 200);
+      KSPSetTolerances(kspLP[np], tol_ksp, 0.0, PETSC_DEFAULT, 200);
       KSPSetType(kspLP[np], KSPCG);
       PCSetType(pcLP[np], PCBJACOBI);
       PCFactorSetShiftType(pcLP[np], MAT_SHIFT_NONZERO);
@@ -817,7 +817,7 @@ template <int dim, int n_fe_degree>
 
       KSPCreate(comm, &kspL[np]);
       KSPGetPC(kspL[np], &pcL[np]);
-      KSPSetTolerances(kspL[np], tol_ksp, tol_ksp, PETSC_DEFAULT, 200);
+      KSPSetTolerances(kspL[np], tol_ksp, 0.0, PETSC_DEFAULT, 200);
       KSPSetType(kspL[np], KSPCG);
       PCSetType(pcL[np], PCBJACOBI);
       PCFactorSetShiftType(pcL[np], MAT_SHIFT_NONZERO);
@@ -1110,7 +1110,7 @@ template <int dim, int n_fe_degree>
     {
       KSPCreate(comm, &ksp);
       KSPGetPC(ksp, &pc);
-      KSPSetTolerances(ksp, tol_ksp, tol_ksp, PETSC_DEFAULT, 3000);
+      KSPSetTolerances(ksp, tol_ksp, 0.0, PETSC_DEFAULT, 3000);
       // FGMRES tolerates an inexact, varying preconditioner, which is what
       // the loose inner block solves make it; -time_ksp_type gmres restores
       // the old outer solver.
@@ -1137,6 +1137,18 @@ template <int dim, int n_fe_degree>
     old_its = its;
     its = 0;
     KSPGetIterationNumber(ksp, &its);
+
+    // Nothing used to check this, so a preconditioner bad enough to exhaust
+    // the iteration cap would let the transient march on with an unconverged
+    // step and no warning at all.
+    KSPConvergedReason reason;
+    KSPGetConvergedReason(ksp, &reason);
+    AssertRelease(reason > 0,
+      "The time step linear solver did not converge at step " + num_to_str(step)
+        + " (PETSc reason " + num_to_str(static_cast<int>(reason))
+        + ", " + num_to_str(its) + " of at most 3000 iterations). "
+          "Try a different Initial_Time_Preconditioner or "
+          "Type_Time_Preconditioner.");
     solver_its.push_back(its);
     cpu_time.push_back(timer.wall_time());
     totalits += its;
@@ -1241,16 +1253,26 @@ template <int dim, int n_fe_degree>
     }
     else if (initial_preconditioner == "diagonal")
     {
-      preconditioner.pc_diagonal_setup();
+      // Built once, like the Gauss-Seidel setup above: these were rebuilt on
+      // every step, which is both wasteful and not comparable with gs-cgilu.
+      if (step == 0 or reinit_step == 0)
+        preconditioner.pc_diagonal_setup();
     }
     else if (initial_preconditioner == "multilevel")
     {
-      preconditioner.pc_multilevel_setup();
+      if (step == 0 or reinit_step == 0)
+        preconditioner.pc_multilevel_setup();
     }
     else if (initial_preconditioner == "chebyshev")
     {
-      preconditioner.pc_chebyshev_setup();
+      if (step == 0 or reinit_step == 0)
+        preconditioner.pc_chebyshev_setup();
     }
+    else
+      AssertRelease(false,
+        "Not a valid Initial_Time_Preconditioner: " + initial_preconditioner
+          + "\n Valid options are gs-cgilu (default), diagonal, multilevel "
+            "and chebyshev.");
 
     /*
      * Setup the type of preconditioners
@@ -1291,7 +1313,7 @@ template <int dim, int n_fe_degree>
 template <int dim, int n_fe_degree>
   void TimeNeutronDiffusion<dim, n_fe_degree>::save_previous_sols ()
   {
-    unsigned int dim_subs = 5;
+    const unsigned int dim_subs = preconditioner.dim_subs;
     if (reinit_step == 0)
     {
       vectors_sols.resize(1);

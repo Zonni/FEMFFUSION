@@ -1375,7 +1375,6 @@ template <int dim, int n_fe_degree>
     KSPGetIterationNumber(ksp, &its);
     total_its += its;
     n_applications++;
-    std::cout << "its" << its << std::endl;
     copy_to_BlockVector(out_coarse, outcoarse_vec);
 
     // Extend the solution

@@ -265,6 +265,71 @@ Backward Euler has the smaller error constant at coarse steps on this transient 
 equal below `dt = 0.02`; the cost per step is the same. `postprocess/langenbuch_scheme_study.py`
 builds this table from the `Time vector` / `Total Power vector` blocks of the `.out` files.
 
+### Time-domain preconditioners
+
+The step is one FGMRES solve on a shell operator, so the preconditioner is the whole cost. Two
+parameters choose it, and both now work in the diffusion and the SPN solver; `TimeNeutronSPN`
+used to hard-code them and silently discard whatever the input asked for.
+
+| Parameter | Options | Meaning |
+|---|---|---|
+| `Initial_Time_Preconditioner` | `gs-cgilu` (default), `diagonal` | The base preconditioner |
+| `Type_Time_Preconditioner` | `fixed` (default), `good-broyden`, `bad-broyden` | A secant correction on top of it |
+
+`gs-cgilu` is one forward block Gauss-Seidel sweep: `n_blocks` block solves with CG and ILU, and
+`n_blocks(n_blocks-1)/2` off-diagonal products. It handles scattering, which is mostly downward
+and so lands in the lower triangle, and discards the upper triangle, which is where the fission
+feedback lives. `diagonal` is a single block-diagonal apply, far cheaper and on its own far
+weaker.
+
+The Broyden options build a low-rank secant correction from a rolling window of previous
+solutions, which is the right shape for a transient because consecutive steps solve nearly the
+same system. `-time_pc_dim_subs` sets the window, default 5. They are what makes the difference:
+
+3D Langenbuch, degree 2, 21.5k unknowns, 200 steps, per step:
+
+| `Type_Time_Preconditioner` | `Initial_Time_Preconditioner` | outer its | solve |
+|---|---|---|---|
+| `fixed` | `gs-cgilu` | 17.0 | 161 ms |
+| `fixed` | `diagonal` | 62.0 | 126 ms |
+| `good-broyden` | `gs-cgilu` | 2.8 | 83 ms |
+| `bad-broyden` | `gs-cgilu` | 3.1 | 65 ms |
+| `good-broyden` | `diagonal` | 4.4 | 28 ms |
+| `bad-broyden` | `diagonal` | 4.2 | 27 ms |
+| `bad-broyden` | `diagonal`, `-time_pc_dim_subs 3` | 5.0 | **22 ms** |
+
+The secant update does more for the iteration count than the base preconditioner does, so the
+best combination pairs it with the *cheapest* base rather than the strongest one: Broyden on the
+diagonal is 7.2x faster per solve than the old default and 3.5x on the whole run. The window is
+a genuine trade: 3 gives more iterations but a cheaper setup and the best wall time, while 8 and
+12 keep cutting iterations (3.9 and 3.6) and lose on setup cost.
+
+None of this carries over to SPN, where the base preconditioner has 14 coupled blocks rather
+than 2. 2D C5G7-TD SP3, 116k unknowns per block, per step:
+
+| `Type_Time_Preconditioner` | outer its | solve |
+|---|---|---|
+| `fixed` | 16.0 | 35.5 s |
+| `bad-broyden` | 14.9 | 39.5 s |
+| `good-broyden` | does not converge in 400 iterations | |
+
+`diagonal` as the base does not converge there either. So the default stays `fixed` with
+`gs-cgilu` for both solvers, and the Broyden pairing is the documented opt-in for diffusion.
+
+One consequence of the tolerances being made honestly relative: the SPN baseline moved from
+29.9 s to 35.5 s per step. Nothing got slower; the old absolute component was letting the outer
+solve stop an iteration early.
+
+`chebyshev` and `multilevel` are declared but refuse at run time. Their Chebyshev smoother sets
+its polynomial interval from an eigenvalue estimate that assumes a symmetric positive definite
+operator; the transient operator is neither, the estimate comes from the real parts of complex
+Ritz values, and the iteration diverges. Before the guard they ran to completion and wrote NaN
+into every power value from the first step.
+
+Both solvers now check `KSPGetConvergedReason` after the step solve. Nothing used to, so a
+preconditioner bad enough to exhaust the iteration cap let the transient continue with an
+unconverged step and no warning.
+
 Solver knobs, all command line only:
 
 | Option | Default | Meaning |

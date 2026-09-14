@@ -13,6 +13,7 @@
 #include "../include/static_spn.h"
 #include "../include/static_full_spn.h"
 #include "../include/time_computation.h"
+#include "../include/time_computation_spn.h"
 
 #include "../include/noise/noise_diffusion.h"
 #include "../include/noise/noise_spn.h"
@@ -476,6 +477,13 @@ int run_tests ()
   input_file = "test/3D_Langenbuch/3D_Langenbuch_ds_rods_mov_be.prm";
   test_power_evolution(input_file, power_langen_be, 1e-4);
 
+  // Same transient again through the Broyden secant update on a diagonal base
+  // preconditioner. A preconditioner cannot change the answer, so this reuses
+  // the reference above; it is here because nothing else exercises either the
+  // Broyden path or Initial_Time_Preconditioner.
+  input_file = "test/3D_Langenbuch/3D_Langenbuch_ds_rods_mov_bb.prm";
+  test_power_evolution(input_file, power_langen, 1e-4);
+
   //TODO IMPLEMENT IT
   // "Test Langenbuch reactor with Out-Of-Phase (sigma_f):"
   /*
@@ -566,6 +574,19 @@ int run_tests ()
 
   input_file = "test/1D_C5G7_3cells/1D_C5G7_all_cte_xsec_din_ix.prm";
   test_power_evolution(input_file, power_7_groups, 1e-8);
+
+  // The only SPN transient in the suite: seven groups, SP3, with the Broyden
+  // preconditioner the SPN solver used to discard.
+  double power_7_groups_Sp3[] =
+                                  { 0.99999999788, 1.0138235555, 1.0287192337,
+                                    1.0441494604,
+                                    1.0601130021, 1.0766344397, 1.0937411667,
+                                    1.1114624634,
+                                    1.1298296061, 1.1488760327, 1.1686375304 };
+  std::vector<double> power_7_groups_sp3(power_7_groups_Sp3,
+    power_7_groups_Sp3 + sizeof(power_7_groups_Sp3) / sizeof(double));
+  input_file = "test/1D_C5G7_3cells/1D_C5G7_sp3_broyden.prm";
+  test_power_evolution(input_file, power_7_groups_sp3, 1e-6);
 
   double power_7_groups_Six[] =
                                   { 1.0000000005, 1.0137762653, 1.0286647111,
@@ -726,7 +747,61 @@ void test_power_evolution (const std::string &input_file,
   lower_case(distributed_time_scheme);
   get_string_from_options("-time_scheme", distributed_time_scheme);
 
-  if (dim == 1)
+  // main() dispatches on Transport_Appr; this harness used to build the
+  // diffusion solver whatever the input said, so an SPN transient would have
+  // been silently run as diffusion and compared against the wrong reference.
+  std::string transport = prm.get("Transport_Appr");
+  lower_case(transport);
+  AssertRelease(transport == "diffusion" or transport == "spn",
+    "test_power_evolution handles Transport_Appr = Diffusion or SPN, not "
+      + transport);
+
+  if (transport == "spn")
+  {
+    if (dim == 1)
+    {
+      if (fe_degree == 1)
+      { StaticSPN<1, 1> sp(prm, input_file, verb, sil, false);
+        TimeNeutronSPN<1, 1> tp(prm, sp, verb, sil); test_power = tp.power_vector; }
+      else if (fe_degree == 2)
+      { StaticSPN<1, 2> sp(prm, input_file, verb, sil, false);
+        TimeNeutronSPN<1, 2> tp(prm, sp, verb, sil); test_power = tp.power_vector; }
+      else if (fe_degree == 3)
+      { StaticSPN<1, 3> sp(prm, input_file, verb, sil, false);
+        TimeNeutronSPN<1, 3> tp(prm, sp, verb, sil); test_power = tp.power_vector; }
+      else
+        AssertRelease(false, "SPN transient test: FE_Degree 1 to 3 only");
+    }
+    else if (dim == 2)
+    {
+      if (fe_degree == 1)
+      { StaticSPN<2, 1> sp(prm, input_file, verb, sil, false);
+        TimeNeutronSPN<2, 1> tp(prm, sp, verb, sil); test_power = tp.power_vector; }
+      else if (fe_degree == 2)
+      { StaticSPN<2, 2> sp(prm, input_file, verb, sil, false);
+        TimeNeutronSPN<2, 2> tp(prm, sp, verb, sil); test_power = tp.power_vector; }
+      else if (fe_degree == 3)
+      { StaticSPN<2, 3> sp(prm, input_file, verb, sil, false);
+        TimeNeutronSPN<2, 3> tp(prm, sp, verb, sil); test_power = tp.power_vector; }
+      else
+        AssertRelease(false, "SPN transient test: FE_Degree 1 to 3 only");
+    }
+    else
+    {
+      if (fe_degree == 1)
+      { StaticSPN<3, 1> sp(prm, input_file, verb, sil, false);
+        TimeNeutronSPN<3, 1> tp(prm, sp, verb, sil); test_power = tp.power_vector; }
+      else if (fe_degree == 2)
+      { StaticSPN<3, 2> sp(prm, input_file, verb, sil, false);
+        TimeNeutronSPN<3, 2> tp(prm, sp, verb, sil); test_power = tp.power_vector; }
+      else if (fe_degree == 3)
+      { StaticSPN<3, 3> sp(prm, input_file, verb, sil, false);
+        TimeNeutronSPN<3, 3> tp(prm, sp, verb, sil); test_power = tp.power_vector; }
+      else
+        AssertRelease(false, "SPN transient test: FE_Degree 1 to 3 only");
+    }
+  }
+  else if (dim == 1)
   {
     if (fe_degree == 1)
     {

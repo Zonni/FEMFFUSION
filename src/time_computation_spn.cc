@@ -120,10 +120,10 @@ template <int dim, int n_fe_degree>
     time_scheme = prm.get("Distributed_Time_Scheme");
     lower_case(time_scheme);
 
-    // Type of preconditioner: "fixed" or "good-broyden" or "bad-broyden"
-    type_preconditioner = "fixed";
-    // Initial preconditioner: "gs-cgilu" or "gs-ilu" or "diagonal "
-    initial_preconditioner = "gs-cgilu";
+    // These used to be hard-coded here, so every Type_Time_Preconditioner and
+    // Initial_Time_Preconditioner an SPN input asked for was silently dropped.
+    type_preconditioner = prm.get("Type_Time_Preconditioner");
+    initial_preconditioner = prm.get("Initial_Time_Preconditioner");
 
     // Solver parameters
     init_delta_t = prm.get_double("Time_Delta");
@@ -747,7 +747,7 @@ template <int dim, int n_fe_degree>
 
       KSPCreate(PETSC_COMM_WORLD, &kspL[np]);
       KSPGetPC(kspL[np], &pcL[np]);
-      KSPSetTolerances(kspL[np], tol_ksp, tol_ksp, PETSC_DEFAULT, 200);
+      KSPSetTolerances(kspL[np], tol_ksp, 0.0, PETSC_DEFAULT, 200);
       KSPSetType(kspL[np], KSPCG);
       PCSetType(pcL[np], PCICC);
       PCFactorSetShiftType(pcL[np], MAT_SHIFT_NONZERO);
@@ -778,7 +778,7 @@ template <int dim, int n_fe_degree>
     {
       KSPCreate(comm, &(ksp_blocks[i]));
       KSPSetType(ksp_blocks[i], KSPCG);
-      KSPSetTolerances(ksp_blocks[i], tol_ksp_block, tol_ksp_block,
+      KSPSetTolerances(ksp_blocks[i], tol_ksp_block, 0.0,
       PETSC_DEFAULT, 50);
       KSPSetOperators(ksp_blocks[i], Tfree.block(i, i), Tfree.block(i, i));
       KSPSetNormType(ksp_blocks[i], KSP_NORM_PRECONDITIONED);
@@ -937,7 +937,7 @@ template <int dim, int n_fe_degree>
       // Setup the solver
       KSPCreate(comm, &ksp);
       KSPGetPC(ksp, &pc);
-      KSPSetTolerances(ksp, tol_ksp, tol_ksp, PETSC_DEFAULT, 400);
+      KSPSetTolerances(ksp, tol_ksp, 0.0, PETSC_DEFAULT, 400);
       KSPSetType(ksp, KSPFGMRES);
       PCSetType(pc, PCSHELL);
       PCShellSetApply(pc, apply_preconditioner_spn<dim, n_fe_degree>);
@@ -960,6 +960,18 @@ template <int dim, int n_fe_degree>
 
     its = 0;
     KSPGetIterationNumber(ksp, &its);
+
+    // Nothing used to check this, so a preconditioner bad enough to exhaust
+    // the iteration cap would let the transient march on with an unconverged
+    // step and no warning at all.
+    KSPConvergedReason reason;
+    KSPGetConvergedReason(ksp, &reason);
+    AssertRelease(reason > 0,
+      "The time step linear solver did not converge at step " + num_to_str(step)
+        + " (PETSc reason " + num_to_str(static_cast<int>(reason))
+        + ", " + num_to_str(its) + " of at most 400 iterations). "
+          "Try a different Initial_Time_Preconditioner or "
+          "Type_Time_Preconditioner.");
     solver_its.push_back(its);
     cpu_time.push_back(timer.wall_time());
     totalits += its;
@@ -1074,38 +1086,43 @@ template <int dim, int n_fe_degree>
     }
     else if (initial_preconditioner == "diagonal")
     {
-      preconditioner.pc_diagonal_setup();
+      // Built once: it depends on the diagonal of an operator whose
+      // coefficients change slowly, and rebuilding it every step made it
+      // impossible to compare against the gated Gauss-Seidel setup.
+      if (step == 0)
+        preconditioner.pc_diagonal_setup();
     }
     else if (initial_preconditioner == "multilevel")
     {
-      preconditioner.pc_multilevel_setup();
+      if (step == 0)
+        preconditioner.pc_multilevel_setup();
     }
+    else
+      AssertRelease(false,
+        "Initial_Time_Preconditioner " + initial_preconditioner
+          + " is not implemented for the SPN time solver. "
+            "Valid options here are gs-cgilu (default), diagonal and multilevel; "
+            "chebyshev exists only in the diffusion time solver.");
 
     /*
      * Setup the type of preconditioners
      */
     preconditioner.initial_preconditioner = initial_preconditioner;
 
-//	if (type_preconditioner == "good-broyden") {
-//		// Save the previous solutions to update the preconditioner
-//		verbose_cout << "Save previous solutions.." << std::endl;
-//		save_previous_sols();
-//		verbose_cout << "Done!" << std::endl;
-//		// Setup the good_broyden preconditioner
-//		verbose_cout << "Setup good broyden preconditioner.." << std::endl;
-//		preconditioner.pc_good_broyden_setup(vectors_sols);
-//		verbose_cout << "Done" << std::endl;
-//	} else if (type_preconditioner == "bad-broyden") {
-//		// Save the previous solutions to update the preconditioner
-//		verbose_cout << "Save previous solutions.." << std::endl;
-//		save_previous_sols();
-//		verbose_cout << "Done!" << std::endl;
-//		// Setup the good_broyden preconditioner
-//		verbose_cout << "Setup bad broyden preconditioner.." << std::endl;
-//		preconditioner.pc_bad_broyden_setup(vectors_sols);
-//		verbose_cout << "Done" << std::endl;
-//	}
-
+    if (type_preconditioner == "good-broyden")
+    {
+      if (its > 0)
+        preconditioner.good_broyden_destroy();
+      save_previous_sols();
+      preconditioner.pc_good_broyden_setup(vectors_sols);
+    }
+    else if (type_preconditioner == "bad-broyden")
+    {
+      if (its > 0)
+        preconditioner.bad_broyden_destroy();
+      save_previous_sols();
+      preconditioner.pc_bad_broyden_setup(vectors_sols);
+    }
   }
 /**
  * @brief postprocess_time_step
@@ -1114,22 +1131,26 @@ template <int dim, int n_fe_degree>
   void TimeNeutronSPN<dim, n_fe_degree>::save_previous_sols ()
   {
 
-    AssertRelease(false, "This is not implemented");
-//	unsigned int dim_subs = 5;
-//	if (step == 0) {
-//		vectors_sols.resize(1);
-//		vectors_sols[step].reinit(phi);
-//		vectors_sols[step] = phi;
-//	} else if (step < dim_subs + 1) {
-//		vectors_sols.resize(step);
-//		vectors_sols[step - 1].reinit(phi);
-//		vectors_sols[step - 1] = phi;
-//	} else {
-//		for (unsigned int s = 0; s < vectors_sols.size() - 1; s++)
-//			vectors_sols[s] = vectors_sols[s + 1];
-//		vectors_sols[vectors_sols.size() - 1] = phi;
-//	}
-
+    // The history holds the full system vector u, not the scalar flux, since
+    // the Broyden setup multiplies these by the whole time operator.
+    if (step == 0)
+    {
+      vectors_sols.resize(1);
+      vectors_sols[0].reinit(u);
+      vectors_sols[0] = u;
+    }
+    else if (step < preconditioner.dim_subs + 1)
+    {
+      vectors_sols.resize(step);
+      vectors_sols[step - 1].reinit(u);
+      vectors_sols[step - 1] = u;
+    }
+    else
+    {
+      for (unsigned int s = 0; s < vectors_sols.size() - 1; s++)
+        vectors_sols[s] = vectors_sols[s + 1];
+      vectors_sols[vectors_sols.size() - 1] = u;
+    }
   }
 
 /**

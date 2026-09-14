@@ -230,8 +230,10 @@ void prm_declare_entries (ParameterHandler &prm)
     "Time Preconditioner defined fixed | good-broyden | bad-broyden");
   prm.declare_entry("Initial_Time_Preconditioner", "gs-cgilu",
     Patterns::Selection("gs-cgilu | diagonal | multilevel | chebyshev"),
-    "Initial_Time_Preconditioner defined gs-cgilu | diagonal | multilevel | chebyshev\n"
-      "(chebyshev is only implemented for the diffusion time solver)");
+    "Base preconditioner of the time solver: gs-cgilu (block Gauss-Seidel with\n"
+      "CG/ILU block solves) or diagonal. multilevel and chebyshev are refused at\n"
+      "run time: their Chebyshev smoother needs a symmetric operator and diverges\n"
+      "on the transient one. Pair either with Type_Time_Preconditioner");
   prm.declare_entry("Print_Time_Dependent_Data", "false", Patterns::Bool(),
     "True/ false - Print Radial Output data each time step");
 

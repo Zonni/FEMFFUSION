@@ -43,6 +43,7 @@ Makefile
 *.eps
 *.vtk
 *.out
+*.out.time
 *.exe
 *.ico
 *.pdf

@@ -162,6 +162,9 @@ template <int dim, int n_fe_degree>
 
     std::vector<PETScWrappers::MPI::BlockVector> phi;
     PETScWrappers::MPI::BlockVector u, E, phi_critic;
+    // Rolling window of previous solutions, the history the Broyden
+    // preconditioners build their secant update from.
+    std::vector<PETScWrappers::MPI::BlockVector> vectors_sols;
     // Work vectors of the shell matrix-vector product, allocated once.
     PETScWrappers::MPI::BlockVector shell_src, shell_dst;
     PETScWrappers::MPI::BlockVector phi_norm;

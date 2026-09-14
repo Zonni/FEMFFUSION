@@ -55,6 +55,7 @@ class Preconditioner {
   void reinit();
 
   // Setup the initial preconditioners
+  void allocate_work_vectors();
   void pc_gs_setup();
   void pc_diagonal_setup();
 
@@ -92,9 +93,6 @@ class Preconditioner {
       PETScWrappers::MPI::BlockVector &out,
       PETScWrappers::MPI::BlockVector &in);
 
-  void apply_pc_gs_ilu(
-      PETScWrappers::MPI::BlockVector &out,
-      PETScWrappers::MPI::BlockVector &in);
 
   void apply_pc_diagonal(
       PETScWrappers::MPI::BlockVector &out,
@@ -125,7 +123,8 @@ class Preconditioner {
     PC_MLFE_Time<dim, n_fe_degree> pc_multilevel;
 
   std::vector<KSP> ksp_blocks;
-  // Work vectors of the shell preconditioner apply, allocated once in pc_gs_setup.
+  // Work vectors of the shell preconditioner apply, allocated once by
+  // allocate_work_vectors() from whichever setup runs first.
   PETScWrappers::MPI::BlockVector pc_src, pc_dst;
   PETScWrappers::MPI::Vector pc_inter, pc_acc;
   std::vector<PC> pc_blocks;
@@ -148,7 +147,6 @@ class Preconditioner {
   PETScWrappers::FullMatrix mat_subspace_vectors;
   PETScWrappers::FullMatrix mat_vecs_AS;
 
-  std::vector<PC> pc_ilu_blocks;
 
   // Diagonal precondtiioner
   DiagonalMatrix<PETScWrappers::MPI::BlockVector> prec_diag;
