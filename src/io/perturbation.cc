@@ -4,6 +4,7 @@
 #include <deal.II/lac/petsc_sparse_matrix.h>
 #include <deal.II/lac/petsc_vector.h>
 
+#include <cmath>
 #include <algorithm>
 #include <vector>
 #include <map>
@@ -173,14 +174,6 @@ template <int dim>
      amplitudes[6] /= materials.keff;
      }
 
-     if (type_perturbation == "Read_XS_File")
-     {
-     verbose_cout << "  get_read_xs_file... " << std::flush;
-     std::string read_xs_filename = prm.get("Read_XS_Filename");
-     get_read_xs_file(read_xs_filename);
-     verbose_cout << "   Done!" << std::endl;
-     }
-
      if (type_perturbation == "Read_XML_File")
      {
      verbose_cout << "  get_read_xs_file... " << std::flush;
@@ -189,6 +182,23 @@ template <int dim>
      verbose_cout << "   Done!" << std::endl;
      }
      */
+
+    // Read the table of cross sections against time. This call used to sit
+    // inside the block above, so perturbed_times stayed empty and
+    // move_read_xs_file() interpolated over nothing: the transient ran to
+    // completion with the cross sections never perturbed, and a missing
+    // Read_XS_Filename went unnoticed.
+    if (type_perturbation == "Read_XS_File")
+    {
+      verbose_cout << "  get_read_xs_file... " << std::flush;
+      std::string read_xs_filename = prm.get("Read_XS_Filename");
+      trim(read_xs_filename);
+      AssertRelease(!read_xs_filename.empty(),
+        "Type_Perturbation = Read_XS_File needs a Read_XS_Filename");
+      get_read_xs_file(read_xs_filename);
+      verbose_cout << "   Done!" << std::endl;
+    }
+
     get_parameters_from_command_line();
   }
 
@@ -1608,12 +1618,21 @@ template <int dim>
   void Perturbation<dim>::get_read_xs_file (const std::string &xs_file)
   {
 // perturbed_xs
-    Assert(fexists(xs_file), ExcMessage("read_xs_file doesn't exist"));
+    // These checks guard user input, so they have to be AssertRelease: the
+    // deal.II Assert they replace is compiled out in Release, which is the only
+    // configuration this code runs in, and a missing or malformed file then
+    // left the tables empty and the transient unperturbed without a word.
+    AssertRelease(fexists(xs_file),
+      "The Read_XS_Filename does not exist: " + xs_file);
     std::ifstream input(xs_file.c_str(), std::ios::in);
     std::string str, keyword;
 // unsigned int mat;
 
-    unsigned int n_perturbed_materials, n_time_steps;
+    // The interpolation below writes both energy groups by hand.
+    AssertRelease(materials.get_n_groups() == 2,
+      "Type_Perturbation = Read_XS_File is implemented for 2 energy groups");
+
+    unsigned int n_perturbed_materials = 0, n_time_steps = 0;
     double dob;
     unsigned int uint;
     const unsigned int n_xsecs = 9;
@@ -1632,8 +1651,8 @@ template <int dim>
       {
         verbose_cout << "    N_Perturbed_Materials " << std::flush;
         iss >> n_perturbed_materials;
-        Assert(!iss.fail(),
-          ExcMessage("It must be defined the number N_Perturbed_Materials!"));
+        AssertRelease(!iss.fail(),
+          "It must be defined the number N_Perturbed_Materials!");
         perturbed_xs.resize(n_perturbed_materials);
         perturbed_materials.resize(n_perturbed_materials);
         verbose_cout << n_perturbed_materials << "   Done! " << std::endl;
@@ -1645,8 +1664,8 @@ template <int dim>
         for (unsigned int i = 0; i < n_perturbed_materials; i++)
         {
           iss >> number;
-          Assert(!iss.fail(),
-            ExcMessage("Enough perturbed_materials must be defined!"));
+          AssertRelease(!iss.fail(),
+            "Enough perturbed_materials must be defined!");
           perturbed_materials[i] = number - 1;
         }
         if (verbose_cout.is_active())
@@ -1658,8 +1677,10 @@ template <int dim>
       {
         verbose_cout << "    N_Time_Steps " << std::flush;
         iss >> n_time_steps;
-        Assert(!iss.fail(),
-          ExcMessage("It must be defined the number N_Time_Steps!"));
+        AssertRelease(!iss.fail(),
+          "It must be defined the number N_Time_Steps!");
+        AssertRelease(n_time_steps > 1,
+          "N_Time_Steps must be at least 2 to interpolate between them");
         verbose_cout << n_time_steps << "   Done! " << std::endl;
         perturbed_times.resize(n_time_steps);
       }
@@ -1684,8 +1705,15 @@ template <int dim>
           AssertRelease(str == "Time", "It is expected a Time");
 
           iss >> dob;
-          Assert(!iss.fail(),
-            ExcMessage("It must be defined the number of materials defined!"));
+          AssertRelease(!iss.fail(), "Every Time entry must carry its time");
+          // The message of an AssertRelease is built whether or not the
+          // condition holds, so perturbed_times[t - 1] cannot appear in it
+          // unless t is known to be positive.
+          if (t > 0)
+            AssertRelease(dob > perturbed_times[t - 1],
+              "The Time entries must be strictly increasing, found "
+              + num_to_str(dob) + " after "
+              + num_to_str(perturbed_times[t - 1]));
           perturbed_times[t] = dob;
           verbose_cout << "      Time " << perturbed_times[t]
                        << std::endl;
@@ -1704,6 +1732,10 @@ template <int dim>
             {
               // sigma_tr1
               iss >> dob;
+              AssertRelease(!iss.fail(),
+                "Every perturbed material needs " + num_to_str(n_xsecs)
+                + " cross sections at time "
+                + num_to_str(perturbed_times[t]));
               perturbed_xs[t][mat][xs] = dob;
             }
             verbose_cout << "      ";
@@ -1713,6 +1745,14 @@ template <int dim>
         }
       }
     }
+
+    // A file that parses but defines nothing would leave move_read_xs_file()
+    // with an empty table, which is exactly the silent no-op this feature used
+    // to be. Say so instead.
+    AssertRelease(!perturbed_times.empty() and !perturbed_materials.empty(),
+      "No perturbation was read from " + xs_file
+      + ": it must define N_Perturbed_Materials, Perturbed_Materials,"
+        " N_Time_Steps and an XSECS block");
   }
 
 /**
@@ -1829,12 +1869,33 @@ template <int dim>
     unsigned int pert_mat;
     double sigma_tr1, sigma_tr2, sigma_a1, sigma_a2;
     double nu_sigma_f1, nu_sigma_f2, sigma_f1, sigma_f2, sigma_12;
-    for (unsigned int st = 0; st < perturbed_times.size(); st++)
-      if (sim_time >= perturbed_times[st]
-          and sim_time < perturbed_times[st + 1])
+
+    // The last tabulated time closes the last interval rather than opening a
+    // new one; the loop used to run to perturbed_times.size() and read one past
+    // the end of the table.
+    AssertRelease(!perturbed_times.empty(),
+      "move_read_xs_file: no cross section table was read");
+
+    // The transient accumulates its time step by step, so landing exactly on
+    // the last tabulated time overshoots it by a few ulp. Allow that much
+    // slack, but not a run that genuinely outlasts the table.
+    const double span = perturbed_times.back() - perturbed_times.front();
+    const double tol = 1e-9 * std::max(1.0, std::abs(span));
+    AssertRelease(
+      sim_time >= perturbed_times.front() - tol
+      and sim_time <= perturbed_times.back() + tol,
+      "The Read_XS_File table covers t = " + num_to_str(perturbed_times.front())
+      + " to " + num_to_str(perturbed_times.back())
+      + ", which does not reach t = " + num_to_str(sim_time));
+
+    for (unsigned int st = 0; st + 1 < perturbed_times.size(); st++)
+      if (sim_time >= perturbed_times[st] - tol
+          and (sim_time < perturbed_times[st + 1]
+               or st + 2 == perturbed_times.size()))
       {
         frac = (sim_time - perturbed_times[st])
                / (perturbed_times[st + 1] - perturbed_times[st]);
+        frac = std::min(1.0, std::max(0.0, frac));
         verbose_cout << "Update XS...   t= " << sim_time << ", " << frac
                      << std::endl;
         for (unsigned int mat = 0; mat < perturbed_materials.size(); mat++)
