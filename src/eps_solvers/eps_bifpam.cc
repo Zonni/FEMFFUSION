@@ -290,27 +290,80 @@ template <int dim, int n_fe_degree>
  * @brief Set the starting subspace, either from the supplied initial vectors
  *        or from a flat guess when none are given.
  */
+namespace
+{
+  /**
+   * @brief A value in (0, 1) determined by a seed and a global index.
+   *
+   * splitmix64, used as a counter-based generator: the value of an entry
+   * depends only on which entry it is, never on how many numbers were drawn
+   * before it. That is what makes a starting vector reproducible both across
+   * runs and across the number of processes the mesh is split over. The range
+   * is the one PetscRandom's default gave, all positive, because the dominant
+   * flux mode is positive and a sign-alternating start can be close enough to
+   * orthogonal to it that a Rayleigh-Ritz step returns nonsense.
+   */
+  inline double random_unit_from_index (const unsigned long seed,
+    const unsigned long index)
+  {
+    unsigned long z = seed * 0x9E3779B97F4A7C15ULL + index + 0x9E3779B97F4A7C15ULL;
+    z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ULL;
+    z = (z ^ (z >> 27)) * 0x94D049BB133111EBULL;
+    z = z ^ (z >> 31);
+    // 53 bits, the mantissa, scaled into (0, 1).
+    return ((z >> 11) + 0.5) * (1.0 / 9007199254740992.0);
+  }
+}
+
 template <int dim, int n_fe_degree>
   void SolverBIFPAM<dim, n_fe_degree>::initialize (
     std::vector<PETScWrappers::MPI::BlockVector>& phi_initial)
   {
     if (init_type == "random" or phi_initial.size() < n_eigenvalues)
     {
-      PetscRandom rnd;
 
       std::vector<PETScWrappers::MPI::BlockVector> phi_sol(n_eigenvalues);
       for (unsigned int neig = 0; neig < n_eigenvalues; neig++)
         phi_sol[neig].reinit(n_blocks, comm, n_size_per_block,
           n_size_per_block_local);
 
+      // Filled from a generator of our own rather than PetscRandom. PETSCRAND
+      // draws from the C library's rand(), which is process-global: left
+      // unseeded the starting vectors depended on how many random numbers the
+      // rest of the process had already drawn, so the same input converged to a
+      // slightly different eigenvector run alone and run from inside the test
+      // suite, and everything built on it moved with it. Reseeding rand() per
+      // vector is no good either, since srand() with nearby seeds returns
+      // sequences close enough to linearly related that the Gram-Schmidt below
+      // refuses them. The counter-based generator above is deterministic, well
+      // separated between vectors, and owes nothing to the rest of the
+      // process.
+      const unsigned long seed_base = 19;
+      const unsigned long seed_stride = 7919;
+
       for (unsigned int eig = 0; eig < n_eigenvalues; ++eig)
       {
         for (unsigned int b = 0; b < n_blocks; ++b)
         {
-          PetscRandomCreate(comm, &rnd);
-          PetscRandomSetType(rnd, PETSCRAND);
-          VecSetRandom(phi_sol[eig].block(b), rnd);
-          PetscRandomDestroy(&rnd);
+          // Each entry is drawn from its own global index rather than from a
+          // running sequence, so the vector is the same however the mesh is
+          // split across ranks. Seeding one generator per rank and walking it
+          // over the locally owned range instead gave every rank the same
+          // numbers, which on a symmetric reactor made the starting vectors
+          // periodic and the run end in nan.
+          const unsigned long seed = seed_base
+                                     + seed_stride * (eig * n_blocks + b);
+
+          PETScWrappers::MPI::Vector &block = phi_sol[eig].block(b);
+          // local_range() rather than locally_owned_elements(): the latter
+          // returns the index set by value, so iterating it directly walks a
+          // temporary that is already destroyed, which fed VecSetValues
+          // indices belonging to another rank and deadlocked the assembly.
+          const std::pair<unsigned int, unsigned int> range =
+              block.local_range();
+          for (unsigned int i = range.first; i < range.second; ++i)
+            block(i) = random_unit_from_index(seed, i);
+          block.compress(VectorOperation::insert);
         }
 
         phi_sol[eig] /= phi_sol[eig].l2_norm();

@@ -135,6 +135,18 @@ operator interface, all of these must be updated together.
 Preconditioners live in `preconditioner.cc` and `pc_multilevel.cc` (a multilevel PC that coarsens
 in FE degree and/or transport order — see `-n_fe_coarse`, `-transport_coarse`, `-pc_coarse`).
 
+`bifpam` starts from random vectors when it is given no initial guess (`-init_type random`, or
+fewer initial vectors than eigenvalues). Those entries now come from a counter-based generator
+keyed on the global index of the entry, so a starting vector is the same run after run and the
+same however many processes the mesh is split over. It used to come from `PetscRandom` with
+`PETSCRAND`, which draws from the process-global `rand()`: unseeded, the vectors depended on how
+many random numbers the rest of the process had already drawn, so a case converged to a slightly
+different eigenvector run alone and run from inside `-t`. On more than one process every rank drew
+the same sequence, which made the starting vector periodic across ranks and ended the run in
+`nan`. Values are all positive, as `PetscRandom`'s were: the dominant flux mode is positive and a
+sign-alternating start can be close enough to orthogonal to it that the Rayleigh-Ritz step returns
+nonsense.
+
 ### I/O layer (`src/io/`)
 
 - `materials.cc` — the `Materials` class, all cross-section I/O and runtime XS modification
