@@ -5,6 +5,7 @@
 #include <deal.II/base/parameter_handler.h>
 #include <math.h>
 #include <cstdlib>
+#include <sys/wait.h>
 
 #include "../include/test.h"
 #include "../include/utils.h"
@@ -1593,15 +1594,32 @@ void test_keff_problem_mpi (const std::string &input_file,
       "\"s/^\\(OMPI_[^=]*\\)=.*/\\1/p;s/^\\(PMIX_[^=]*\\)=.*/\\1/p\"); "
       "do unset \"$v\"; done; ";
 
+  // Under a timeout, because the failure mode these cases exist to catch is a
+  // deadlock: ranks that disagree on how many collectives to call sit in MPI
+  // forever at full CPU, and without this the whole suite would hang there
+  // instead of failing. Every case run here takes seconds, so the limit only
+  // has to be far above that.
+  const unsigned int timeout_seconds = 600;
+
   const std::string log_file = out_file + ".mpirun.log";
   const std::string command = "/bin/sh -c '" + strip_mpi_env
-                              + "exec mpirun --oversubscribe -n "
+                              + "exec timeout -k 10 "
+                              + num_to_str(timeout_seconds)
+                              + " mpirun --oversubscribe -n "
                               + num_to_str(n_procs)
                               + " ./femffusion.exe -f " + input_file
                               + " -out_file " + out_file
                               + " -out_flag false -s' > " + log_file + " 2>&1";
 
   const int status = std::system(command.c_str());
+
+  // timeout(1) reports 124 when it had to kill the child.
+  const int exit_code = WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+  AssertRelease(exit_code != 124,
+    "Run on " + num_to_str(n_procs) + " processes timed out after "
+    + num_to_str(timeout_seconds) + " s for " + input_file
+    + " (deadlock?). See " + log_file);
+
   AssertRelease(status == 0,
     "Run on " + num_to_str(n_procs) + " processes failed for " + input_file
     + ". See " + log_file);

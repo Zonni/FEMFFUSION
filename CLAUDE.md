@@ -55,7 +55,10 @@ export OMP_NUM_THREADS=1     # or: mpirun -n 1 ./femffusion.exe ...
   - `test_noise_problem(prm, l2norm_delta_phi, tol=1e-2)` — frequency-domain noise
   - `test_keff_problem_mpi(prm, keff, n_procs=2, tol=2e-5)` — shells out to `mpirun` and
     reads k-effective back from the `.out`. The suite is a single-process binary, so this is
-    the only way it exercises the parallel paths; it skips itself if `mpirun` is missing.
+    the only way it exercises the parallel paths; it skips itself if `mpirun` is missing. The
+    child runs under `timeout 600`, because the defect these cases catch is a deadlock — ranks
+    that disagree on how many collectives to call spin in MPI forever — and a failure is more
+    use than a hung suite.
   - `chek_output_vector(out_file, headline, values)` — greps a labelled block out of the `.out` file
   - `test_rom_static(prm, max_delta_keff_pcm, max_rms_phi)` — runs a `ROM_Static` problem and
     asserts the reduced model stays that close to the full-order one it replaces
