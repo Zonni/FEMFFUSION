@@ -922,28 +922,28 @@ int run_tests ()
   // not move towards it as N_Snapshots grows from 2 to 9, so this guards
   // against regressions and does not claim the reduced transient is accurate.
   //
-  // The tolerance is 1e-3 rather than the 1e-5 the run reproduces on its own,
-  // because the result depends on what ran before it in the same process: this
-  // input gives 1.0005361112 at step 8 when run alone (identically, run after
-  // run) and 1.0005517558 when run from inside the suite, a shift of about
-  // 5e-5 across the whole trajectory with the same 24 steps. Something upstream
-  // of the reduced model carries state between tests; until that is found, the
-  // tolerance sits well above the drift and well below the percent-level move a
-  // real regression would produce.
+  // The tolerance is tight because the run no longer depends on what ran before
+  // it in the same process. It used to: reached through -t the trajectory drifted
+  // away from the standalone one by 1.6e-5 at step 8 and 1.3e-4 near step 21,
+  // because ROMKinetics::delta_t was never initialised and the first pass of the
+  // run() loop added it to the clock. A fresh process reads zero there and a
+  // process that has already run a hundred problems does not, so the whole
+  // transient was evaluated at shifted times.
   double power_rom[] =
-                         { 1.0000000000e+00, 1.0000077948e+00, 1.0000214392e+00,
-                           1.0000578950e+00, 1.0001003868e+00, 1.0001493419e+00,
-                           1.0002159158e+00, 1.0003225470e+00, 1.0005361112e+00,
-                           1.0009125388e+00, 1.0016191867e+00, 1.0029614875e+00,
-                           1.0043906924e+00, 1.0058463046e+00, 1.0074050466e+00,
-                           1.0090743483e+00, 1.0108814559e+00, 1.0128541722e+00,
-                           1.0150089709e+00, 1.0173598170e+00, 1.0199192823e+00,
-                           1.0226989715e+00, 1.0243486892e+00, 1.0260211494e+00 };
+                         {
+                           1.0000000000e+00, 1.0000078562e+00, 1.0000215474e+00,
+                           1.0000581361e+00, 1.0001008566e+00, 1.0001500321e+00,
+                           1.0002168119e+00, 1.0003234359e+00, 1.0005369730e+00,
+                           1.0009148829e+00, 1.0016193319e+00, 1.0029677287e+00,
+                           1.0044052322e+00, 1.0058681143e+00, 1.0074343249e+00,
+                           1.0091112118e+00, 1.0109259845e+00, 1.0129066552e+00,
+                           1.0150697819e+00, 1.0174294157e+00, 1.0199982247e+00,
+                           1.0227878926e+00, 1.0245132140e+00, 1.0262632657e+00 };
   std::vector<double> power_rom_langenbuch(power_rom,
     power_rom + sizeof(power_rom) / sizeof(double));
 
   input_file = "test/3D_Langenbuch/3D_Langenbuch_rom_rods.prm";
-  test_rom_power_evolution(input_file, power_rom_langenbuch, 1e-3);
+  test_rom_power_evolution(input_file, power_rom_langenbuch, 1e-8);
   // ---------------------------------------------------------------------//
   std::cout << std::endl;
   std::cout << "  ALL TEST PASSED!" << std::endl;

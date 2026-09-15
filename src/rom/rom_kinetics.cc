@@ -149,6 +149,13 @@ template <int dim, int n_fe_degree>
     t_end = prm.get_double("Time_End");
     get_double_from_options("-t_end", t_end);
     time_init_upd = 0.0;
+    // The run() loop advances time_init_upd by the previous interval before it
+    // computes the current one, so the first iteration reads this. It used to
+    // read whatever the memory held: zero on a fresh process, so a run on its
+    // own started at t = 0, and the leftovers of an earlier problem when the
+    // test suite reached this one in the same process, which shifted the whole
+    // trajectory and with it every time the perturbation was evaluated at.
+    delta_t = 0.0;
 
     // Solver parameters
     init_delta_t = prm.get_double("Time_Delta");

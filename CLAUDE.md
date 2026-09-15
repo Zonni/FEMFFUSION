@@ -206,14 +206,17 @@ the converged full-order power at t = 1 s (1.0260 against 1.0583) and does not a
 `N_Snapshots` grows from 2 to 9 — so `test_rom_power_evolution()` there is a regression guard, not
 an accuracy claim.
 
-One more thing to know before trusting a ROM number: the reduced transient depends on what ran
-before it in the same process. `3D_Langenbuch_rom_rods.prm` gives 1.0005361112 at step 8 when run
-on its own — identically, run after run — and 1.0005517558 when the same binary reaches it through
-`-t`, a shift of about 5e-5 over the whole trajectory with the same 24 adaptive steps. The silent
-flag and the step count are not the cause. Until that state is found, `test_rom_power_evolution()`
-runs at a 1e-3 tolerance. Relatedly, `get_unique_random_integers()` in `rom_utils.cc` used to seed
-from `std::random_device`, so `LUPOD_Type = Random` drew a different basis on every run; it now
-uses the fixed seed that was sitting commented out beside it.
+The reduced transient used to depend on what ran before it in the same process:
+`3D_Langenbuch_rom_rods.prm` gave one trajectory run on its own and another when the same binary
+reached it through `-t`, drifting by 1.6e-5 at step 8 and 1.3e-4 near step 21. The cause was
+`ROMKinetics::delta_t`, which the constructor never initialised and the first pass of the `run()`
+loop adds to `time_init_upd` before computing it. A fresh process reads zero there; a process that
+has already run a hundred problems reads their leftovers, and since every recorded time is
+`ts_time + time_init_upd` and the perturbation is evaluated at that time, the whole transient ran
+against a rod in the wrong place. It is initialised now, the two runs agree exactly, and
+`test_rom_power_evolution()` holds them to 1e-8. Relatedly, `get_unique_random_integers()` in
+`rom_utils.cc` used to seed from `std::random_device`, so `LUPOD_Type = Random` drew a different
+basis on every run; it now uses the fixed seed that was sitting commented out beside it.
 
 ## Input Files
 
