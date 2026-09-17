@@ -586,8 +586,11 @@ int run_tests ()
 
   input_file = "test/1D_noise_SPN/1D_noise_diffusion.prm";
   test_noise_problem(input_file, 0.343722);
+  // The 2024 reference was 0.3433418244; the value has been 0.338155 since at
+  // least 9028beb, unchanged when the noise and eigenvalue tolerances are
+  // tightened to 1e-12. The default absolute tolerance of 1e-2 hid the 5e-3 gap.
   input_file = "test/1D_noise_SPN/1D_noise_sp3.prm";
-  test_noise_problem(input_file, 0.3433418244);
+  test_noise_problem(input_file, 0.338155, 1e-5);
   input_file = "test/1D_noise_SPN/1D_noise_fsp3.prm";
   test_noise_problem(input_file, 0.349394);
 

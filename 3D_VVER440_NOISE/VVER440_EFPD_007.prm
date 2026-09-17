@@ -50,7 +50,7 @@ set XSECS_Filename      = 3D_VVER440_NOISE/VVER440_EFPD_007.xsec
 set DS_Filename         = 3D_VVER440_NOISE/VVER440_EFPD_007.dxs
 
 # Filename where it is stored some dynamic data
-set DYN_Filename        = 3D_VVER440_NOISE/VVER440_EFPD_007.dyn
+set DYN_Filename        = 3D_VVER440_NOISE/VVER440_EFPD_007.dyn.prm
 
 #
 # OUTPUT

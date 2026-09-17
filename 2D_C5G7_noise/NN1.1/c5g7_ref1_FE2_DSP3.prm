@@ -65,7 +65,7 @@ set XSECS_Filename      = 2D_C5G7_noise/NN1.1/input.xs.xml
 set DS_Filename         = 2D_C5G7_noise/NN1.1/input.dxs.xml
 
 # Filename where it is stored some dynamic data.
-set DYN_Filename        = 2D_C5G7_noise/NN1.1/c5g7.dyn
+set DYN_Filename        = 2D_C5G7_noise/NN1.1/c5g7.dyn.prm
 
 # Filename where it is stored some dynamic data.
 set PREC_Filename        = 2D_C5G7_noise/NN1.1/c5g7.prec

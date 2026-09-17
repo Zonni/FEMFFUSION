@@ -56,7 +56,7 @@ set Perturbation_Type   = BordersHex
 set DS_Filename         = 2D_VVER1000_vibration/2D_VVER1000.dxs
 
 # Filename where it is stored some dynamic data.
-set DYN_Filename        = 2D_VVER1000_vibration/2D_VVER1000.dyn
+set DYN_Filename        = 2D_VVER1000_vibration/2D_VVER1000.dyn.prm
 
 # Filename where will be written the output
 set Output_Filename     = 2D_VVER1000_vibration/2D_VVER1000_SP1.out
