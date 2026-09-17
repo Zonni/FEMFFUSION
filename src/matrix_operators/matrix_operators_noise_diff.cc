@@ -152,6 +152,26 @@ template <int dim, int n_fe_degree>
   }
 
 /**
+ * @brief Assemble one term of the affine decomposition of A(omega); see the
+ * declaration for the numbering.
+ */
+template <int dim, int n_fe_degree>
+  void NoiseAMatrix<dim, n_fe_degree>::reinit_affine_term (
+    const Materials &materials,
+    const ComplexPerturbation &pert,
+    const std::vector<unsigned int> &boundary_conditions,
+    const std::vector<double> &albedo_factors,
+    const int term)
+  {
+    AssertRelease(term >= 0 and term < 2 + int(materials.get_n_precursors()),
+      "Affine term out of range: " + num_to_str(term));
+
+    affine_term = term;
+    reinit(materials, pert, boundary_conditions, albedo_factors, full_allocated);
+    affine_term = -1;
+  }
+
+/**
  * @Calculate A factor
  */
 template <int dim, int n_fe_degree>
@@ -161,6 +181,40 @@ template <int dim, int n_fe_degree>
     const ComplexPerturbation &pert,
     std::vector<std::vector<complex> > &A_factor)
   {
+
+    if (affine_term >= 0)
+    {
+      const unsigned int n_groups = materials.get_n_groups();
+      for (unsigned int g1 = 0; g1 < n_groups; g1++)
+        for (unsigned int g2 = 0; g2 < n_groups; g2++)
+        {
+          double val = 0.0;
+          if (affine_term == 0)
+          {
+            if (g1 == g2)
+              val = materials.get_sigma_r(g1, mat_id);
+            else
+              val = -materials.get_sigma_s(g2, g1, mat_id);
+            val -= (1 - materials.get_delayed_fraction_sum(mat_id))
+                   * materials.get_prompt_spectra(mat_id, g1)
+                   * materials.get_nu_sigma_f(g2, mat_id);
+          }
+          else if (affine_term == 1)
+          {
+            if (g1 == g2)
+              val = 1.0 / materials.get_velocity(mat_id, g1);
+          }
+          else
+          {
+            const unsigned int p = affine_term - 2;
+            val = -materials.get_delayed_fraction(mat_id, p)
+                  * materials.get_delayed_spectra(mat_id, p, g1)
+                  * materials.get_nu_sigma_f(g2, mat_id);
+          }
+          A_factor[g1][g2] = complex(val, 0.0);
+        }
+      return;
+    }
 
     std::vector<complex> prec_factor(materials.get_n_groups());
     const double omega = pert.get_frequency() * 2 * M_PI;
@@ -701,8 +755,11 @@ template <int dim, int n_fe_degree>
             }
           }
 
+        // Leakage and boundary belong to A_0 only
+        const bool with_leakage = (affine_term <= 0);
         for (unsigned int g = 0; g < materials.get_n_groups(); g++)
-          grad_value[g] = materials.get_diffusion_coefficient(g, mat_id);
+          grad_value[g] = with_leakage ?
+              materials.get_diffusion_coefficient(g, mat_id) : 0.0;
 
         calculate_A_factor(mat_id, materials, pert, A_factor);
 
@@ -715,7 +772,7 @@ template <int dim, int n_fe_degree>
             if (gi == gj)
             {
               cell_A.equ(grad_value[gi], cell_grad, A_factor[gi][gj].real(),
-                cell_val, 1.0, bound[gi]);
+                cell_val, with_leakage ? 1.0 : 0.0, bound[gi]);
               constraints.distribute_local_to_global(cell_A,
                 local_dof_indices,
                 *(this->matrix_blocks_real[gi][gj]));
@@ -788,10 +845,10 @@ template <int dim, int n_fe_degree>
   void NoiseAMatrix<dim, n_fe_degree>::clear ()
   {
 
-    matfree_data.clear();
-    // coeffs.clear();
-
+    // The operators refer to matfree_data, so they go first
     this->TransportMatrixComplexBase<dim, n_fe_degree>::clear();
+
+    matfree_data.clear();
 
     return;
   }
@@ -1354,11 +1411,12 @@ template <int dim, int n_fe_degree>
 template <int dim, int n_fe_degree>
   void NoiseBMatrix<dim, n_fe_degree>::clear ()
   {
+    // The operators refer to matfree_data, so they go first
+    this->MassMatrixComplexBase<dim, n_fe_degree>::clear();
+
     matfree_data.clear();
     coeffs_real.clear();
     coeffs_imag.clear();
-
-    this->MassMatrixComplexBase<dim, n_fe_degree>::clear();
 
     return;
   }

@@ -71,6 +71,7 @@ template <int dim, int n_fe_degree>
       pert(materials, dim, verbose),
       timer(static_problem.timer)
   {
+    timer.restart();
     cout << std::endl;
     cout << "   ---------------------" << std::endl;
     cout << "     NOISE CALCULATION  " << std::endl;

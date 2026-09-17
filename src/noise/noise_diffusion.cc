@@ -48,7 +48,8 @@ template <int dim, int n_fe_degree>
   NoiseDiffusion<dim, n_fe_degree>::NoiseDiffusion (ParameterHandler &prm,
     StaticDiffusion<dim, n_fe_degree> &static_problem,
     const bool verbose,
-    const bool /*silent*/)
+    const bool /*silent*/,
+    const bool run_solve)
   :
       comm(static_problem.comm),
       verbose_cout(static_problem.verbose_cout),
@@ -189,7 +190,8 @@ template <int dim, int n_fe_degree>
     // Get changes in the parameters through the command line
     get_parameters_from_command_line();
 
-    this->run();
+    if (run_solve)
+      this->run();
   }
 
 /**
@@ -282,6 +284,7 @@ template <int dim, int n_fe_degree>
     verbose_cout << " B.vmult ..." << std::flush;
     B.vmult(system_rhs, phi_crit);
     verbose_cout << "  Done!" << std::endl;
+    B.clear();
   }
 
 /**
@@ -365,6 +368,41 @@ template <int dim, int n_fe_degree>
 
     A.clear();
 
+  }
+
+/**
+ * @brief Solve A(freq_hz) dphi = rhs. The operator is assembled at that
+ * frequency and freed again, and the solver is built afresh because its
+ * preconditioner holds on to the blocks of A. Returns the outer iterations.
+ */
+template <int dim, int n_fe_degree>
+  unsigned int NoiseDiffusion<dim, n_fe_degree>::solve_at (
+    const double freq_hz,
+    const PETScWrappers::MPI::BlockVector &rhs,
+    PETScWrappers::MPI::BlockVector &dphi,
+    const MatrixFreeType matrixfree_type)
+  {
+    pert.set_frequency(freq_hz);
+    A.reinit(materials, pert, boundary_conditions, albedo_factors, matrixfree_type);
+
+    Timer timer_solve;
+    timer_solve.start();
+    ComplexSolver<dim, n_fe_degree> complex_solver(A, timer_solve, materials, pert,
+      false);
+    complex_solver.tol_ksp = tol_ksp_noise;
+    complex_solver.pc_complex = pc_complex;
+    complex_solver.pc_oneblock = pc_complex_block;
+    complex_solver.tol_ksp_oneblock = tol_ksp_noise_block;
+    complex_solver.use_fallback_pc_for_one_group();
+
+    // Some preconditioners reorder the right hand side in place
+    PETScWrappers::MPI::BlockVector rhs_copy(rhs);
+    dphi.reinit(n_blocks, comm, n_dofs, n_dofs);
+    complex_solver.solve(rhs_copy, dphi);
+    const unsigned int n_its = complex_solver.n_ksp_iterations;
+
+    A.clear();
+    return n_its;
   }
 
 /**

@@ -63,6 +63,7 @@ export OMP_NUM_THREADS=1     # or: mpirun -n 1 ./femffusion.exe ...
   - `test_rom_static(prm, max_delta_keff_pcm, max_rms_phi)` — runs a `ROM_Static` problem and
     asserts the reduced model stays that close to the full-order one it replaces
   - `test_rom_power_evolution(prm, power_vector, tol)` — `ROM_Transient` end to end
+  - `test_rom_noise(prm, max_rel_error)` — `ROM_Noise` over frequency, plus its affine check
   - pure unit tests `run_tests_utils()` and the basis-construction tests
     (`test_POD_groupwise`, `test_LUPOD_extended`, `test_SOPT`, …)
 - **To run a single test case**, run its `.prm` directly and compare by hand:
@@ -220,6 +221,68 @@ against a rod in the wrong place. It is initialised now, the two runs agree exac
 `test_rom_power_evolution()` holds them to 1e-8. Relatedly, `get_unique_random_integers()` in
 `rom_utils.cc` used to seed from `std::random_device`, so `LUPOD_Type = Random` drew a different
 basis on every run; it now uses the fixed seed that was sitting commented out beside it.
+
+### Noise ROM over frequency (`ROM_Noise`)
+
+`ROMNoise` (`src/rom/rom_noise.cc`) is a reduced-basis model of the *diffusion* noise problem with
+the frequency as its parameter. It is the C++ counterpart of the MATLAB study in
+`~/difusion_matlab/ROM/POD_FDM_BIBLIS_NOISE/`. It rests on two facts, and the run checks both:
+
+- `A(omega) = A_0 + i*omega*A_v + sum_p theta_p(omega) A_p`, with `theta_p = lambda_p/(lambda_p+i*omega)`.
+  `NoiseAMatrix::reinit_affine_term()` assembles each term by itself. Every term is projected
+  once, so a query at a new frequency is a dense solve of the basis size and never touches the
+  mesh. The run compares the affine reduced operator with `V^T A(omega) V` built from the
+  full-order operator, and refuses a mismatch above 1e-10.
+- The source does not depend on the frequency when the perturbation leaves `nuSigma_f` alone,
+  which the model refuses otherwise. Each energy group of the source is its own direction, so the
+  basis spans any source with that shape. The decay constants must be the same in every material
+  with delayed neutrons.
+
+The basis is real and closed under multiplication by i. Every snapshot enters with `i*u`, which
+makes the real Galerkin projection of the split system the complex one. Singular values
+therefore come in pairs. The basis is built from a Gram-Schmidt QR (run twice) followed by the
+SVD of the small R; `Epsilon_M` is the relative singular-value cutoff (0 means 1e-12).
+
+`ROM_Noise_Sampling` chooses the snapshot frequencies:
+- `log`: a log grid.
+- `chebyshev`: Chebyshev nodes in log f.
+- `greedy`: repeatedly picks the frequency with the largest exact residual out of
+  `ROM_Noise_N_Train` candidates.
+
+Each rule is measured at every K in `ROM_Noise_K_List`, against full-order solves at `N_Test`
+log-spaced frequencies. Errors are relative FE L2 norms. The tables are appended to the `.out`;
+`postprocess/rom_noise_frequency.py` prints them and plots error against K, error against
+frequency, and the singular values.
+
+The full-order solves are the reference, so they need a far tighter `KSP_Noise_Tolerance` than the
+default 1e-6; the study input uses 1e-11.
+
+`2D_C5G7_noise/NN1.1/c5g7_ref0_FE1_DIFF_ROM.prm`:
+- Case: the absorption noise of one UO2 pin, 7 groups, degree 1, 167k unknowns.
+- Setup: 7 source directions, 10 affine terms, 61 test frequencies from 0.01 to 100 Hz.
+- Cost: 945 full-order solves, 2 h 13 min.
+
+Mean / max relative L2 error, with the basis size r:
+
+| K | log | chebyshev | greedy | r |
+|---|---|---|---|---|
+| 2 | 6.0e-1 / 7.3e-1 | 3.0e-1 / 1.4e+0 | 1.5e-1 / 1.3e+0 | 28 |
+| 4 | 7.8e-4 / 3.1e-3 | 5.4e-4 / 2.7e-3 | 6.6e-4 / 1.5e-3 | 56 |
+| 6 | 9.3e-6 / 4.0e-5 | 5.8e-6 / 2.2e-5 | 6.5e-6 / 1.9e-5 | 84 |
+| 8 | 3.4e-6 / 2.2e-5 | 2.0e-6 / 6.4e-6 | 1.5e-6 / 7.0e-6 | 96-100 |
+| 10 | 8.9e-8 / 1.0e-6 | 6.4e-8 / 3.9e-7 | 7.2e-8 / 2.7e-7 | 106-108 |
+| 12 | 4.5e-8 / 5.8e-7 | 2.9e-9 / 1.7e-8 | 9.3e-9 / 4.2e-8 | 110-112 |
+
+What the numbers show:
+- **Basis size.** r = 14K until about K = 6, then saturates near 110 as the singular values reach
+  the cutoff.
+- **Snapshot frequencies.** They are reproduced to 1e-9 or better, which is the level set by the
+  FOM tolerance.
+- **Rules.** Chebyshev and greedy beat the log grid from K = 8. Unlike on BIBLIS, the greedy has
+  no clear lead.
+- **Affine check.** 1.05e-15.
+- **Cost per frequency.** All 7 directions take 45 s full order (6.4 s and 50 FGMRES iterations
+  per solve), against 2e-4 s for the reduced model at K = 12.
 
 ## Input Files
 

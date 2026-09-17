@@ -1,0 +1,28 @@
+# Reduced-basis noise model over frequency on the 1D two-group noise case of
+# test/1D_noise_SPN: one precursor family, absorption perturbation.
+
+set Dimension            = 1
+set N_Eigenvalues        = 1
+set Transport_Appr       = Diffusion
+set Energy_Groups        = 2
+set FE_Degree            = 1
+set N_Refinements        = 0
+set Mesh_Size            = 60
+set Cell_Pitch_x         = 60* 5.00
+set Boundary_Conditions  = 2 2
+set Output_Filename      = test/1D_rom_noise/1D_rom_noise.out
+set Output_Flag          = false
+set Print_Grid_Flag      = false
+set XSECS_Filename       = test/1D_noise_SPN/1D.xsec
+set DS_Filename          = test/1D_noise_SPN/1D.dxs
+set DYN_Filename         = test/1D_noise_SPN/1D.dyn.prm
+set EPS_Tolerance        = 1e-10
+set KSP_Tolerance        = 1e-10
+
+set ROM_Noise                = true
+set ROM_Noise_Sampling       = greedy
+set ROM_Noise_K_List         = 6
+set ROM_Noise_K_Show         = 6
+set ROM_Noise_N_Train        = 50
+set N_Test                   = 20
+set KSP_Noise_Tolerance      = 1e-12

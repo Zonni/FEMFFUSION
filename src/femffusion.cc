@@ -21,6 +21,7 @@
 #include "../include/time_computation_spn.h"
 #include "../include/rom/rom_kinetics.h"
 #include "../include/rom/rom_static.h"
+#include "../include/rom/rom_noise.h"
 
 #include <omp.h>
 
@@ -303,6 +304,22 @@ void prm_declare_entries (ParameterHandler &prm)
     "Slope for the ramp perturbation");
   prm.declare_entry("ROM_Cut_Time", "100.0", Patterns::Anything(),
     "Cut Time for the ramp perturbation");
+  prm.declare_entry("ROM_Noise", "false", Patterns::Bool(),
+    "# True/false - Reduced-basis model of the diffusion noise problem over"
+    " frequency, measured against full-order solves at N_Test frequencies."
+    " Reads the noise input (DS_Filename, DYN_Filename) like Noise_Calculation");
+  prm.declare_entry("ROM_Noise_Sampling", "log", Patterns::Anything(),
+    "Rules choosing the snapshot frequencies, any of: log chebyshev greedy");
+  prm.declare_entry("ROM_Noise_K_List", "2 4 6 8", Patterns::Anything(),
+    "Numbers of snapshot frequencies at which the reduced model is measured");
+  prm.declare_entry("ROM_Noise_K_Show", "4", Patterns::Integer(1),
+    "Number of snapshot frequencies at which the error is written per frequency");
+  prm.declare_entry("ROM_Noise_Frequency_Min", "0.01", Patterns::Double(0),
+    "Lowest frequency (Hz) of the reduced noise model");
+  prm.declare_entry("ROM_Noise_Frequency_Max", "100.0", Patterns::Double(0),
+    "Highest frequency (Hz) of the reduced noise model");
+  prm.declare_entry("ROM_Noise_N_Train", "200", Patterns::Integer(2),
+    "Log-spaced candidate frequencies searched by the greedy rule");
   prm.declare_entry("ROM_Group_Wise", "Monolithic",
     Patterns::Selection("Group_Wise | Monolithic"),
     "Type of Snapshots used in ROM calculation");
@@ -443,6 +460,11 @@ int main (int argc,
       // Get ROM Calculation
       bool rom_static = prm.get_bool("ROM_Static");
 
+      // Reduced model of the noise problem over frequency
+      bool rom_noise = prm.get_bool("ROM_Noise");
+      AssertRelease(not rom_noise or transport == "diffusion",
+        "ROM_Noise is implemented for Diffusion only");
+
       AssertRelease(dim >= 0 and dim <= 3,
         "Spatial dimension not valid,  dim = " + num_to_str(dim));
 
@@ -462,6 +484,8 @@ int main (int argc,
 
             if (transient)
               TimeNeutronDiffusion<1, 1> time_pro(prm, static_prob, verbose, silent);
+            else if (rom_noise)
+              ROMNoise<1, 1> rom_pro(prm, static_prob, verbose, silent);
             else if (noise)
               NoiseDiffusion<1, 1> noise_prob(prm, static_prob, verbose, silent);
             else if (rom_transient)
@@ -475,6 +499,8 @@ int main (int argc,
 
             if (transient)
               TimeNeutronDiffusion<1, 2> time_pro(prm, static_prob, verbose, silent);
+            else if (rom_noise)
+              ROMNoise<1, 2> rom_pro(prm, static_prob, verbose, silent);
             else if (noise)
               NoiseDiffusion<1, 2> noise_prob(prm, static_prob, verbose, silent);
             else if (rom_transient)
@@ -487,6 +513,8 @@ int main (int argc,
             StaticDiffusion<1, 3> static_prob(prm, input_file, verbose, silent, false);
             if (transient)
               TimeNeutronDiffusion<1, 3> time_pro(prm, static_prob, verbose, silent);
+            else if (rom_noise)
+              ROMNoise<1, 3> rom_pro(prm, static_prob, verbose, silent);
             else if (noise)
               NoiseDiffusion<1, 3> noise_prob(prm, static_prob, verbose, silent);
             else if (rom_transient)
@@ -500,6 +528,8 @@ int main (int argc,
 
             if (transient)
               TimeNeutronDiffusion<1, 4> time_pro(prm, static_prob, verbose, silent);
+            else if (rom_noise)
+              ROMNoise<1, 4> rom_pro(prm, static_prob, verbose, silent);
             else if (noise)
               NoiseDiffusion<1, 4> noise_prob(prm, static_prob, verbose, silent);
             else if (rom_transient)
@@ -513,6 +543,8 @@ int main (int argc,
 
             if (transient)
               TimeNeutronDiffusion<1, 5> time_pro(prm, static_prob, verbose, silent);
+            else if (rom_noise)
+              ROMNoise<1, 5> rom_pro(prm, static_prob, verbose, silent);
             else if (noise)
               NoiseDiffusion<1, 5> noise_prob(prm, static_prob, verbose, silent);
             else if (rom_transient)
@@ -528,6 +560,8 @@ int main (int argc,
             StaticDiffusion<2, 1> static_prob(prm, input_file, verbose, silent, false);
             if (transient)
               TimeNeutronDiffusion<2, 1> time_pro(prm, static_prob, verbose, silent);
+            else if (rom_noise)
+              ROMNoise<2, 1> rom_pro(prm, static_prob, verbose, silent);
             else if (noise)
               NoiseDiffusion<2, 1> noise_prob(prm, static_prob, verbose, silent);
             else if (rom_transient)
@@ -540,6 +574,8 @@ int main (int argc,
             StaticDiffusion<2, 2> static_prob(prm, input_file, verbose, silent, false);
             if (transient)
               TimeNeutronDiffusion<2, 2> time_pro(prm, static_prob, verbose, silent);
+            else if (rom_noise)
+              ROMNoise<2, 2> rom_pro(prm, static_prob, verbose, silent);
             else if (noise)
               NoiseDiffusion<2, 2> noise_prob(prm, static_prob, verbose, silent);
             else if (rom_transient)
@@ -552,6 +588,8 @@ int main (int argc,
             StaticDiffusion<2, 3> static_prob(prm, input_file, verbose, silent, false);
             if (transient)
               TimeNeutronDiffusion<2, 3> time_pro(prm, static_prob, verbose, silent);
+            else if (rom_noise)
+              ROMNoise<2, 3> rom_pro(prm, static_prob, verbose, silent);
             else if (noise)
               NoiseDiffusion<2, 3> noise_prob(prm, static_prob, verbose, silent);
             else if (rom_transient)
@@ -564,6 +602,8 @@ int main (int argc,
             StaticDiffusion<2, 4> static_prob(prm, input_file, verbose, silent, false);
             if (transient)
               TimeNeutronDiffusion<2, 4> time_pro(prm, static_prob, verbose, silent);
+            else if (rom_noise)
+              ROMNoise<2, 4> rom_pro(prm, static_prob, verbose, silent);
             else if (noise)
               NoiseDiffusion<2, 4> noise_prob(prm, static_prob, verbose, silent);
             else if (rom_transient)
@@ -576,6 +616,8 @@ int main (int argc,
             StaticDiffusion<2, 5> static_prob(prm, input_file, verbose, silent, false);
             if (transient)
               TimeNeutronDiffusion<2, 5> time_pro(prm, static_prob, verbose, silent);
+            else if (rom_noise)
+              ROMNoise<2, 5> rom_pro(prm, static_prob, verbose, silent);
             else if (noise)
               NoiseDiffusion<2, 5> noise_prob(prm, static_prob, verbose, silent);
             else if (rom_transient)
@@ -591,6 +633,8 @@ int main (int argc,
             StaticDiffusion<3, 1> static_prob(prm, input_file, verbose, silent, false);
             if (transient)
               TimeNeutronDiffusion<3, 1> time_pro(prm, static_prob, verbose, silent);
+            else if (rom_noise)
+              ROMNoise<3, 1> rom_pro(prm, static_prob, verbose, silent);
             else if (noise)
               NoiseDiffusion<3, 1> noise_prob(prm, static_prob, verbose, silent);
             else if (rom_transient)
@@ -604,6 +648,8 @@ int main (int argc,
             StaticDiffusion<3, 2> static_prob(prm, input_file, verbose, silent, false);
             if (transient)
               TimeNeutronDiffusion<3, 2> time_pro(prm, static_prob, verbose, silent);
+            else if (rom_noise)
+              ROMNoise<3, 2> rom_pro(prm, static_prob, verbose, silent);
             else if (noise)
               NoiseDiffusion<3, 2> noise_prob(prm, static_prob, verbose, silent);
             else if (rom_transient)
@@ -616,6 +662,8 @@ int main (int argc,
             StaticDiffusion<3, 3> static_prob(prm, input_file, verbose, silent, false);
             if (transient)
               TimeNeutronDiffusion<3, 3> time_pro(prm, static_prob, verbose, silent);
+            else if (rom_noise)
+              ROMNoise<3, 3> rom_pro(prm, static_prob, verbose, silent);
             else if (noise)
               NoiseDiffusion<3, 3> noise_prob(prm, static_prob, verbose, silent);
             else if (rom_transient)
@@ -628,6 +676,8 @@ int main (int argc,
             StaticDiffusion<3, 4> static_prob(prm, input_file, verbose, silent, false);
             if (transient)
               TimeNeutronDiffusion<3, 4> time_pro(prm, static_prob, verbose, silent);
+            else if (rom_noise)
+              ROMNoise<3, 4> rom_pro(prm, static_prob, verbose, silent);
             else if (noise)
               NoiseDiffusion<3, 4> noise_prob(prm, static_prob, verbose, silent);
             else if (rom_transient)
@@ -640,6 +690,8 @@ int main (int argc,
             StaticDiffusion<3, 5> static_prob(prm, input_file, verbose, silent, false);
             if (transient)
               TimeNeutronDiffusion<3, 5> time_pro(prm, static_prob, verbose, silent);
+            else if (rom_noise)
+              ROMNoise<3, 5> rom_pro(prm, static_prob, verbose, silent);
             else if (noise)
               NoiseDiffusion<3, 5> noise_prob(prm, static_prob, verbose, silent);
             else if (rom_transient)

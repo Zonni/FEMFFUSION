@@ -104,6 +104,26 @@ template <int dim, int n_fe_degree>
       const MatrixFreeType &matrix_free_type = non_diagonal);
 
     /**
+     * @brief Assemble a single term of the affine decomposition of A(omega),
+     *        always as full_allocated PETSc blocks.
+     *
+     *   A(omega) = A_0 + i*omega*A_v + sum_p theta_p(omega) * A_p,
+     *   theta_p(omega) = lambda_p / (lambda_p + i*omega)
+     *
+     * @p term 0 is A_0 (leakage, boundary, removal, scattering and prompt
+     * fission (1-beta)*chi_p*nuSigma_f), 1 is A_v (the 1/v mass term) and 2+p
+     * is A_p = -beta_p*chi_d,p*nuSigma_f. Every term has real coefficients, so
+     * the imaginary blocks come out zero; the complex weights are applied by
+     * the caller. Needs lambda_p to be the same in every material.
+     */
+    void reinit_affine_term (
+      const Materials &materials,
+      const ComplexPerturbation &pert,
+      const std::vector<unsigned int> &boundary_conditions,
+      const std::vector<double> &albedo_factors,
+      const int term);
+
+    /**
      * @brief Bytes held by this operator, real and imaginary blocks included.
      */
     std::size_t memory_consumption () const;
@@ -125,6 +145,9 @@ template <int dim, int n_fe_degree>
     const AffineConstraints<double> &constraints;
 
     private:
+    // Term of the affine decomposition being assembled, -1 for all of A(omega)
+    int affine_term = -1;
+
     /**
      * @brief non_diagonal setup: assemble only the diagonal blocks, keep the
      *        coupling blocks matrix-free.

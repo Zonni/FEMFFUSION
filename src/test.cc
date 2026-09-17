@@ -23,6 +23,7 @@
 
 #include "../include/rom/rom_kinetics.h"
 #include "../include/rom/rom_static.h"
+#include "../include/rom/rom_noise.h"
 #include "../include/rom/rom_utils.h"
 
 using namespace dealii;
@@ -593,6 +594,11 @@ int run_tests ()
   test_noise_problem(input_file, 0.338155, 1e-5);
   input_file = "test/1D_noise_SPN/1D_noise_fsp3.prm";
   test_noise_problem(input_file, 0.349394);
+
+  // Reduced-basis noise model over frequency, greedy at 6 snapshot
+  // frequencies: max relative L2 error 2.67e-4 over 20 test frequencies
+  input_file = "test/1D_rom_noise/1D_rom_noise.prm";
+  test_rom_noise(input_file, 5e-4);
 
   //
   // --------------------------------------------------------------- //
@@ -2301,6 +2307,45 @@ void test_rom_static (const std::string &input_file,
     + "  The ROM flux is " + num_to_str(rms_phi_percent)
     + " % away from the full order one, more than the "
     + num_to_str(max_rms_phi) + " % allowed.");
+
+  std::cout << " Passed!" << std::endl;
+}
+
+/**
+ * @brief Run a ROM_Noise problem and check the reduced model against the full
+ *        order one.
+ */
+void test_rom_noise (const std::string &input_file,
+  const double max_rel_error,
+  const double max_affine_check)
+{
+  std::cout << "ROM noise " << input_file << " " << std::flush;
+
+  ParameterHandler prm;
+  prm_declare_entries(prm);
+  AssertRelease(fexists(input_file),
+    "ERROR!: Input File .prm Does NOT exist: " + input_file);
+  prm.parse_input(input_file);
+
+  AssertRelease(prm.get_bool("ROM_Noise"),
+    "test_rom_noise needs ROM_Noise = true in " + input_file);
+  const int dim = prm.get_integer("Dimension");
+  const int fe_degree = prm.get_integer("FE_Degree");
+  AssertRelease(dim == 1 and fe_degree == 1,
+    "test_rom_noise is instantiated for dim 1 and FE_Degree 1 only");
+
+  StaticDiffusion<1, 1> static_prob(prm, input_file, false, true);
+  ROMNoise<1, 1> rom_prob(prm, static_prob, false, true);
+
+  AssertRelease(rom_prob.affine_check < max_affine_check,
+    "  Error solving test " + input_file + '\n'
+    + "  The affine reduced operator is " + num_to_str(rom_prob.affine_check)
+    + " away from the projection of A(omega).");
+  AssertRelease(rom_prob.max_rel_error < max_rel_error,
+    "  Error solving test " + input_file + '\n'
+    + "  The reduced noise is " + num_to_str(rom_prob.max_rel_error)
+    + " away from the full order one, more than the "
+    + num_to_str(max_rel_error) + " allowed.");
 
   std::cout << " Passed!" << std::endl;
 }

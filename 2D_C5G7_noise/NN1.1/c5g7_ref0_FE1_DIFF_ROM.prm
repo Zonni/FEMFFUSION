@@ -1,0 +1,42 @@
+# C5G7 NN1.1 - Reduced-basis model of the diffusion noise problem over frequency
+# ---------------------------------------------------------------------------
+# The absorption noise of one UO2 pin, solved at N_Test log-spaced frequencies
+# with the full-order model and with a reduced model built from the solutions
+# at K snapshot frequencies, for every K in ROM_Noise_K_List and every rule in
+# ROM_Noise_Sampling. Each energy group of the source is a separate direction,
+# so the basis spans any source with this pin's shape.
+# Tables go to the .out; postprocess/rom_noise_frequency.py plots them.
+
+set Dimension           = 2
+set N_Eigenvalues       = 1
+set Transport_Appr      = Diffusion
+set N_Refs_Radial       = 0
+set FE_Degree           = 1
+set Geometry_Type       = Composed
+set XSEC_Type           = XML
+set Energy_Groups       = 7
+
+set Print_Grid_Flag     = false
+set Output_Flag         = false
+set Output_Filename     = 2D_C5G7_noise/NN1.1/c5g7_ref0_FE1_DIFF_ROM.out
+set Geometry_Filename   = 2D_C5G7_noise/NN1.1/input.geom.xml
+set XSECS_Filename      = 2D_C5G7_noise/NN1.1/input.xs.xml
+set DS_Filename         = 2D_C5G7_noise/NN1.1/input.dxs.xml
+set DYN_Filename        = 2D_C5G7_noise/NN1.1/c5g7.dyn.prm
+set PREC_Filename       = 2D_C5G7_noise/NN1.1/c5g7.prec
+
+# Reduced model
+set ROM_Noise                = true
+set ROM_Noise_Sampling       = log chebyshev greedy
+set ROM_Noise_K_List         = 2 4 6 8 10 12
+set ROM_Noise_K_Show         = 6
+set ROM_Noise_Frequency_Min  = 0.01
+set ROM_Noise_Frequency_Max  = 100.0
+set ROM_Noise_N_Train        = 200
+set N_Test                   = 61
+# Relative singular value below which a basis direction is dropped
+set Epsilon_M                = 1e-12
+
+# The full-order solves are the reference, so they have to be far tighter than
+# the errors being measured
+set KSP_Noise_Tolerance      = 1e-11

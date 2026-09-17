@@ -63,53 +63,39 @@ template <int dim, int n_fe_degree>
 template <int dim, int n_fe_degree>
   void TransportMatrixComplexBase<dim, n_fe_degree>::clear ()
   {
-
-    if (matrixfree_type == non_diagonal)
+    // Delete whatever the reinit that ran allocated, whichever pattern it
+    // used: the setups differ in which blocks they fill, and anything left
+    // behind leaks when the operator is rebuilt (once per frequency in a
+    // frequency sweep).
+    for (auto &row : matrix_blocks_real)
+      for (auto &block : row)
+      {
+        delete block;
+        block = nullptr;
+      }
+    for (auto &row : matrix_blocks_imag)
+      for (auto &block : row)
+      {
+        delete block;
+        block = nullptr;
+      }
+    for (auto &row : mass_mf_blocks_real)
+      for (auto &block : row)
+      {
+        delete block;
+        block = nullptr;
+      }
+    for (auto &row : mass_mf_blocks_imag)
+      for (auto &block : row)
+      {
+        delete block;
+        block = nullptr;
+      }
+    for (auto &block : poison_mf_blocks_real)
     {
-      for (unsigned int row = 0; row < n_blocks_real; ++row)
-        for (unsigned int col = 0; col < n_blocks_real; ++col)
-        {
-          if (row == col)
-          {
-            matrix_blocks_real[row][col]->clear();
-            delete matrix_blocks_real[row][col];
-          }
-          else
-          {
-            mass_mf_blocks_real[row][col]->clear();
-            delete mass_mf_blocks_real[row][col];
-
-            mass_mf_blocks_imag[row][col]->clear();
-            delete mass_mf_blocks_imag[row][col];
-          }
-        }
+      delete block;
+      block = nullptr;
     }
-    else if (matrixfree_type == full_matrixfree)
-    {
-      for (unsigned int row = 0; row < n_blocks_real; ++row)
-        for (unsigned int col = 0; col < n_blocks_real; ++col)
-          if (row != col)
-          {
-            mass_mf_blocks_real[row][col]->clear();
-            delete mass_mf_blocks_real[row][col];
-
-            mass_mf_blocks_imag[row][col]->clear();
-            delete mass_mf_blocks_imag[row][col];
-          }
-          else
-          {
-            poison_mf_blocks_real[row]->clear();
-            delete poison_mf_blocks_real[row];
-          }
-    }
-    else
-      // full allocated
-      for (unsigned int row = 0; row < n_blocks_real; ++row)
-        for (unsigned int col = 0; col < n_blocks_real; ++col)
-        {
-          matrix_blocks_real[row][col]->clear();
-          matrix_blocks_imag[row][col]->clear();
-        }
 
     n_blocks = 0;
     n_blocks_real = 0;
@@ -1348,27 +1334,30 @@ template <int dim, int n_fe_degree>
 template <int dim, int n_fe_degree>
   void MassMatrixComplexBase<dim, n_fe_degree>::clear ()
   {
-    if (matrixfree_type == full_matrixfree)
-    {
-      for (unsigned int row = 0; row < n_blocks_real; ++row)
-        for (unsigned int col = 0; col < n_blocks_real; ++col)
-        {
-          mass_mf_blocks_real[row][col]->clear();
-          delete mass_mf_blocks_real[row][col];
-
-          mass_mf_blocks_imag[row][col]->clear();
-          delete mass_mf_blocks_imag[row][col];
-        }
-    }
-    else
-    {
-      for (unsigned int row = 0; row < n_blocks_real; ++row)
-        for (unsigned int col = 0; col < n_blocks_real; ++col)
-        {
-          matrix_blocks_real[row][col]->clear();
-          matrix_blocks_imag[row][col]->clear();
-        }
-    }
+    for (auto &row : matrix_blocks_real)
+      for (auto &block : row)
+      {
+        delete block;
+        block = nullptr;
+      }
+    for (auto &row : matrix_blocks_imag)
+      for (auto &block : row)
+      {
+        delete block;
+        block = nullptr;
+      }
+    for (auto &row : mass_mf_blocks_real)
+      for (auto &block : row)
+      {
+        delete block;
+        block = nullptr;
+      }
+    for (auto &row : mass_mf_blocks_imag)
+      for (auto &block : row)
+      {
+        delete block;
+        block = nullptr;
+      }
   }
 
 /**

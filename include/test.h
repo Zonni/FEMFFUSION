@@ -91,6 +91,15 @@ void test_keff_problem_mpi (const std::string &input_file,
 void run_tests_utils ();
 
 /**
+ * @brief Run a ROM_Noise problem and check the reduced model against the full
+ *        order one: the largest relative L2 error over the test frequencies,
+ *        and the affine reduced operator against the projection of A(omega).
+ */
+void test_rom_noise (const std::string &input_file,
+  const double max_rel_error,
+  const double max_affine_check = 1e-12);
+
+/**
  * @brief Run a ROM_Static problem end to end and check that the reduced model
  *        reproduces the full order one it is built from.
  *
