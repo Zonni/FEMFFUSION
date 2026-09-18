@@ -381,6 +381,17 @@ error: the off-diagonal blocks then describe a different operator than the diago
 eigenvalue solver stops converging. The three `Matrix_Free_Type` values must agree to the last
 digit on any albedo case, which is what `biblis_SP3_albedo_*.prm` check.
 
+The SPN noise operator used to disagree with itself between `Matrix_Free_Type` values: the
+matrix-free `non_diagonal` path added the Marshak boundary term once per moment to the diagonal
+blocks (so twice at SP3) and left it out of the blocks coupling the moments of a group, which
+the assembled path and `StaticSPN` both carry. On 2D C5G7 the two storages now agree on every
+block; before, 28 blocks differed and `test/1D_noise_SPN/1D_noise_sp3` gave 0.338155 instead of
+0.342197. Every SP3 noise result computed with the default storage before this was solving a
+slightly different boundary condition. Related and still open: in 1D, asking deal.II's
+`MatrixFree` for boundary-face data changes what the cell kernels return — `StaticSPN` shows it
+as a 2.8 pcm gap between storages on that case — so the noise SPN operator assembles every block
+when `dim == 1`.
+
 `SDPN` is implemented for `N_SPN` = 1, 2 and 3 (SDP1, SDP2, SDP3). `N_SPN` is declared up to 7 for
 the SPN solver; above SDP3 the SDPN closure coefficients in `matrix_operators_sdpn.cc` are not
 tabulated, so `StaticSDPN` refuses at input parsing rather than solving with zero-filled tables and

@@ -587,11 +587,12 @@ int run_tests ()
 
   input_file = "test/1D_noise_SPN/1D_noise_diffusion.prm";
   test_noise_problem(input_file, 0.343722);
-  // The 2024 reference was 0.3433418244; the value has been 0.338155 since at
-  // least 9028beb, unchanged when the noise and eigenvalue tolerances are
-  // tightened to 1e-12. The default absolute tolerance of 1e-2 hid the 5e-3 gap.
+  // 0.342197 is what the assembled operator gives, and now the default one too.
+  // The matrix-free one used to give 0.338155: it added the Marshak boundary
+  // term twice to the diagonal blocks and left it out of the coupling between
+  // moments. The absolute tolerance of 1e-2 hid that.
   input_file = "test/1D_noise_SPN/1D_noise_sp3.prm";
-  test_noise_problem(input_file, 0.338155, 1e-5);
+  test_noise_problem(input_file, 0.342197, 1e-5);
   input_file = "test/1D_noise_SPN/1D_noise_fsp3.prm";
   test_noise_problem(input_file, 0.349394);
 

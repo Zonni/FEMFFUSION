@@ -112,6 +112,14 @@ template <int dim, int n_fe_degree>
     n_groups = materials.get_n_groups();
     this->matrixfree_type = _matrixfree_type;
 
+    // In 1D, asking MatrixFree for boundary-face data changes what the
+    // matrix-free cell kernels return (the static SPN operator shows the same
+    // 2.8 pcm gap between storages on test/1D_noise_SPN), and non_diagonal
+    // needs that data for the Marshak coupling between moments. 1D problems are
+    // small, so assemble every block there.
+    if (dim == 1 and this->matrixfree_type == non_diagonal)
+      this->matrixfree_type = full_allocated;
+
     this->n_blocks = 2 * n_groups * n_moments;
     this->n_blocks_real = n_groups * n_moments;
     this->n_dofs_block = dof_handler.n_dofs();
@@ -284,6 +292,10 @@ template <int dim, int n_fe_degree>
         dealii::MatrixFree<dim, double>::AdditionalData::none;
     additional_data.mapping_update_flags = (update_values
                                             | update_JxW_values);
+    // The moment coupling blocks carry a boundary term, as in StaticSPN
+    for (unsigned int bc = 0; bc < boundary_conditions.size(); bc++)
+      if (boundary_conditions[bc] > 1)
+        additional_data.mapping_update_flags_boundary_faces = (update_JxW_values);
     MappingQ1<dim> mapping;
     matfree_data.reinit(
       mapping,
@@ -300,11 +312,24 @@ template <int dim, int n_fe_degree>
             this->mass_mf_blocks_real[gm_to_b(gi, mi)][gm_to_b(gj, mj)] =
                 new MassOperator<dim, n_fe_degree, double>(
                   matfree_data);
-            this->mass_mf_blocks_real[gm_to_b(gi, mi)][gm_to_b(gj, mj)]->reinit(
-              constraints,
-              materials.get_materials_vector(),
-              coeffs_real[gi][gj][mi][mj],
-              materials.listen_to_material_id);
+            // Two moments of the same group are also coupled through the
+            // Marshak boundary condition; assemble_full_matrices() has always
+            // added it, and StaticSPN does the same in its matrix-free blocks
+            if (gi == gj and mi != mj)
+              this->mass_mf_blocks_real[gm_to_b(gi, mi)][gm_to_b(gj, mj)]->reinit(
+                constraints,
+                materials.get_materials_vector(),
+                coeffs_real[gi][gj][mi][mj],
+                boundary_conditions,
+                albedo_factors,
+                marshack_coeff[mi][mj],
+                materials.listen_to_material_id);
+            else
+              this->mass_mf_blocks_real[gm_to_b(gi, mi)][gm_to_b(gj, mj)]->reinit(
+                constraints,
+                materials.get_materials_vector(),
+                coeffs_real[gi][gj][mi][mj],
+                materials.listen_to_material_id);
 
             this->mass_mf_blocks_imag[gm_to_b(gi, mi)][gm_to_b(gj, mj)] =
                 new MassOperator<dim, n_fe_degree, double>(
@@ -561,52 +586,39 @@ template <int dim, int n_fe_degree>
               cell_grad(i, j) += grad;
             }
 
-        // Take care of albedo Boundary Conditions: Boundary integral
+        // Take care of albedo Boundary Conditions: Boundary integral. It is
+        // the same for every moment, which weights it by its own Marshak
+        // coefficient below; this used to sit inside a loop over the
+        // moments and so was added n_moments times.
         for (unsigned int f = 0; f < GeometryInfo<dim>::faces_per_cell; ++f)
           if (cell->face(f)->at_boundary())
           {
-            for (unsigned int g = 0; g < materials.get_n_groups(); ++g)
-              for (unsigned int mi = 0; mi < n_moments; ++mi)
+            types::boundary_id boundary_id = cell->face(f)->boundary_id();
+            AssertIndexRange(boundary_id, boundary_conditions.size());
+            if (boundary_conditions[boundary_id] > 1)
+            {
+              fe_face_values.reinit(cell, f);
+              switch (boundary_conditions[boundary_id])
               {
-                types::boundary_id boundary_id = cell->face(f)->boundary_id();
-                AssertIndexRange(boundary_id, boundary_conditions.size());
-                if (show_boundary)
-                {
-                  std::cout << " Cell " << cell->user_index() + 1
-                  << " face "
-                  << f << " with mat "
-                  << materials.get_material_id<dim>(cell) + 1
-                  << " at boundary " << int(boundary_id)
-                  << " with bc conditions "
-                  << boundary_conditions[boundary_id] << std::endl;
-                }
-
-                if (boundary_conditions[boundary_id] > 1)
-                {
-                  fe_face_values.reinit(cell, f);
-                  switch (boundary_conditions[boundary_id])
-                  {
-                    case 2: // Vacuum BC
-                      factor = 1;
-                      break;
-                    default: // Custom Albedo BC
-                      factor = albedo_factors[(boundary_conditions[boundary_id] - 3)
-                                              * materials.get_n_groups()
-                                              + g];
-                      break;
-                  }
-
-                  for (unsigned int q_p = 0; q_p < n_face_q_points; ++q_p)
-                    for (unsigned int i = 0; i < dofs_per_cell; ++i)
-                      for (unsigned int j = 0; j < dofs_per_cell; ++j)
-                      {
-                        val = fe_face_values.shape_value(i, q_p)
-                              * fe_face_values.shape_value(j, q_p)
-                              * fe_face_values.JxW(q_p);
-                        bound[g](i, j) += factor * val;
-                      }
-                }
+                case 2: // Vacuum BC
+                  factor = 1;
+                  break;
+                default: // Custom Albedo BC, one factor per boundary as in StaticSPN
+                  factor = albedo_factors[boundary_conditions[boundary_id] - 3];
+                  break;
               }
+
+              for (unsigned int g = 0; g < materials.get_n_groups(); ++g)
+                for (unsigned int q_p = 0; q_p < n_face_q_points; ++q_p)
+                  for (unsigned int i = 0; i < dofs_per_cell; ++i)
+                    for (unsigned int j = 0; j < dofs_per_cell; ++j)
+                    {
+                      val = fe_face_values.shape_value(i, q_p)
+                            * fe_face_values.shape_value(j, q_p)
+                            * fe_face_values.JxW(q_p);
+                      bound[g](i, j) += factor * val;
+                    }
+            }
           }
         for (unsigned int g = 0; g < n_groups; g++)
           for (unsigned int m1 = 0; m1 < n_moments; m1++)
@@ -744,10 +756,8 @@ template <int dim, int n_fe_degree>
                   case 2: // Vacuum BC
                     factor = 1.0;
                     break;
-                  default: // Custom Albedo BC
-                    factor = albedo_factors[(boundary_conditions[boundary_id] - 3)
-                                            * materials.get_n_groups()
-                                            + g];
+                  default: // Custom Albedo BC, one factor per boundary as in StaticSPN
+                    factor = albedo_factors[boundary_conditions[boundary_id] - 3];
                     break;
                 }
 
@@ -864,10 +874,10 @@ template <int dim, int n_fe_degree>
   void NoiseAMatrixSPN<dim, n_fe_degree>::clear ()
   {
 
-    matfree_data.clear();
-    // coeffs.clear();
-
+    // The operators refer to matfree_data, so they go first
     this->TransportMatrixComplexBase<dim, n_fe_degree>::clear();
+
+    matfree_data.clear();
 
     return;
   }
@@ -1492,11 +1502,12 @@ template <int dim, int n_fe_degree>
 template <int dim, int n_fe_degree>
   void NoiseBMatrixSPN<dim, n_fe_degree>::clear ()
   {
+    // The operators refer to matfree_data, so they go first
+    this->MassMatrixComplexBase<dim, n_fe_degree>::clear();
+
     matfree_data.clear();
     coeffs_real.clear();
     coeffs_imag.clear();
-
-    this->MassMatrixComplexBase<dim, n_fe_degree>::clear();
 
     return;
   }
