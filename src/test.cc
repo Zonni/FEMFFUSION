@@ -600,6 +600,9 @@ int run_tests ()
   // frequencies: max relative L2 error 2.67e-4 over 20 test frequencies
   input_file = "test/1D_rom_noise/1D_rom_noise.prm";
   test_rom_noise(input_file, 5e-4);
+  // The same over SP3: max relative L2 error 1.62e-4
+  input_file = "test/1D_rom_noise/1D_rom_noise_sp3.prm";
+  test_rom_noise(input_file, 5e-4);
 
   //
   // --------------------------------------------------------------- //
@@ -2334,17 +2337,34 @@ void test_rom_noise (const std::string &input_file,
   const int fe_degree = prm.get_integer("FE_Degree");
   AssertRelease(dim == 1 and fe_degree == 1,
     "test_rom_noise is instantiated for dim 1 and FE_Degree 1 only");
+  std::string transport = prm.get("Transport_Appr");
+  lower_case(transport);
 
-  StaticDiffusion<1, 1> static_prob(prm, input_file, false, true);
-  ROMNoise<1, 1> rom_prob(prm, static_prob, false, true);
+  double affine_check = 0.0, rel_error = 0.0;
+  if (transport == "diffusion")
+  {
+    StaticDiffusion<1, 1> static_prob(prm, input_file, false, true);
+    ROMNoise<1, 1> rom_prob(prm, static_prob, false, true);
+    affine_check = rom_prob.affine_check;
+    rel_error = rom_prob.max_rel_error;
+  }
+  else if (transport == "spn")
+  {
+    StaticSPN<1, 1> static_prob(prm, input_file, false, true);
+    ROMNoise<1, 1> rom_prob(prm, static_prob, false, true);
+    affine_check = rom_prob.affine_check;
+    rel_error = rom_prob.max_rel_error;
+  }
+  else
+    AssertRelease(false, "test_rom_noise handles Diffusion and SPN, not " + transport);
 
-  AssertRelease(rom_prob.affine_check < max_affine_check,
+  AssertRelease(affine_check < max_affine_check,
     "  Error solving test " + input_file + '\n'
-    + "  The affine reduced operator is " + num_to_str(rom_prob.affine_check)
+    + "  The affine reduced operator is " + num_to_str(affine_check)
     + " away from the projection of A(omega).");
-  AssertRelease(rom_prob.max_rel_error < max_rel_error,
+  AssertRelease(rel_error < max_rel_error,
     "  Error solving test " + input_file + '\n'
-    + "  The reduced noise is " + num_to_str(rom_prob.max_rel_error)
+    + "  The reduced noise is " + num_to_str(rel_error)
     + " away from the full order one, more than the "
     + num_to_str(max_rel_error) + " allowed.");
 

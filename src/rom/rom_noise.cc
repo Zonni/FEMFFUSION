@@ -20,13 +20,14 @@
 #include <iostream>
 
 #include "../../include/rom/rom_noise.h"
+#include "../../include/matrix_operators/matrix_operators_spn.h"
 #include "../../include/utils.h"
 #include "../../include/io/printing.h"
 
 using namespace dealii;
 
 /**
- * @brief Read the study parameters and run it.
+ * @brief Reduced model of the diffusion noise problem.
  */
 template <int dim, int n_fe_degree>
   ROMNoise<dim, n_fe_degree>::ROMNoise (
@@ -34,14 +35,69 @@ template <int dim, int n_fe_degree>
     StaticDiffusion<dim, n_fe_degree> &static_problem,
     const bool verbose,
     const bool silent) :
-      cout(std::cout, !silent),
-      noise(prm, static_problem, verbose, silent, false),
-      materials(noise.materials),
-      n_groups(noise.n_groups),
-      n_blocks(noise.n_blocks),
-      n_dofs(noise.n_dofs),
-      out_file(noise.out_file)
+      cout(std::cout, !silent)
   {
+    noise_diff = std::make_unique<NoiseDiffusion<dim, n_fe_degree> >(prm,
+      static_problem, verbose, silent, false);
+    NoiseDiffusion<dim, n_fe_degree> &noise = *noise_diff;
+    materials = &noise.materials;
+    pert = &noise.pert;
+    comm = noise.comm;
+    dof_handler = &noise.dof_handler_block;
+    n_groups = noise.n_groups;
+    n_moments = 1;
+    n_blocks = noise.n_blocks;
+    n_dofs = noise.n_dofs;
+    out_file = noise.out_file;
+    tol_ksp_noise = noise.tol_ksp_noise;
+    transport = "Diffusion";
+    phi_coeff.assign(1, 1.0);
+
+    read_parameters(prm);
+    run();
+  }
+
+/**
+ * @brief Reduced model of the SPN noise problem.
+ */
+template <int dim, int n_fe_degree>
+  ROMNoise<dim, n_fe_degree>::ROMNoise (
+    ParameterHandler &prm,
+    StaticSPN<dim, n_fe_degree> &static_problem,
+    const bool verbose,
+    const bool silent) :
+      cout(std::cout, !silent)
+  {
+    noise_spn = std::make_unique<NoiseSPN<dim, n_fe_degree> >(prm,
+      static_problem, verbose, silent, false);
+    NoiseSPN<dim, n_fe_degree> &noise = *noise_spn;
+    materials = &noise.materials;
+    pert = &noise.pert;
+    comm = noise.comm;
+    dof_handler = &noise.dof_handler_block;
+    n_groups = noise.n_groups;
+    n_moments = noise.n_moments;
+    n_blocks = noise.n_blocks;
+    n_dofs = noise.n_dofs;
+    out_file = noise.out_file;
+    tol_ksp_noise = noise.tol_ksp_noise;
+    transport = "SP" + num_to_str(2 * n_moments - 1);
+    phi_coeff.resize(n_moments);
+    for (unsigned int m = 0; m < n_moments; m++)
+      phi_coeff[m] = u_to_phi_coeff[0][m];
+
+    read_parameters(prm);
+    run();
+  }
+
+/**
+ * @brief Read the study parameters.
+ */
+template <int dim, int n_fe_degree>
+  void ROMNoise<dim, n_fe_degree>::read_parameters (ParameterHandler &prm)
+  {
+    get_enum_from_options("-matrixfree_type_A", matrixfree_type_A);
+
     std::string str_rules = prm.get("ROM_Noise_Sampling");
     get_string_from_options("-rom_noise_sampling", str_rules);
     parse_vector(str_rules, rules);
@@ -84,7 +140,6 @@ template <int dim, int n_fe_degree>
     if (epsilon_sv == 0.0)
       epsilon_sv = 1e-12;
 
-    run();
   }
 
 /**
@@ -99,25 +154,38 @@ template <int dim, int n_fe_degree>
     cout << "     ROM NOISE OVER FREQUENCY  " << std::endl;
     cout << "   ---------------------------" << std::endl << std::endl;
 
-    MPI_Comm &comm = noise.comm;
-    ComplexPerturbation &pert = noise.pert;
-
     // ----- Source -----
-    noise.system_rhs.reinit(n_blocks, comm, n_dofs, n_dofs);
-    noise.assemble_rhs();
+    BlockVector *system_rhs;
+    if (noise_diff)
+    {
+      noise_diff->system_rhs.reinit(n_blocks, comm, n_dofs, n_dofs);
+      noise_diff->assemble_rhs();
+      system_rhs = &noise_diff->system_rhs;
+    }
+    else
+    {
+      noise_spn->system_rhs.reinit(n_blocks, comm, n_dofs, n_dofs);
+      noise_spn->assemble_rhs();
+      system_rhs = &noise_spn->system_rhs;
+    }
 
-    for (unsigned int m = 0; m < pert.get_n_mats(); m++)
+    for (unsigned int m = 0; m < pert->get_n_mats(); m++)
       for (unsigned int g = 0; g < n_groups; g++)
-        AssertRelease(std::abs(pert.get_delta_sigma_f(g, m)) == 0.0,
+        AssertRelease(std::abs(pert->get_delta_sigma_f(g, m)) == 0.0,
           "ROM_Noise needs a perturbation that leaves nuSigma_f alone: its"
           " source then depends on the frequency through the delayed neutrons,"
           " which the reduced model does not decompose.");
 
     for (unsigned int g = 0; g < n_groups; g++)
     {
+      // Every moment of the group: the source of one group is one direction
       BlockVector s(n_blocks, comm, n_dofs, n_dofs);
-      s.block(2 * g) = noise.system_rhs.block(2 * g);
-      s.block(2 * g + 1) = noise.system_rhs.block(2 * g + 1);
+      for (unsigned int m = 0; m < n_moments; m++)
+      {
+        const unsigned int b = 2 * (g * n_moments + m);
+        s.block(b) = system_rhs->block(b);
+        s.block(b + 1) = system_rhs->block(b + 1);
+      }
       if (s.l2_norm() > 0.0)
       {
         src_groups.push_back(g);
@@ -128,15 +196,15 @@ template <int dim, int n_fe_degree>
     const unsigned int n_src = sources.size();
 
     // ----- Affine decomposition -----
-    const unsigned int n_prec = materials.get_n_precursors();
+    const unsigned int n_prec = materials->get_n_precursors();
     n_terms = 2 + n_prec;
     lambda.assign(n_prec, -1.0);
     for (unsigned int p = 0; p < n_prec; p++)
-      for (unsigned int mat = 0; mat < materials.get_n_mats(); mat++)
+      for (unsigned int mat = 0; mat < materials->get_n_mats(); mat++)
       {
-        if (materials.get_delayed_fraction(mat, p) == 0.0)
+        if (materials->get_delayed_fraction(mat, p) == 0.0)
           continue;
-        const double l = materials.get_delayed_decay_constant(mat, p);
+        const double l = materials->get_delayed_decay_constant(mat, p);
         if (lambda[p] < 0)
           lambda[p] = l;
         AssertRelease(std::abs(l - lambda[p]) <= 1e-12 * lambda[p],
@@ -149,6 +217,7 @@ template <int dim, int n_fe_degree>
         lambda[p] = 1.0; // No material has this family: its term is zero
 
     assemble_mass_matrix();
+
 
     cout << "   Source groups: " << n_src << ", affine terms: " << n_terms
          << ", DoFs: " << n_blocks * n_dofs << std::endl;
@@ -179,12 +248,13 @@ template <int dim, int n_fe_degree>
     const unsigned int k_max = k_list.back();
     std::ofstream out(out_file.c_str(), std::ios::app);
     out << "\n ----- ROM NOISE OVER FREQUENCY -----\n\n";
+    out << "Transport: " << transport << "\n";
     out << "Frequency range (Hz): " << freq_min << " " << freq_max << "\n";
     out << "N_Test: " << n_test << "\n";
     out << "N_Source_Directions: " << n_src << "\n";
     out << "N_Affine_Terms: " << n_terms << "\n";
     out << "Singular value cutoff: " << epsilon_sv << "\n";
-    out << "KSP_Noise_Tolerance: " << noise.tol_ksp_noise
+    out << "KSP_Noise_Tolerance: " << tol_ksp_noise
         << " (the ROM error cannot be resolved below it)\n";
     out << "DoFs: " << n_blocks * n_dofs << "\n";
     out << "FOM time per solve (s): " << time_fom_per_solve << "\n";
@@ -379,7 +449,7 @@ template <int dim, int n_fe_degree>
     {
       Timer t;
       t.start();
-      n_fom_its += noise.solve_at(freq, sources[i], u[i]);
+      n_fom_its += solve_fom(freq, sources[i], u[i]);
       time_fom_solve += t.wall_time();
       n_fom_solves++;
     }
@@ -434,7 +504,8 @@ template <int dim, int n_fe_degree>
     std::vector<BlockVector> Q(n_cols);
     for (unsigned int j = 0; j < n_cols; j++)
     {
-      Q[j] = cols[j];
+      // Q takes over the column; the copy is not needed afterwards
+      Q[j].swap(cols[j]);
       for (unsigned int pass = 0; pass < 2; pass++)
         for (unsigned int i = 0; i < j; i++)
         {
@@ -469,7 +540,7 @@ template <int dim, int n_fe_degree>
     model.V.resize(m);
     for (unsigned int i = 0; i < m; i++)
     {
-      model.V[i].reinit(cols[0]);
+      model.V[i].reinit(Q[0]);
       model.V[i] = 0.0;
       for (unsigned int j = 0; j < n_cols; j++)
         model.V[i].add(U(j, i), Q[j]);
@@ -489,31 +560,26 @@ template <int dim, int n_fe_degree>
     model.P.resize(n_terms);
     model.Q.resize(n_terms);
 
-    BlockVector w, jw;
     for (unsigned int k = 0; k < n_terms; k++)
     {
-      NoiseAMatrix<dim, n_fe_degree> Ak(noise.comm, noise.dof_handler_block,
-        noise.constraints);
-      Ak.reinit_affine_term(materials, noise.pert, noise.boundary_conditions,
-        noise.albedo_factors, k);
-
-      FullMatrix<double> P(m, m), Q(m, m);
-      w.reinit(model.V[0]);
-      for (unsigned int c = 0; c < m; c++)
+      if (noise_diff)
       {
-        Ak.vmult(w, model.V[c]);
-        apply_J(w, jw);
-        for (unsigned int r = 0; r < m; r++)
-        {
-          P(r, c) = model.V[r] * w;
-          Q(r, c) = model.V[r] * jw;
-        }
+        NoiseAMatrix<dim, n_fe_degree> Ak(comm, *dof_handler,
+          noise_diff->constraints);
+        Ak.reinit_affine_term(*materials, *pert, noise_diff->boundary_conditions,
+          noise_diff->albedo_factors, k);
+        project_term(Ak, k, model);
+        Ak.clear();
       }
-      model.P[k].reinit(m, m);
-      model.P[k] = P;
-      model.Q[k].reinit(m, m);
-      model.Q[k] = Q;
-      Ak.clear();
+      else
+      {
+        NoiseAMatrixSPN<dim, n_fe_degree> Ak(comm, *dof_handler,
+          noise_spn->constraints);
+        Ak.reinit_affine_term(*materials, *pert, n_moments,
+          noise_spn->boundary_conditions, noise_spn->albedo_factors, k);
+        project_term(Ak, k, model);
+        Ak.clear();
+      }
     }
 
     model.b.resize(sources.size());
@@ -523,6 +589,75 @@ template <int dim, int n_fe_degree>
       for (unsigned int r = 0; r < m; r++)
         model.b[i](r) = model.V[r] * sources[i];
     }
+  }
+
+/**
+ * @brief P_k = V^T A_k V and Q_k = V^T J A_k V for one assembled term.
+ */
+template <int dim, int n_fe_degree>
+  template <class Operator>
+  void ROMNoise<dim, n_fe_degree>::project_term (Operator &Ak,
+    const unsigned int k,
+    ReducedModel &model)
+  {
+    const unsigned int m = model.V.size();
+    FullMatrix<double> P(m, m), Q(m, m);
+    BlockVector w(model.V[0]), jw;
+    for (unsigned int c = 0; c < m; c++)
+    {
+      Ak.vmult(w, model.V[c]);
+      apply_J(w, jw);
+      for (unsigned int r = 0; r < m; r++)
+      {
+        P(r, c) = model.V[r] * w;
+        Q(r, c) = model.V[r] * jw;
+      }
+    }
+    model.P[k].reinit(m, m);
+    model.P[k] = P;
+    model.Q[k].reinit(m, m);
+    model.Q[k] = Q;
+  }
+
+/**
+ * @brief Full-order solve at @p freq with whichever noise solver this is.
+ */
+template <int dim, int n_fe_degree>
+  unsigned int ROMNoise<dim, n_fe_degree>::solve_fom (const double freq,
+    const BlockVector &rhs,
+    BlockVector &u)
+  {
+    if (noise_diff)
+      return noise_diff->solve_at(freq, rhs, u, matrixfree_type_A);
+    return noise_spn->solve_at(freq, rhs, u, matrixfree_type_A);
+  }
+
+/**
+ * @brief The full-order operator at @p freq, as the solves use it.
+ */
+template <int dim, int n_fe_degree>
+  TransportMatrixComplexBase<dim, n_fe_degree>& ROMNoise<dim, n_fe_degree>::assemble_A (
+    const double freq)
+  {
+    pert->set_frequency(freq);
+    if (noise_diff)
+    {
+      noise_diff->A.reinit(*materials, *pert, noise_diff->boundary_conditions,
+        noise_diff->albedo_factors, matrixfree_type_A);
+      return noise_diff->A;
+    }
+    noise_spn->A.reinit(*materials, *pert, n_moments,
+      noise_spn->boundary_conditions, noise_spn->albedo_factors, matrixfree_type_A);
+    return noise_spn->A;
+  }
+
+template <int dim, int n_fe_degree>
+  void ROMNoise<dim, n_fe_degree>::clear_A ()
+  {
+    if (noise_diff)
+      noise_diff->A.clear();
+    else
+      noise_spn->A.clear();
   }
 
 /**
@@ -625,9 +760,7 @@ template <int dim, int n_fe_degree>
     const double freq)
   {
     const unsigned int m = model.V.size();
-    noise.pert.set_frequency(freq);
-    noise.A.reinit(materials, noise.pert, noise.boundary_conditions,
-      noise.albedo_factors, non_diagonal);
+    TransportMatrixComplexBase<dim, n_fe_degree> &A = assemble_A(freq);
 
     const std::vector<complex> c = affine_coefficients(freq);
     FullMatrix<double> Ar(m, m);
@@ -641,7 +774,7 @@ template <int dim, int n_fe_degree>
     double diff = 0.0, ref = 0.0;
     for (unsigned int j = 0; j < m; j++)
     {
-      noise.A.vmult(w, model.V[j]);
+      A.vmult(w, model.V[j]);
       for (unsigned int i = 0; i < m; i++)
       {
         const double d = model.V[i] * w;
@@ -649,7 +782,7 @@ template <int dim, int n_fe_degree>
         ref += d * d;
       }
     }
-    noise.A.clear();
+    clear_A();
     return std::sqrt(diff / ref);
   }
 
@@ -664,9 +797,7 @@ template <int dim, int n_fe_degree>
     std::vector<Vector<double> > y;
     rom_solve(model, freq, y);
 
-    noise.pert.set_frequency(freq);
-    noise.A.reinit(materials, noise.pert, noise.boundary_conditions,
-      noise.albedo_factors, non_diagonal);
+    TransportMatrixComplexBase<dim, n_fe_degree> &A = assemble_A(freq);
 
     double worst = 0.0;
     BlockVector u, r;
@@ -674,11 +805,11 @@ template <int dim, int n_fe_degree>
     {
       lift(model, y[i], u);
       r.reinit(u);
-      noise.A.vmult(r, u);
+      A.vmult(r, u);
       r.sadd(-1.0, 1.0, sources[i]);
       worst = std::max(worst, r.l2_norm() / sources[i].l2_norm());
     }
-    noise.A.clear();
+    clear_A();
     return worst;
   }
 
@@ -688,11 +819,11 @@ template <int dim, int n_fe_degree>
 template <int dim, int n_fe_degree>
   void ROMNoise<dim, n_fe_degree>::assemble_mass_matrix ()
   {
-    const DoFHandler<dim> &dof_handler = noise.dof_handler_block;
+    const DoFHandler<dim> &dof_handler = *this->dof_handler;
     const IndexSet &owned = dof_handler.locally_owned_dofs();
     DynamicSparsityPattern dsp(dof_handler.n_dofs());
     DoFTools::make_sparsity_pattern(dof_handler, dsp);
-    mass.reinit(owned, owned, dsp, noise.comm);
+    mass.reinit(owned, owned, dsp, comm);
 
     QGauss<dim> quadrature(n_fe_degree + 1);
     FEValues<dim> fe_values(dof_handler.get_fe(), quadrature,
@@ -718,20 +849,32 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- * @brief L2 norm of a split complex field: sum over real and imaginary blocks.
+ * @brief L2 norm of the scalar flux of a split complex field, real and
+ * imaginary parts together.
  */
 template <int dim, int n_fe_degree>
   double ROMNoise<dim, n_fe_degree>::norm_M (const BlockVector &u) const
   {
-    PETScWrappers::MPI::Vector tmp(u.block(0));
+    PETScWrappers::MPI::Vector phi(u.block(0)), tmp(u.block(0));
     double sum = 0.0;
-    for (unsigned int b = 0; b < u.n_blocks(); b++)
-    {
-      mass.vmult(tmp, u.block(b));
-      sum += u.block(b) * tmp;
-    }
+    for (unsigned int g = 0; g < n_groups; g++)
+      for (unsigned int part = 0; part < 2; part++)
+      {
+        const unsigned int b0 = 2 * g * n_moments + part;
+        if (n_moments == 1)
+          phi = u.block(b0);
+        else
+        {
+          phi = 0.0;
+          for (unsigned int m = 0; m < n_moments; m++)
+            phi.add(phi_coeff[m], u.block(b0 + 2 * m));
+        }
+        mass.vmult(tmp, phi);
+        sum += phi * tmp;
+      }
     return std::sqrt(sum);
   }
+
 
 /**
  * @brief Multiply a split complex vector by i: (re, im) -> (-im, re).

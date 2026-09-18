@@ -305,7 +305,7 @@ void prm_declare_entries (ParameterHandler &prm)
   prm.declare_entry("ROM_Cut_Time", "100.0", Patterns::Anything(),
     "Cut Time for the ramp perturbation");
   prm.declare_entry("ROM_Noise", "false", Patterns::Bool(),
-    "# True/false - Reduced-basis model of the diffusion noise problem over"
+    "# True/false - Reduced-basis model of the diffusion or SPN noise problem over"
     " frequency, measured against full-order solves at N_Test frequencies."
     " Reads the noise input (DS_Filename, DYN_Filename) like Noise_Calculation");
   prm.declare_entry("ROM_Noise_Sampling", "log", Patterns::Anything(),
@@ -462,8 +462,8 @@ int main (int argc,
 
       // Reduced model of the noise problem over frequency
       bool rom_noise = prm.get_bool("ROM_Noise");
-      AssertRelease(not rom_noise or transport == "diffusion",
-        "ROM_Noise is implemented for Diffusion only");
+      AssertRelease(not rom_noise or transport == "diffusion" or transport == "spn",
+        "ROM_Noise is implemented for Diffusion and SPN only");
 
       AssertRelease(dim >= 0 and dim <= 3,
         "Spatial dimension not valid,  dim = " + num_to_str(dim));
@@ -714,6 +714,8 @@ int main (int argc,
             StaticSPN<1, 1> static_prob(prm, input_file, verbose, silent);
             if (transient)
               TimeNeutronSPN<1, 1> time_pro(prm, static_prob, verbose, silent);
+            else if (rom_noise)
+              ROMNoise<1, 1> rom_pro(prm, static_prob, verbose, silent);
             else if (noise)
               NoiseSPN<1, 1> noise_prob(prm, static_prob, verbose, silent);
           }
@@ -722,6 +724,8 @@ int main (int argc,
             StaticSPN<1, 2> static_prob(prm, input_file, verbose, silent);
             if (transient)
               TimeNeutronSPN<1, 2> time_pro(prm, static_prob, verbose, silent);
+            else if (rom_noise)
+              ROMNoise<1, 2> rom_pro(prm, static_prob, verbose, silent);
             else if (noise)
               NoiseSPN<1, 2> noise_prob(prm, static_prob, verbose, silent);
           }
@@ -730,6 +734,8 @@ int main (int argc,
             StaticSPN<1, 3> static_prob(prm, input_file, verbose, silent);
             if (transient)
               TimeNeutronSPN<1, 3> time_pro(prm, static_prob, verbose, silent);
+            else if (rom_noise)
+              ROMNoise<1, 3> rom_pro(prm, static_prob, verbose, silent);
             else if (noise)
               NoiseSPN<1, 3> noise_prob(prm, static_prob, verbose, silent);
           }
@@ -738,6 +744,8 @@ int main (int argc,
             StaticSPN<1, 4> static_prob(prm, input_file, verbose, silent);
             if (transient)
               TimeNeutronSPN<1, 4> time_pro(prm, static_prob, verbose, silent);
+            else if (rom_noise)
+              ROMNoise<1, 4> rom_pro(prm, static_prob, verbose, silent);
             else if (noise)
               NoiseSPN<1, 4> noise_prob(prm, static_prob, verbose, silent);
           }
@@ -746,6 +754,8 @@ int main (int argc,
             StaticSPN<1, 5> static_prob(prm, input_file, verbose, silent);
             if (transient)
               TimeNeutronSPN<1, 5> time_pro(prm, static_prob, verbose, silent);
+            else if (rom_noise)
+              ROMNoise<1, 5> rom_pro(prm, static_prob, verbose, silent);
             else if (noise)
               NoiseSPN<1, 5> noise_prob(prm, static_prob, verbose, silent);
           }
@@ -757,6 +767,8 @@ int main (int argc,
             StaticSPN<2, 1> static_prob(prm, input_file, verbose, silent);
             if (transient)
               TimeNeutronSPN<2, 1> time_pro(prm, static_prob, verbose, silent);
+            else if (rom_noise)
+              ROMNoise<2, 1> rom_pro(prm, static_prob, verbose, silent);
             else if (noise)
               NoiseSPN<2, 1> noise_prob(prm, static_prob, verbose, silent);
           }
@@ -765,6 +777,8 @@ int main (int argc,
             StaticSPN<2, 2> static_prob(prm, input_file, verbose, silent);
             if (transient)
               TimeNeutronSPN<2, 2> time_pro(prm, static_prob, verbose, silent);
+            else if (rom_noise)
+              ROMNoise<2, 2> rom_pro(prm, static_prob, verbose, silent);
             else if (noise)
               NoiseSPN<2, 2> noise_prob(prm, static_prob, verbose, silent);
           }
@@ -773,6 +787,8 @@ int main (int argc,
             StaticSPN<2, 3> static_prob(prm, input_file, verbose, silent);
             if (transient)
               TimeNeutronSPN<2, 3> time_pro(prm, static_prob, verbose, silent);
+            else if (rom_noise)
+              ROMNoise<2, 3> rom_pro(prm, static_prob, verbose, silent);
             else if (noise)
               NoiseSPN<2, 3> noise_prob(prm, static_prob, verbose, silent);
           }
@@ -781,6 +797,8 @@ int main (int argc,
             StaticSPN<2, 4> static_prob(prm, input_file, verbose, silent);
             if (transient)
               TimeNeutronSPN<2, 4> time_pro(prm, static_prob, verbose, silent);
+            else if (rom_noise)
+              ROMNoise<2, 4> rom_pro(prm, static_prob, verbose, silent);
             else if (noise)
               NoiseSPN<2, 4> noise_prob(prm, static_prob, verbose, silent);
           }
@@ -789,6 +807,8 @@ int main (int argc,
             StaticSPN<2, 5> static_prob(prm, input_file, verbose, silent);
             if (transient)
               TimeNeutronSPN<2, 5> time_pro(prm, static_prob, verbose, silent);
+            else if (rom_noise)
+              ROMNoise<2, 5> rom_pro(prm, static_prob, verbose, silent);
             else if (noise)
               NoiseSPN<2, 5> noise_prob(prm, static_prob, verbose, silent);
           }
@@ -800,6 +820,8 @@ int main (int argc,
             StaticSPN<3, 1> static_prob(prm, input_file, verbose, silent);
             if (transient)
               TimeNeutronSPN<3, 1> time_pro(prm, static_prob, verbose, silent);
+            else if (rom_noise)
+              ROMNoise<3, 1> rom_pro(prm, static_prob, verbose, silent);
             else if (noise)
               NoiseSPN<3, 1> noise_prob(prm, static_prob, verbose, silent);
           }
@@ -808,6 +830,8 @@ int main (int argc,
             StaticSPN<3, 2> static_prob(prm, input_file, verbose, silent);
             if (transient)
               TimeNeutronSPN<3, 2> time_pro(prm, static_prob, verbose, silent);
+            else if (rom_noise)
+              ROMNoise<3, 2> rom_pro(prm, static_prob, verbose, silent);
             else if (noise)
               NoiseSPN<3, 2> noise_prob(prm, static_prob, verbose, silent);
           }
@@ -816,6 +840,8 @@ int main (int argc,
             StaticSPN<3, 3> static_prob(prm, input_file, verbose, silent);
             if (transient)
               TimeNeutronSPN<3, 3> time_pro(prm, static_prob, verbose, silent);
+            else if (rom_noise)
+              ROMNoise<3, 3> rom_pro(prm, static_prob, verbose, silent);
             else if (noise)
               NoiseSPN<3, 3> noise_prob(prm, static_prob, verbose, silent);
           }
@@ -824,6 +850,8 @@ int main (int argc,
             StaticSPN<3, 4> static_prob(prm, input_file, verbose, silent);
             if (transient)
               TimeNeutronSPN<3, 4> time_pro(prm, static_prob, verbose, silent);
+            else if (rom_noise)
+              ROMNoise<3, 4> rom_pro(prm, static_prob, verbose, silent);
             else if (noise)
               NoiseSPN<3, 4> noise_prob(prm, static_prob, verbose, silent);
           }
@@ -832,6 +860,8 @@ int main (int argc,
             StaticSPN<3, 5> static_prob(prm, input_file, verbose, silent);
             if (transient)
               TimeNeutronSPN<3, 5> time_pro(prm, static_prob, verbose, silent);
+            else if (rom_noise)
+              ROMNoise<3, 5> rom_pro(prm, static_prob, verbose, silent);
             else if (noise)
               NoiseSPN<3, 5> noise_prob(prm, static_prob, verbose, silent);
           }

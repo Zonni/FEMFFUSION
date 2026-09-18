@@ -19,12 +19,16 @@
 
 #include <complex>
 #include <map>
+#include <memory>
 #include <string>
 #include <vector>
 
 #include "../static_diffusion.h"
+#include "../static_spn.h"
 #include "../noise/noise_diffusion.h"
+#include "../noise/noise_spn.h"
 #include "../matrix_operators/matrix_operators_noise_diff.h"
+#include "../matrix_operators/matrix_operators_noise_spn.h"
 
 using namespace dealii;
 
@@ -42,8 +46,10 @@ using namespace dealii;
  * perturbation leaves nuSigma_f alone, and it is split into one direction per
  * energy group; a basis built from all of them spans any combination.
  *
- * Complex vectors are stored split, block 2g the real and 2g+1 the imaginary
- * part of group g. The basis is real and closed under multiplication by i
+ * It drives the diffusion or the SPN noise solver, whichever static problem it
+ * is given. Complex vectors are stored split, block 2b the real and 2b+1 the
+ * imaginary part of block b, which is group g in diffusion and (g, moment m)
+ * in SPN. Errors are measured on the scalar flux noise. The basis is real and closed under multiplication by i
  * (every snapshot u enters together with i*u), which makes the real Galerkin
  * projection of the split system the complex Galerkin projection.
  *
@@ -59,6 +65,12 @@ template <int dim, int n_fe_degree>
     ROMNoise (
       ParameterHandler &prm,
       StaticDiffusion<dim, n_fe_degree> &static_problem,
+      const bool verbose,
+      const bool silent);
+
+    ROMNoise (
+      ParameterHandler &prm,
+      StaticSPN<dim, n_fe_degree> &static_problem,
       const bool verbose,
       const bool silent);
 
@@ -82,6 +94,17 @@ template <int dim, int n_fe_degree>
       std::vector<LAPACKFullMatrix<double> > P, Q;
       std::vector<Vector<double> > b;
     };
+
+    void read_parameters (ParameterHandler &prm);
+
+    // What differs between the diffusion and the SPN solvers
+    unsigned int solve_fom (const double freq,
+      const BlockVector &rhs,
+      BlockVector &u);
+    TransportMatrixComplexBase<dim, n_fe_degree>& assemble_A (const double freq);
+    void clear_A ();
+    template <class Operator>
+    void project_term (Operator &Ak, const unsigned int k, ReducedModel &model);
 
     // Full-order solutions for every source direction at a frequency
     void fom_solutions (const double freq, std::vector<BlockVector> &u);
@@ -109,6 +132,7 @@ template <int dim, int n_fe_degree>
     double greedy_indicator (const ReducedModel &model, const double freq);
 
     void assemble_mass_matrix ();
+    // L2 norm of the scalar flux of a split complex field
     double norm_M (const BlockVector &u) const;
     static void apply_J (const BlockVector &src, BlockVector &dst);
 
@@ -116,12 +140,23 @@ template <int dim, int n_fe_degree>
     std::vector<double> chebyshev_grid (const unsigned int n) const;
 
     ConditionalOStream cout;
-    NoiseDiffusion<dim, n_fe_degree> noise;
-    Materials &materials;
-    const unsigned int n_groups;
-    const unsigned int n_blocks;
-    const unsigned int n_dofs;
+    std::unique_ptr<NoiseDiffusion<dim, n_fe_degree> > noise_diff;
+    std::unique_ptr<NoiseSPN<dim, n_fe_degree> > noise_spn;
+    Materials *materials = nullptr;
+    ComplexPerturbation *pert = nullptr;
+    MPI_Comm comm;
+    const DoFHandler<dim> *dof_handler = nullptr;
+    unsigned int n_groups = 0;
+    unsigned int n_moments = 1;
+    unsigned int n_blocks = 0;
+    unsigned int n_dofs = 0;
     std::string out_file;
+    std::string transport;
+    double tol_ksp_noise = 0.0;
+    // Storage of the full-order operator, -matrixfree_type_A as in the noise run
+    MatrixFreeType matrixfree_type_A = non_diagonal;
+    // Scalar flux of group g = sum_m phi_coeff[m] * u_(g,m)
+    std::vector<double> phi_coeff;
 
     // Parameters
     std::vector<std::string> rules;

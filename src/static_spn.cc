@@ -109,7 +109,8 @@ template <int dim, int n_fe_degree>
     AssertRelease(
       mapping_degree == 1
       or not (prm.get_bool("Transient") or prm.get_bool("Noise_Calculation")
-              or prm.get_bool("ROM_Static") or prm.get_bool("ROM_Transient")),
+              or prm.get_bool("ROM_Static") or prm.get_bool("ROM_Transient")
+              or prm.get_bool("ROM_Noise")),
       "Mapping_Degree > 1 is implemented for the static solve only, not for"
       " Transient, Noise_Calculation or the ROM modes.");
 

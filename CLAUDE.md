@@ -257,6 +257,9 @@ frequency, and the singular values.
 The full-order solves are the reference, so they need a far tighter `KSP_Noise_Tolerance` than the
 default 1e-6; the study input uses 1e-11.
 
+It works for `Diffusion` and `SPN`; in SPN the seven source directions cover both moments and
+the error is measured on the scalar flux. It refuses `SDPN` and `Full_SPN`.
+
 `2D_C5G7_noise/NN1.1/c5g7_ref0_FE1_DIFF_ROM.prm`:
 - Case: the absorption noise of one UO2 pin, 7 groups, degree 1, 167k unknowns.
 - Setup: 7 source directions, 10 affine terms, 61 test frequencies from 0.01 to 100 Hz.
@@ -283,6 +286,34 @@ What the numbers show:
 - **Affine check.** 1.05e-15.
 - **Cost per frequency.** All 7 directions take 45 s full order (6.4 s and 50 FGMRES iterations
   per solve), against 2e-4 s for the reduced model at K = 12.
+
+The same study on the refined mesh, degree 2 (`c5g7_ref1_FE2_DIFF_ROM.prm` and
+`c5g7_ref1_FE2_DSP3_ROM.prm`, 21 test frequencies, Chebyshev and greedy, `KSP_Noise_Tolerance`
+1e-9 with `PC_Noise_Block = amg`). Mean / max relative L2 error of the scalar flux noise:
+
+| K | FE2 diffusion (cheb) | FE2 diffusion (greedy) | FE2 SP3 (cheb) | FE2 SP3 (greedy) | r |
+|---|---|---|---|---|---|
+| 2 | 3.3e-1 / 1.4 | 1.7e-1 / 1.3 | 3.3e-1 / 1.4 | 1.8e-1 / 1.3 | 28 |
+| 4 | 6.0e-4 / 2.8e-3 | 6.3e-4 / 1.5e-3 | 5.6e-4 / 2.7e-3 | 5.8e-4 / 1.5e-3 | 54 |
+| 6 | 8.7e-6 / 2.8e-5 | 6.4e-6 / 2.1e-5 | 8.8e-6 / 2.8e-5 | 6.4e-6 / 2.0e-5 | 68-72 |
+| 8 | 4.6e-6 / 1.4e-5 | 1.6e-6 / 6.4e-6 | 4.8e-6 / 1.4e-5 | 1.7e-6 / 6.9e-6 | 74-76 |
+| 10 | 8.0e-8 / 4.4e-7 | 9.0e-8 / 3.6e-7 | 8.6e-8 / 4.6e-7 | 1.0e-7 / 3.8e-7 | 78 |
+| 12 | 6.0e-8 / 2.5e-7 | 4.1e-8 / 1.6e-7 | 7.0e-8 / 2.9e-7 | 4.6e-8 / 1.5e-7 | 80 |
+
+What that says:
+- **Refinement and transport order are free to the ROM.** Ten times the unknowns (1.6M) in
+  diffusion and twenty (3.2M) in SP3 leave the error at a given K where it was on the coarse
+  mesh, and the basis no larger. The greedy even picks the same frequencies in both.
+- **The floor is the reference, not the ROM.** From K = 10 the model reproduces its own
+  snapshots only to 2e-7: a 1e-9 relative residual on this near-critical operator is worth
+  about that much error in the solution.
+- **Cost.** 57 s per full-order solve in diffusion and 171 s in SP3 (398 s and 1195 s per
+  frequency for the 7 directions), against 1.5e-4 s per reduced query: 2.7e6 and 9.3e6.
+  The two studies ran concurrently (11 h and 30 h), so the full-order times are a few percent
+  pessimistic.
+
+`doc/reports/rb_noise_c5g7/report.tex` is the write-up, built from these `.out` files by
+`postprocess/rom_noise_report.py`.
 
 ## Input Files
 

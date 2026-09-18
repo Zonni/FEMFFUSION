@@ -177,6 +177,28 @@ template <int dim, int n_fe_degree>
   }
 
 /**
+ * @brief Assemble one term of the affine decomposition of A(omega); see the
+ * declaration for the numbering.
+ */
+template <int dim, int n_fe_degree>
+  void NoiseAMatrixSPN<dim, n_fe_degree>::reinit_affine_term (
+    const Materials &materials,
+    const ComplexPerturbation &pert,
+    const unsigned int _n_moments,
+    const std::vector<unsigned int> &boundary_conditions,
+    const std::vector<double> &albedo_factors,
+    const int term)
+  {
+    AssertRelease(term >= 0 and term < 2 + int(materials.get_n_precursors()),
+      "Affine term out of range: " + num_to_str(term));
+
+    affine_term = term;
+    reinit(materials, pert, _n_moments, boundary_conditions, albedo_factors,
+      full_allocated);
+    affine_term = -1;
+  }
+
+/**
  * @Calculate A factor
  */
 template <int dim, int n_fe_degree>
@@ -187,12 +209,54 @@ template <int dim, int n_fe_degree>
     std::vector<std::vector<std::vector<std::vector<complex> > > > &A_factor)
   {
 
+    const unsigned int n_groups = materials.get_n_groups();
+
+    if (affine_term >= 0)
+    {
+      for (unsigned int g1 = 0; g1 < n_groups; g1++)
+        for (unsigned int g2 = 0; g2 < n_groups; g2++)
+          for (unsigned int m1 = 0; m1 < n_moments; m1++)
+            for (unsigned int m2 = 0; m2 < n_moments; m2++)
+            {
+              double val = 0.0;
+              if (affine_term == 0)
+              {
+                if (g1 == g2)
+                {
+                  val = sp_coeff[0][m1][m2] * materials.get_sigma_r(g1, mat_id);
+                  for (unsigned int m3 = 1; m3 < n_moments; ++m3)
+                    val += sp_coeff[m3][m1][m2] * materials.get_sigma_t(g1, mat_id);
+                }
+                else
+                  val = -sp_coeff[0][m1][m2] * materials.get_sigma_s(g2, g1, mat_id);
+                val -= (1 - materials.get_delayed_fraction_sum(mat_id))
+                       * materials.get_prompt_spectra(mat_id, g1)
+                       * sp_coeff[0][m1][m2]
+                       * materials.get_nu_sigma_f(g2, mat_id);
+              }
+              else if (affine_term == 1)
+              {
+                if (g1 == g2)
+                  for (unsigned int m3 = 0; m3 < n_moments; ++m3)
+                    val += sp_coeff[m3][m1][m2] / materials.get_velocity(mat_id, g1);
+              }
+              else
+              {
+                const unsigned int p = affine_term - 2;
+                val = -materials.get_delayed_fraction(mat_id, p)
+                      * materials.get_delayed_spectra(mat_id, p, g1)
+                      * sp_coeff[0][m1][m2]
+                      * materials.get_nu_sigma_f(g2, mat_id);
+              }
+              A_factor[g1][g2][m1][m2] = complex(val, 0.0);
+            }
+      return;
+    }
+
     std::vector<complex> prec_factor(materials.get_n_groups());
     const double omega = pert.get_frequency() * 2 * M_PI;
 
     calculate_precursors_factor_spn(mat_id, materials, omega, prec_factor);
-
-    const unsigned int n_groups = materials.get_n_groups();
 
     for (unsigned int g1 = 0; g1 < n_groups; g1++)
       for (unsigned int g2 = 0; g2 < n_groups; g2++)
@@ -774,9 +838,13 @@ template <int dim, int n_fe_degree>
             }
           }
 
+        // Leakage and boundary belong to A_0 only
+        const bool with_leakage = (affine_term <= 0);
+        const double bound_scale = with_leakage ? 1.0 : 0.0;
         for (unsigned int g = 0; g < n_groups; g++)
           for (unsigned int m1 = 0; m1 < n_moments; m1++)
-            grad_value[g][m1] = diff_coeff[m1] / materials.get_sigma_tr(g, mat_id);
+            grad_value[g][m1] = with_leakage ?
+                diff_coeff[m1] / materials.get_sigma_tr(g, mat_id) : 0.0;
 
         calculate_A_factor(mat_id, materials, pert, A_factor);
 
@@ -794,7 +862,7 @@ template <int dim, int n_fe_degree>
                   {
                     cell_A.equ(grad_value[gi][mi], cell_grad,
                       A_factor[gi][gj][mi][mj].real(), cell_val,
-                      marshack_coeff[mi][mj], bound[gi]);
+                      bound_scale * marshack_coeff[mi][mj], bound[gi]);
                     constraints.distribute_local_to_global(cell_A,
                       local_dof_indices,
                       *(this->matrix_blocks_real[gm_to_b(gi, mi)][gm_to_b(gj, mj)]));
@@ -802,7 +870,7 @@ template <int dim, int n_fe_degree>
                   else
                   {
                     cell_A.equ(A_factor[gi][gj][mi][mj].real(), cell_val,
-                      marshack_coeff[mi][mj], bound[gi]);
+                      bound_scale * marshack_coeff[mi][mj], bound[gi]);
                     constraints.distribute_local_to_global(cell_A,
                       local_dof_indices,
                       *(this->matrix_blocks_real[gm_to_b(gi, mi)][gm_to_b(gj, mj)]));

@@ -70,9 +70,18 @@ template <int dim, int n_fe_degree>
     NoiseSPN (ParameterHandler &prm,
       StaticSPN<dim, n_fe_degree> &static_problem,
       const bool verbose = false,
-      const bool silent = false);
+      const bool silent = false,
+      const bool run_solve = true);
 
     void run ();
+
+    // Solve A(freq) du = rhs at the frequency freq_hz with the configured
+    // solver, reassembling A there and releasing it afterwards
+    unsigned int solve_at (
+      const double freq_hz,
+      const PETScWrappers::MPI::BlockVector &rhs,
+      PETScWrappers::MPI::BlockVector &du,
+      const MatrixFreeType matrixfree_type = non_diagonal);
 
     // Parse input files
     void get_parameters_from_command_line ();
