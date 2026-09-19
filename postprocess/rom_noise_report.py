@@ -16,6 +16,10 @@ Usage:
         --case ref0diff "Diffusion, FE1" 2D_C5G7_noise/NN1.1/c5g7_ref0_FE1_DIFF_ROM.out \\
         --case ref1diff "Diffusion, FE2" 2D_C5G7_noise/NN1.1/c5g7_ref1_FE2_DIFF_ROM.out \\
         --case ref1sp3  "SP3, FE2"       2D_C5G7_noise/NN1.1/c5g7_ref1_FE2_DSP3_ROM.out
+
+A case whose rules are split over several runs takes them comma-separated:
+
+        --case ref1diff "Diffusion, FE2" <chebyshev+greedy .out>,<log .out>
 """
 import argparse
 import os
@@ -27,7 +31,34 @@ RULE_STYLE = {"log": ("tab:blue", "o"), "chebyshev": ("tab:orange", "s"),
               "greedy": ("tab:green", "^")}
 
 
-def read_case(filename):
+RULE_ORDER = ["log", "chebyshev", "greedy"]
+
+
+def read_case(filenames):
+    """Read one case, whose rules may be spread over several .out files.
+
+    A run writes only the rules it was asked for, so a rule added later lives in
+    its own .out. The files must agree on the K list and the test frequencies;
+    the scalars (timings, tolerances) come from the first.
+    """
+    merged, scalars = {}, {}
+    for i, filename in enumerate(filenames.split(",")):
+        blocks, sc = read_out(filename)
+        if i == 0:
+            scalars = sc
+        else:
+            for key in ("K list", "Test frequencies (Hz)"):
+                if not np.array_equal(blocks[key], merged[key]):
+                    raise SystemExit(f"{filename}: {key} differs from the first file")
+        merged.update(blocks)
+    rules = [m.group(1) for k in merged
+             for m in [re.fullmatch(r"ROM dim \((\w+)\)", k)] if m]
+    rules.sort(key=lambda r: RULE_ORDER.index(r) if r in RULE_ORDER else len(RULE_ORDER))
+    return {"blocks": merged, "scalars": scalars, "rules": rules,
+            "K": merged["K list"].astype(int), "freqs": merged["Test frequencies (Hz)"]}
+
+
+def read_out(filename):
     with open(filename) as f:
         lines = f.readlines()
     start = next(i for i, l in enumerate(lines) if "ROM NOISE OVER FREQUENCY" in l)
@@ -42,9 +73,7 @@ def read_case(filename):
         elif ": " in line:
             key, _, value = line.partition(": ")
             scalars[key] = value
-    rules = [m.group(1) for k in blocks for m in [re.fullmatch(r"ROM dim \((\w+)\)", k)] if m]
-    return {"blocks": blocks, "scalars": scalars, "rules": rules,
-            "K": blocks["K list"].astype(int), "freqs": blocks["Test frequencies (Hz)"]}
+    return blocks, scalars
 
 
 def find(blocks, prefix):
@@ -190,7 +219,9 @@ def main():
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--outdir", required=True)
     parser.add_argument("--case", nargs=3, action="append", metavar=("TAG", "LABEL", "OUT"),
-                        required=True)
+                        required=True,
+                        help="OUT may be a comma-separated list of .out files, one per "
+                             "group of sampling rules")
     args = parser.parse_args()
 
     cases = [(tag, label, read_case(out)) for tag, label, out in args.case]
