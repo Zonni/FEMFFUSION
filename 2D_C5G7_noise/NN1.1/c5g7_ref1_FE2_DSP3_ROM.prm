@@ -33,8 +33,8 @@ set ROM_Noise_Frequency_Min  = 0.01
 set ROM_Noise_Frequency_Max  = 100.0
 set ROM_Noise_N_Train        = 50
 set N_Test                   = 21
-# Relative singular value below which a basis direction is dropped; above the
-# 1e-9 tolerance of the snapshots
+# Relative singular value below which a basis direction is dropped: one decade
+# below the 1e-9 tolerance of the snapshots
 set Epsilon_M                = 1e-10
 
 # Full-order solves: tight enough to resolve the reduced model's error, with

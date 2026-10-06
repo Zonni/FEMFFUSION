@@ -34,9 +34,10 @@ set ROM_Noise_Frequency_Min  = 0.01
 set ROM_Noise_Frequency_Max  = 100.0
 set ROM_Noise_N_Train        = 200
 set N_Test                   = 61
-# Relative singular value below which a basis direction is dropped
-set Epsilon_M                = 1e-12
+# Relative singular value below which a basis direction is dropped: one decade
+# below the tolerance of the snapshots, as in the FE2 studies
+set Epsilon_M                = 1e-10
 
 # The full-order solves are the reference, so they have to be far tighter than
-# the errors being measured
-set KSP_Noise_Tolerance      = 1e-11
+# the errors being measured. The same value in every C5G7 ROM study
+set KSP_Noise_Tolerance      = 1e-9
