@@ -1390,6 +1390,30 @@ template <int dim, int n_fe_degree>
       matrix_blocks[row][col]->vmult_add(v1, v3);
   }
 
+/**
+ * @brief Complete matrix-vector multiplication.
+ * dst = FisionMatrixBase * src
+ */
+template <int dim, int n_fe_degree>
+ double FisionMatrixBase<dim, n_fe_degree>::vmult_dot (const unsigned int row,
+   	    const unsigned int col, PETScWrappers::MPI::Vector &dst,
+     const PETScWrappers::MPI::Vector &src) const
+  {
+
+	AssertIndexRange(row, n_blocks);
+	AssertIndexRange(col, n_blocks);
+    PETScWrappers::MPI::Vector inter(src);
+
+    vmult(row,col,inter, src);
+    double val = dst * inter;
+
+
+    inter.clear();
+
+    return val;
+
+  }
+
 // ----------------------------------------------------------------- //
 // -------------------- Block Multiplications ---------------------- //
 // ------------------------ ParallelVector ------------------------- //

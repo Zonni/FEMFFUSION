@@ -1037,7 +1037,7 @@ template <int dim, int n_fe_degree>
     for (unsigned int eig = 0; eig < n_eigenvalues; ++eig)
     {
       EPSGetEigenpair(eps, eig, &eigenvalues[eig], NULL,
-        phi_sol[eig], PETSC_NULL);
+        phi_sol[eig], NULL);
 
       separate_vectors(dof_handler, dof_handler_system, phi_sol[eig], phi_sep[eig]);
     }
@@ -1120,7 +1120,7 @@ template <int dim, int n_fe_degree>
     for (unsigned int eig = 0; eig < n_eigenvalues; ++eig)
     {
       EPSGetEigenpair(eps, eig, &eigenvalues[eig], NULL,
-        phi_sol[eig], PETSC_NULL);
+        phi_sol[eig], NULL);
 
       separate_vectors(dof_handler, dof_handler_system, phi_sol[eig], phi_sep[eig]);
     }
