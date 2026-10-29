@@ -125,6 +125,7 @@ template <int dim, int n_fe_degree>
     precond_type = "multilevel_chfe"; // multilevel_chfe
 
     hybrid = false;
+    collapsed = false;
 
     PCMLFE = NULL;
     time_pc.start();
@@ -196,7 +197,8 @@ template <int dim, int n_fe_degree>
     // Initial iteration
     if (not hybrid)
     {
-      gram_schmidt_mod(phi_init);
+      AssertRelease(gram_schmidt_mod(phi_init),
+        "Newton: the initial vectors are not linearly independent");
       rayleigh_ritz_gen(phi_init, phi_sol, eigenvalues);
       cout << "Time GS+RR: " << time.wall_time() << std::endl;
     }
@@ -246,8 +248,23 @@ template <int dim, int n_fe_degree>
       correction_newton_shell(phi_sol, eigenvalues, phi_aux, its);
       verb_by_it << "Time CN: " << time.wall_time() << std::endl;
 
-      // Orthonormalization and Rayleigh-Ritz
-      gram_schmidt_mod(phi_aux);
+      // Orthonormalization and Rayleigh-Ritz. A degenerate cluster makes the
+      // correction equation nearly singular, and a correction can then leave
+      // two vectors almost parallel. One more Gram-Schmidt pass would make
+      // them orthogonal but drop a direction of the cluster, and Rayleigh-Ritz
+      // would return a wrong spectrum as converged. So stop instead: phi_sol
+      // still holds the last orthonormal iterate.
+      if (not gram_schmidt_mod(phi_aux))
+      {
+        AssertRelease(hybrid, "Newton lost the orthogonality of the eigenvectors: a correction made two of them "
+        "almost linearly dependent, which happens when the requested eigenvalues include a "
+        "degenerate or nearly degenerate cluster. Use Solver_Type = bifpam, or hybrid, "
+        "which then finishes with bifpam.");
+        collapsed = true;
+        cout << "      Newton: the eigenvectors collapsed at iteration "
+             << its + 1 << ", stopping at the previous iterate" << std::endl;
+        break;
+      }
       rayleigh_ritz_gen(phi_aux, phi_sol, eigenvalues);
 
       // Stopping Criterion
@@ -384,7 +401,8 @@ template <int dim, int n_fe_degree>
 //    validate(_phi_init, eigenvalues_adj, norm);
 //    verb_by_it << "Initial norm: " << norm << std::endl;
 
-    gram_schmidt_mod(_phi_init);
+    AssertRelease(gram_schmidt_mod(_phi_init),
+      "Newton (adjoint): the initial vectors are not linearly independent");
 
     if (not hybrid)
       rayleigh_ritz_gen(_phi_init, phi_adj, eigenvalues_adj);
@@ -435,7 +453,10 @@ template <int dim, int n_fe_degree>
       verb_by_it << "Time CN: " << time.wall_time() << std::endl;
 
       // Orthonormalization and Rayleigh-Ritz
-      gram_schmidt_mod(phi_aux);
+      AssertRelease(gram_schmidt_mod(phi_aux), "Newton lost the orthogonality of the eigenvectors: a correction made two of them "
+        "almost linearly dependent, which happens when the requested eigenvalues include a "
+        "degenerate or nearly degenerate cluster. Use Solver_Type = bifpam, or hybrid, "
+        "which then finishes with bifpam.");
       rayleigh_ritz_gen(phi_aux, phi_adj, eigenvalues_adj);
 
       // Stopping Criterion
@@ -596,7 +617,7 @@ template <int dim, int n_fe_degree>
   }
 
 template <int dim, int n_fe_degree>
-  void SolverNewton<dim, n_fe_degree>::gram_schmidt_mod (
+  bool SolverNewton<dim, n_fe_degree>::gram_schmidt_mod (
     std::vector<
         PETScWrappers::MPI::BlockVector> &phi1_ort)
   {
@@ -629,14 +650,17 @@ template <int dim, int n_fe_degree>
     }
 
     // Checking the vectors are ortonormalized
+    bool orthonormal = true;
     for (unsigned int i = 0; i < n_eigenvalues_locking; ++i)
     {
       s = phi1_ort[i] * phi1_ort[i];
-      AssertRelease(abs(s - 1.0) < 1e-12, "Error in gram-schmidt.");
+      if (std::abs(s - 1.0) >= 1e-12)
+        orthonormal = false;
       for (unsigned int j = i + 1; j < n_eigenvalues_locking; ++j)
       {
         s = phi1_ort[i] * phi1_ort[j];
-        AssertRelease(abs(s - 0.0) < 1e-12, "Error in gram-schmidt.");
+        if (std::abs(s) >= 1e-12)
+          orthonormal = false;
       }
 
     }
@@ -644,6 +668,7 @@ template <int dim, int n_fe_degree>
     for (unsigned int ng = 0; ng < n_blocks; ng++)
       q.block(ng).clear();
 
+    return orthonormal;
   }
 
 /**

@@ -398,7 +398,7 @@ template <int dim, int n_fe_degree>
  *  groups.
  */
 template <int dim, int n_fe_degree>
-  void EPSSolver<dim, n_fe_degree>::solve_newton (std::vector<double> &eigenvalues,
+  bool EPSSolver<dim, n_fe_degree>::solve_newton (std::vector<double> &eigenvalues,
                                                   std::vector<
                                                       PETScWrappers::MPI::BlockVector> &phi,
                                                   bool hybrid)
@@ -449,7 +449,7 @@ template <int dim, int n_fe_degree>
         solver.vec_time.end());
     vec_res.insert(vec_res.end(), solver.vec_res.begin(), solver.vec_res.end());
 
-    return;
+    return not solver.collapsed;
   }
 
 /**
@@ -506,7 +506,15 @@ template <int dim, int n_fe_degree>
     phi_initial = phi_aux;
 
     // Apply the MGBNM solver
-    solve_newton(eigenvalues, phi, hybrid);
+    if (not solve_newton(eigenvalues, phi, hybrid))
+    {
+      // Newton cannot separate a degenerate cluster (see SolverNewton::solve).
+      // Finish with BIFPAM to the requested tolerance, from Newton's last
+      // orthonormal iterate.
+      cout << "   Hybrid: finishing with BIFPAM" << std::endl;
+      phi_initial = phi;
+      solve_bifpam(eigenvalues, phi);
+    }
 
   }
 

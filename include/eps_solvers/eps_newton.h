@@ -82,7 +82,12 @@ template <int dim, int n_fe_degree>
 
     void setup_preconditioner ();
 
-    void gram_schmidt_mod (
+    /**
+     * @brief Orthonormalise @p phi1_ort with one modified Gram-Schmidt sweep.
+     * @return false if the result is not orthonormal to 1e-12, which happens
+     *         when the input vectors are close to linearly dependent.
+     */
+    bool gram_schmidt_mod (
       std::vector<PETScWrappers::MPI::BlockVector> &phi1_ort);
 
     void rayleigh_ritz_gen (std::vector<PETScWrappers::MPI::BlockVector> &Z,
@@ -148,6 +153,13 @@ template <int dim, int n_fe_degree>
     std::string precond_type;
 
     bool hybrid;
+    /**
+     * Set by solve() in hybrid mode when a Newton correction left the
+     * eigenvectors close to linearly dependent. phi_sol then holds the last
+     * iterate that was still orthonormal, for the caller to finish with
+     * another solver.
+     */
+    bool collapsed;
     bool adjoint;
     bool verb_it;
 

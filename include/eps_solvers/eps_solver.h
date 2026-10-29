@@ -74,7 +74,11 @@ template <int dim, int n_fe_degree>
     void solve_bifpam (std::vector<double> &eigenvalues,
       std::vector<PETScWrappers::MPI::BlockVector> &phi,
       bool hybrid = false);
-    void solve_newton (std::vector<double> &eigenvalues,
+    /**
+     * @return false if, in hybrid mode, Newton stopped because its
+     *         eigenvectors collapsed (see SolverNewton::collapsed).
+     */
+    bool solve_newton (std::vector<double> &eigenvalues,
       std::vector<PETScWrappers::MPI::BlockVector> &phi,
       bool hybrid = false);
     void solve_hybrid (std::vector<double> &eigenvalues,
