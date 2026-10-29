@@ -445,9 +445,12 @@ template <int dim, int n_fe_degree>
     const PETScWrappers::MPI::BlockVector &src) const
   {
     AssertDimension(dst.n_blocks(), n_blocks);
+    // Sized from src rather than from locally_owned_dofs, which the
+    // matrix-free reinit() of FisionMatrix and SpectraBetaFission never set:
+    // a zero local size there made the product write past the vector.
     PETScWrappers::MPI::BlockVector inter;
-    inter.reinit(n_blocks, this->comm, n_dofs_block,
-      this->locally_owned_dofs.n_elements());
+    inter.reinit(n_blocks, this->comm, src.block(0).size(),
+      src.block(0).locally_owned_size());
 
     vmult(inter, src);
     double val = dst * inter;
@@ -1106,9 +1109,12 @@ template <int dim, int n_fe_degree>
     const PETScWrappers::MPI::BlockVector &src) const
   {
     AssertDimension(dst.n_blocks(), n_blocks);
+    // Sized from src rather than from locally_owned_dofs, which the
+    // matrix-free reinit() of FisionMatrix and SpectraBetaFission never set:
+    // a zero local size there made the product write past the vector.
     PETScWrappers::MPI::BlockVector inter;
-    inter.reinit(n_blocks, this->comm, n_dofs_block,
-      this->locally_owned_dofs.n_elements());
+    inter.reinit(n_blocks, this->comm, src.block(0).size(),
+      src.block(0).locally_owned_size());
 
     vmult(inter, src);
     double val = dst * inter;
