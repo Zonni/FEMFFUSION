@@ -164,37 +164,40 @@ int run_tests ()
   //-----------------------------------------------------------------//
   // TEST   2D_biblis_test
   // Testing degenerated eigenvalues (2 or more equal eigenvalues due to symmetry).
+  // Every BIBLIS reference here uses Sigma_a2 = 0.0750580 for material 1, the
+  // published value; the .xsec files used to carry Nakata's transposed
+  // 0.0750058, which put every k-eff about 15 pcm high (see biblis.xsec).
   input_file = "test/2D_biblis_test/biblis_FE3.prm";
   out_file = "test/2D_biblis_test/biblis_FE3.out";
-  test_keff_problem(input_file, 1.02533);
+  test_keff_problem(input_file, 1.02518);
   std::vector<double> eigs(
-      { 1.02533, 1.01838, 1.01838, 1.00778, 1.00692 });
+      { 1.025180, 1.018218, 1.018218, 1.007705, 1.006674 });
   chek_output_vector(out_file, "The Eigenvalues are:", eigs, eigs.size(), 1e-5);
 
   input_file = "test/2D_biblis_test/biblis_SP3.prm";
-  test_keff_problem(input_file, 1.02201);
+  test_keff_problem(input_file, 1.02187);
 
   // Bifpam solver with FE=1 initialization
   input_file = "test/2D_biblis_test/biblis_bipfam.prm";
-  test_keff_problem(input_file, 1.02533);
+  test_keff_problem(input_file, 1.02518);
   out_file = "test/2D_biblis_test/biblis_bifpam.out";
   chek_output_vector(out_file, "The Eigenvalues are:", eigs, eigs.size(), 1e-5);
 
   // Bifpam solver with FE=1 initialization for SP3
   input_file = "test/2D_biblis_test/biblis_SP3_bifpam.prm";
-  test_keff_problem(input_file, 1.02585);
+  test_keff_problem(input_file, 1.02570);
 
   // The newton and hybrid solvers on the same reactor, which also has the
   // degenerate pair above. Both used to die here: newton with a SIGSEGV when
   // it had no initial guess, and both of them on a vector length mismatch,
   // since the Newton system carries the eigenvalues alongside the flux.
   input_file = "test/2D_biblis_test/biblis_newton.prm";
-  test_keff_problem(input_file, 1.02533);
+  test_keff_problem(input_file, 1.02518);
   out_file = "test/2D_biblis_test/biblis_newton.out";
   chek_output_vector(out_file, "The Eigenvalues are:", eigs, eigs.size(), 1e-5);
 
   input_file = "test/2D_biblis_test/biblis_hybrid.prm";
-  test_keff_problem(input_file, 1.02533);
+  test_keff_problem(input_file, 1.02518);
   out_file = "test/2D_biblis_test/biblis_hybrid.out";
   chek_output_vector(out_file, "The Eigenvalues are:", eigs, eigs.size(), 1e-5);
 
@@ -203,20 +206,20 @@ int run_tests ()
   // per SPDN_Type, so each combination needs its own case; above SDP3 there are
   // no coefficients at all and the solvers now refuse instead of returning nan.
   input_file = "test/2D_biblis_test/biblis_SDP1.prm";
-  test_keff_problem(input_file, 1.0258625);
+  test_keff_problem(input_file, 1.0257116);
   input_file = "test/2D_biblis_test/biblis_SDP2.prm";
-  test_keff_problem(input_file, 1.0258582);
+  test_keff_problem(input_file, 1.0257073);
   input_file = "test/2D_biblis_test/biblis_SDP3.prm";
-  test_keff_problem(input_file, 1.0258588);
+  test_keff_problem(input_file, 1.0257078);
 
   // The Nazari closure instead of the Damian one.
   input_file = "test/2D_biblis_test/biblis_SDP2_nazari.prm";
-  test_keff_problem(input_file, 1.0258582);
+  test_keff_problem(input_file, 1.0257073);
 
   // Same SDP3 problem with every block assembled. The off-diagonal blocks are
   // applied matrix-free by default, so this pins the two paths together.
   input_file = "test/2D_biblis_test/biblis_SDP3_allocated.prm";
-  test_keff_problem(input_file, 1.0258588);
+  test_keff_problem(input_file, 1.0257078);
 
   // Albedo boundary conditions through the three Matrix_Free_Types. They must
   // all give the same k-effective: the matrix-free blocks used to apply a
@@ -224,7 +227,7 @@ int run_tests ()
   // to index it per energy group without the Marshak weight (the diagonal
   // blocks), so they disagreed with the assembled ones and the eigenvalue
   // solver did not converge at all under the default non_diagonal.
-  const double keff_albedo = 1.0258650;
+  const double keff_albedo = 1.0257141;
   input_file = "test/2D_biblis_test/biblis_SP3_albedo_full_allocated.prm";
   test_keff_problem(input_file, keff_albedo);
   input_file = "test/2D_biblis_test/biblis_SP3_albedo_non_diagonal.prm";
@@ -234,7 +237,7 @@ int run_tests ()
 
   // The SDPN operators share that boundary code.
   input_file = "test/2D_biblis_test/biblis_SDP3_albedo.prm";
-  test_keff_problem(input_file, 1.0258699);
+  test_keff_problem(input_file, 1.0257190);
 
   //
   //-----------------------------------------------------------------//
@@ -473,9 +476,9 @@ int run_tests ()
   // ALPHA AND GAMMA MODES
   // --------------------------------------------------------------- //
   input_file = "test/2D_biblis_matrixfree/biblis_FE1_fullmatrixfree.prm";
-  test_keff_problem(input_file, 1.02180);
+  test_keff_problem(input_file, 1.021657);
   input_file = "test/2D_biblis_matrixfree/biblis_FE1_fullmatfree_zerocurrent.prm";
-  test_keff_problem(input_file, 1.02183);
+  test_keff_problem(input_file, 1.021684);
 
   // The two cases above are 2D and two-group, which for a long time was the
   // only shape full_matrixfree actually worked in. These three cover the rest:
@@ -514,17 +517,17 @@ int run_tests ()
   // postprocess; bifpam exercises the projected eigenproblem and the
   // multilevel initialization.
   input_file = "test/2D_biblis_test/biblis_FE3.prm";
-  test_keff_problem_mpi(input_file, 1.02533, 2);
+  test_keff_problem_mpi(input_file, 1.02518, 2);
 
   input_file = "test/2D_biblis_test/biblis_bipfam.prm";
-  test_keff_problem_mpi(input_file, 1.02533, 2);
+  test_keff_problem_mpi(input_file, 1.02518, 2);
 
   // Gauss-Davidson used to return a plausible but wrong eigenvalue above one
   // process and then crash, because the flat work vector and the block vector
   // are laid out differently across processes.
   input_file = "test/2D_biblis_test/biblis_FE3_gd.prm";
-  test_keff_problem(input_file, 1.025332);
-  test_keff_problem_mpi(input_file, 1.025332, 2);
+  test_keff_problem(input_file, 1.025180);
+  test_keff_problem_mpi(input_file, 1.025180, 2);
 
   // --------------------------------------------------------------- //
   //
@@ -537,12 +540,12 @@ int run_tests ()
   // 2D BIBLIS Noise
   // --------------------------------------------------------------- //
   input_file = "test/2D_biblis_noise/biblis_FE2.prm";
-  test_noise_problem(input_file, 0.816894, 1e-4);
+  test_noise_problem(input_file, 0.815881, 1e-4);
 
   // Same problem through the gs_gs preconditioner with algebraic multigrid on
   // the one-block solves. Neither path is exercised by any other case.
   input_file = "test/2D_biblis_noise/biblis_FE2_amg.prm";
-  test_noise_problem(input_file, 0.816894, 1e-4);
+  test_noise_problem(input_file, 0.815881, 1e-4);
 
   //
   // --------------------------------------------------------------- //
