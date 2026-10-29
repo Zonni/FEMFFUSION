@@ -1,0 +1,33 @@
+dXS
+# A 5 % absorption fluctuation in both groups of every fuel material, as in
+# the MATLAB BIBLIS noise studies: dSigma_a,g = 0.05 Sigma_a,g, unit complex
+# amplitude. Material 3, the reflector, is left alone. Which assembly carries
+# it is chosen by the ROM (ROM_Perturbed_Assembly, or every fissile assembly).
+#  dSigma_tr1      dSigma_a1          dSigma_f1    dSigma_12
+#  real  imag      real  imag         real  imag   real  imag
+#  dSigma_tr2      dSigma_a2          dSigma_f2
+#  real  imag      real  imag         real  imag
+1  0.0 0.0   4.752100e-04 0.0   0.0 0.0   0.0 0.0
+   0.0 0.0   3.752900e-03 0.0   0.0 0.0
+#
+2  0.0 0.0   4.839250e-04 0.0   0.0 0.0   0.0 0.0
+   0.0 0.0   3.921800e-03 0.0   0.0 0.0
+#
+3  0.0 0.0   0.000000e+00 0.0   0.0 0.0   0.0 0.0
+   0.0 0.0   0.000000e+00 0.0   0.0 0.0
+#
+4  0.0 0.0   5.181500e-04 0.0   0.0 0.0   0.0 0.0
+   0.0 0.0   4.570400e-03 0.0   0.0 0.0
+#
+5  0.0 0.0   5.001500e-04 0.0   0.0 0.0   0.0 0.0
+   0.0 0.0   4.241400e-03 0.0   0.0 0.0
+#
+6  0.0 0.0   5.066000e-04 0.0   0.0 0.0   0.0 0.0
+   0.0 0.0   4.365700e-03 0.0   0.0 0.0
+#
+7  0.0 0.0   5.082500e-04 0.0   0.0 0.0   0.0 0.0
+   0.0 0.0   4.401200e-03 0.0   0.0 0.0
+#
+8  0.0 0.0   5.147000e-04 0.0   0.0 0.0   0.0 0.0
+   0.0 0.0   4.525500e-03 0.0   0.0 0.0
+#

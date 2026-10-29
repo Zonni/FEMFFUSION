@@ -606,6 +606,29 @@ int run_tests ()
   // The same over SP3: max relative L2 error 1.62e-4
   input_file = "test/1D_rom_noise/1D_rom_noise_sp3.prm";
   test_rom_noise(input_file, 5e-4);
+  // The same model parametrised by the fuel assembly the perturbation sits
+  // in, on a slab of eight fuel assemblies two cells each, with training
+  // assemblies from a Latin hypercube and from the residual greedy: the
+  // assembly sources add up to the whole source to 2.7e-16, and with every
+  // assembly trained the model is exact (max relative L2 error 6.9e-13)
+  input_file = "test/1D_rom_noise_location/slab_location.prm";
+  test_rom_noise(input_file, 1e-10);
+  // Over the assembly and the frequency, the same two rules, the greedy adding
+  // two assemblies per step and the models measured at a sample of five
+  // assemblies: every assembly at four training frequencies, max relative L2
+  // error 6.6e-7 over 9 test frequencies
+  input_file = "test/1D_rom_noise_location/slab_joint.prm";
+  test_rom_noise(input_file, 2e-6);
+  // Over the frequency with the source restricted to one assembly, six
+  // precursor families: max relative L2 error 9.5e-6
+  input_file = "test/1D_rom_noise_location/slab_frequency.prm";
+  test_rom_noise(input_file, 3e-5);
+  // Locations on a Composed geometry, where a location is a pin: a 3x3
+  // lattice of C5G7 pins whose .dxs perturbs the seven fuel pins and not the
+  // two guide tubes. Sources add up to 8.2e-16; with all seven trained the
+  // model is exact (max relative L2 error 6.1e-11)
+  input_file = "test/2D_rom_noise_pins/pins_location.prm";
+  test_rom_noise(input_file, 1e-9);
 
   //
   // --------------------------------------------------------------- //
@@ -2338,20 +2361,32 @@ void test_rom_noise (const std::string &input_file,
     "test_rom_noise needs ROM_Noise = true in " + input_file);
   const int dim = prm.get_integer("Dimension");
   const int fe_degree = prm.get_integer("FE_Degree");
-  AssertRelease(dim == 1 and fe_degree == 1,
-    "test_rom_noise is instantiated for dim 1 and FE_Degree 1 only");
+  AssertRelease((dim == 1 or dim == 2) and fe_degree == 1,
+    "test_rom_noise is instantiated for dim 1 and 2, FE_Degree 1 only");
   std::string transport = prm.get("Transport_Appr");
   lower_case(transport);
 
-  double affine_check = 0.0, rel_error = 0.0;
-  if (transport == "diffusion")
+  double affine_check = 0.0, rel_error = 0.0, source_check = 0.0,
+      rel_error_trained = 0.0;
+  if (transport == "diffusion" and dim == 1)
   {
     StaticDiffusion<1, 1> static_prob(prm, input_file, false, true);
     ROMNoise<1, 1> rom_prob(prm, static_prob, false, true);
     affine_check = rom_prob.affine_check;
     rel_error = rom_prob.max_rel_error;
+    source_check = rom_prob.source_check;
+    rel_error_trained = rom_prob.max_rel_error_trained;
   }
-  else if (transport == "spn")
+  else if (transport == "diffusion" and dim == 2)
+  {
+    StaticDiffusion<2, 1> static_prob(prm, input_file, false, true);
+    ROMNoise<2, 1> rom_prob(prm, static_prob, false, true);
+    affine_check = rom_prob.affine_check;
+    rel_error = rom_prob.max_rel_error;
+    source_check = rom_prob.source_check;
+    rel_error_trained = rom_prob.max_rel_error_trained;
+  }
+  else if (transport == "spn" and dim == 1)
   {
     StaticSPN<1, 1> static_prob(prm, input_file, false, true);
     ROMNoise<1, 1> rom_prob(prm, static_prob, false, true);
@@ -2359,7 +2394,8 @@ void test_rom_noise (const std::string &input_file,
     rel_error = rom_prob.max_rel_error;
   }
   else
-    AssertRelease(false, "test_rom_noise handles Diffusion and SPN, not " + transport);
+    AssertRelease(false, "test_rom_noise handles Diffusion in 1D and 2D and SPN"
+      " in 1D, not " + transport + " in " + num_to_str(dim) + "D");
 
   AssertRelease(affine_check < max_affine_check,
     "  Error solving test " + input_file + '\n'
@@ -2370,6 +2406,21 @@ void test_rom_noise (const std::string &input_file,
     + "  The reduced noise is " + num_to_str(rel_error)
     + " away from the full order one, more than the "
     + num_to_str(max_rel_error) + " allowed.");
+
+  // Sources per assembly: they must add up to the source the noise solver
+  // builds for the whole perturbation, and a training point is a snapshot the
+  // basis holds exactly
+  const std::string parameter = prm.get("ROM_Noise_Parameter");
+  if (parameter != "frequency" or prm.get("ROM_Perturbed_Assembly") != "")
+    AssertRelease(source_check < 1e-12,
+      "  Error solving test " + input_file + '\n'
+      + "  The assembly sources add up to " + num_to_str(source_check)
+      + " away from the source of the whole perturbation.");
+  if (parameter != "frequency")
+    AssertRelease(rel_error_trained < 1e-8,
+      "  Error solving test " + input_file + '\n'
+      + "  The reduced model reproduces its training points only to "
+      + num_to_str(rel_error_trained) + ".");
 
   std::cout << " Passed!" << std::endl;
 }

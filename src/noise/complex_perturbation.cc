@@ -1046,3 +1046,43 @@ void ComplexPerturbation::parse_borders_hex_file (const std::string &dxs_file)
     }
   }
 }
+
+/**
+ * @brief Set the precursor data and the neutron velocities of @p materials
+ *        from a parsed .dyn.prm file.
+ */
+void set_kinetics_from_dyn (const ParameterHandler &prm_dyn,
+  Materials &materials,
+  const unsigned int n_groups)
+{
+  std::vector<double> betas, lambdas;
+  parse_vector(prm_dyn.get("Beta_eff"), betas);
+  parse_vector(prm_dyn.get("Lambda_eff"), lambdas);
+  AssertRelease(!betas.empty() and betas.size() == lambdas.size(),
+    "Beta_eff and Lambda_eff need one entry per precursor family, the same"
+    " number in both");
+  for (unsigned int p = 0; p < betas.size(); p++)
+  {
+    AssertRelease(betas[p] >= 0.0 and betas[p] < 0.5,
+      "Every Beta_eff entry must be in [0, 0.5)");
+    AssertRelease(lambdas[p] > 0.0, "Every Lambda_eff entry must be > 0");
+  }
+
+  materials.set_n_precursors(betas.size());
+  for (unsigned int p = 0; p < betas.size(); p++)
+  {
+    materials.set_beta_prec(p, betas[p]);
+    materials.set_lambda_prec(p, lambdas[p]);
+  }
+  materials.set_default_spectra();
+
+  std::vector<double> velocities;
+  parse_vector(prm_dyn.get("Neutron_Velocities"), velocities, n_groups);
+  AssertRelease(velocities.size() == n_groups,
+    "Not correct number of Neutron_Velocities entries");
+  for (unsigned int g = 0; g < n_groups; g++)
+  {
+    AssertRelease(velocities[g] > 0.0, "Each Velocity must be greater than 0");
+    materials.set_velocity(g, velocities[g]);
+  }
+}

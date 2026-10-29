@@ -320,6 +320,34 @@ void prm_declare_entries (ParameterHandler &prm)
     "Highest frequency (Hz) of the reduced noise model");
   prm.declare_entry("ROM_Noise_N_Train", "200", Patterns::Integer(2),
     "Log-spaced candidate frequencies searched by the greedy rule");
+  prm.declare_entry("ROM_Noise_Parameter", "frequency",
+    Patterns::Selection("frequency | location | joint"),
+    "What the reduced noise model is parametrised by: the frequency, the"
+    " fuel assembly the perturbation sits in (at the DYN_Filename frequency),"
+    " or both. location and joint are Diffusion only");
+  prm.declare_entry("ROM_Perturbed_Assembly", "", Patterns::Anything(),
+    "Frequency parameter only: 'row col' of the one assembly whose"
+    " perturbation is the source, 1-based on the Geometry_Matrix. Empty takes"
+    " the whole perturbation of DS_Filename");
+  prm.declare_entry("ROM_Noise_Location_K_List", "8 16 32 64 128 0",
+    Patterns::Anything(),
+    "location and joint parameters: numbers of training assemblies, chosen by"
+    " each rule of ROM_Noise_Location_Sampling; 0 or more than there are"
+    " fissile assemblies takes all of them");
+  prm.declare_entry("ROM_Noise_Location_Sampling", "lhs greedy",
+    Patterns::Anything(),
+    "location and joint parameters: rules choosing the training assemblies,"
+    " any of: lhs (Latin hypercube on the core, nearest unused assembly),"
+    " greedy (largest residual), uniform (evenly spaced)");
+  prm.declare_entry("ROM_Noise_Greedy_Batch", "1", Patterns::Integer(1),
+    "location and joint parameters: assemblies the greedy adds per step; above"
+    " 1 it rebuilds the basis once per batch instead of once per assembly");
+  prm.declare_entry("ROM_Noise_N_Test_Locations", "0", Patterns::Integer(0),
+    "joint parameter: candidate assemblies the reduced models are measured at,"
+    " a seeded random sample; 0 takes all of them");
+  prm.declare_entry("ROM_Noise_Joint_K_Freq", "8", Patterns::Integer(1),
+    "joint parameter: log-spaced training frequencies at which every training"
+    " assembly is solved");
   prm.declare_entry("ROM_Group_Wise", "Monolithic",
     Patterns::Selection("Group_Wise | Monolithic"),
     "Type of Snapshots used in ROM calculation");
@@ -346,10 +374,12 @@ void prm_dyn_entries (ParameterHandler &prm)
     "Per Group neutron Velocity");
   prm.declare_entry("Frequency", "0.0", Patterns::Double(0.0, 1e6),
     "Frequency of the perturbation and output");
-  prm.declare_entry("Lambda_eff", "0.0", Patterns::Double(0.0, 1000),
-    "Lambda  effective of neutron precursors ");
-  prm.declare_entry("Beta_eff", "0.0", Patterns::Double(0.0, 0.5),
-    "Beta effective of neutron precursors");
+  prm.declare_entry("Lambda_eff", "0.0", Patterns::Anything(),
+    "Decay constant of the neutron precursors (1/s): one value, or one per"
+    " precursor family");
+  prm.declare_entry("Beta_eff", "0.0", Patterns::Anything(),
+    "Delayed neutron fraction: one value, or one per precursor family,"
+    " listed in the same order as Lambda_eff");
 }
 
 /**
@@ -464,6 +494,9 @@ int main (int argc,
       bool rom_noise = prm.get_bool("ROM_Noise");
       AssertRelease(not rom_noise or transport == "diffusion" or transport == "spn",
         "ROM_Noise is implemented for Diffusion and SPN only");
+      AssertRelease(not rom_noise or transport == "diffusion"
+                    or prm.get("ROM_Noise_Parameter") == "frequency",
+        "ROM_Noise_Parameter = location and joint are implemented for Diffusion only");
 
       AssertRelease(dim >= 0 and dim <= 3,
         "Spatial dimension not valid,  dim = " + num_to_str(dim));

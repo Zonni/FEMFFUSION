@@ -1,0 +1,14 @@
+dXS
+# A 5 % absorption fluctuation in both groups of every fuel material
+#  dSigma_t1       dSigma_a1        dSigma_f1      dSigma_12
+#  real  imag      real  imag       real  imag     real  imag
+#  dSigma_t2       dSigma_a2        dSigma_f2
+#  real  imag      real  imag       real  imag
+1  0.0 0.0   4.7521e-04 0.0   0.0 0.0   0.0 0.0
+   0.0 0.0   3.75290e-03 0.0  0.0 0.0
+#
+2  0.0 0.0   5.1815e-04 0.0   0.0 0.0   0.0 0.0
+   0.0 0.0   4.5704e-03 0.0   0.0 0.0
+#
+3  0.0 0.0   0.0 0.0          0.0 0.0   0.0 0.0
+   0.0 0.0   0.0 0.0          0.0 0.0

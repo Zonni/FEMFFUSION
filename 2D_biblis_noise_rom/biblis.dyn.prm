@@ -1,0 +1,11 @@
+# Dynamic data of the 2-group BIBLIS noise studies (examples/2D NOISE/noise2g.m
+# in the MATLAB code): neutron velocities and six precursor families, the same
+# in every material
+# -----------------------------------------------------------------------------
+
+# Frequency of the location study
+set Frequency            = 1.0
+
+set Neutron_Velocities   = 1.0e7  2.2e5
+set Beta_eff             = 0.000247 0.001385 0.001222 0.002645 0.000832 0.000169
+set Lambda_eff           = 0.0127   0.0317   0.115    0.311    1.40     3.87

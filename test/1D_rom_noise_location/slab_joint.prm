@@ -1,0 +1,30 @@
+# Reduced noise model over the assembly and the frequency on the same slab.
+
+set Dimension            = 1
+set N_Eigenvalues        = 1
+set Transport_Appr       = Diffusion
+set Energy_Groups        = 2
+set FE_Degree            = 1
+set N_Refinements        = 2
+set Mesh_Size            = 10
+set Cell_Pitch_x         = 10* 23.1226
+set Boundary_Conditions  = 2 2
+set Output_Flag          = false
+set Print_Grid_Flag      = false
+set XSECS_Filename       = test/1D_rom_noise_location/slab.xsec
+set DS_Filename          = test/1D_rom_noise_location/slab.dxs
+set DYN_Filename         = test/1D_rom_noise_location/slab.dyn.prm
+set EPS_Tolerance        = 1e-10
+set KSP_Tolerance        = 1e-10
+set KSP_Noise_Tolerance  = 1e-12
+set Epsilon_M            = 1e-12
+set ROM_Noise            = true
+set Output_Filename      = test/1D_rom_noise_location/slab_joint.out
+set ROM_Noise_Parameter        = joint
+set ROM_Noise_Location_K_List  = 2 8
+set ROM_Noise_Joint_K_Freq     = 4
+set N_Test                     = 9
+# The greedy adds two assemblies per step, and the models are measured at a
+# sample of five assemblies
+set ROM_Noise_Greedy_Batch      = 2
+set ROM_Noise_N_Test_Locations  = 5

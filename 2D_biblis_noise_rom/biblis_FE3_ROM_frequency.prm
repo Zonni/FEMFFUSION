@@ -1,0 +1,62 @@
+# 2D BIBLIS - Reduced-basis noise model over frequency
+# ---------------------------------------------------------------------------
+# The 5 % absorption noise of the central fuel assembly, map (9, 9), solved at
+# N_Test log-spaced frequencies with the full-order model and with a reduced
+# model built from the solutions at K snapshot frequencies, for every K and
+# every sampling rule. Each energy group of the source is a separate direction.
+# MATLAB counterpart: ROM/POD_FDM_BIBLIS_NOISE/study_2d_frequency_rom.m
+
+set Dimension           = 2
+set N_Eigenvalues       = 1
+set Transport_Appr      = Diffusion
+set Energy_Groups       = 2
+set FE_Degree           = 3
+set N_Refinements       = 0
+set Mesh_Size           = 17 17
+set Cell_Pitch_x        = 17* 23.1226
+set Cell_Pitch_y        = 17* 23.1226
+set Geometry_Matrix     =	0 0 0 0 1 1 1 1 1 1 1 1 1 0 0 0 0;   \
+							0 0 1 1 1 2 2 2 2 2 2 2 1 1 1 0 0;   \
+							0 1 1 2 2 2 2 2 2 2 2 2 2 2 1 1 0;   \
+							0 1 2 2 2 2 2 2 2 2 2 2 2 2 2 1 0;   \
+							1 1 2 2 2 2 2 2 2 2 2 2 2 2 2 1 1;   \
+							1 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 1;   \
+							1 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 1;   \
+							1 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 1;   \
+							1 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 1;   \
+							1 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 1;   \
+							1 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 1;   \
+							1 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 1;   \
+							1 1 2 2 2 2 2 2 2 2 2 2 2 2 2 1 1;   \
+							0 1 2 2 2 2 2 2 2 2 2 2 2 2 2 1 0;   \
+							0 1 1 2 2 2 2 2 2 2 2 2 2 2 1 1 0;   \
+							0 0 1 1 1 2 2 2 2 2 2 2 1 1 1 0 0;   \
+			                0 0 0 0 1 1 1 1 1 1 1 1 1 0 0 0 0;   
+
+# Vacuum on every side, as the MATLAB studies
+set Boundary_Conditions = 2 2 2 2
+set Output_Flag         = false
+set Print_Grid_Flag     = false
+set XSECS_Filename      = 2D_biblis_noise_rom/biblis.xsec
+set DS_Filename         = 2D_biblis_noise_rom/biblis.dxs
+set DYN_Filename        = 2D_biblis_noise_rom/biblis.dyn.prm
+set EPS_Tolerance       = 1e-10
+
+# Reduced model. The three BIBLIS studies share every tolerance: the
+# full-order solves are the reference, and Epsilon_M, the relative singular
+# value below which a basis direction is dropped, is one decade below them, as
+# in the C5G7 studies
+set ROM_Noise                = true
+set KSP_Noise_Tolerance      = 1e-9
+set Epsilon_M                = 1e-10
+set ROM_Noise_Frequency_Min  = 0.01
+set ROM_Noise_Frequency_Max  = 100.0
+set Output_Filename     = 2D_biblis_noise_rom/biblis_FE3_ROM_frequency.out
+
+set ROM_Noise_Parameter       = frequency
+set ROM_Perturbed_Assembly    = 9 9
+set ROM_Noise_Sampling        = log chebyshev greedy
+set ROM_Noise_K_List          = 2 4 6 8 10 12
+set ROM_Noise_K_Show          = 6
+set ROM_Noise_N_Train         = 200
+set N_Test                    = 61

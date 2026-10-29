@@ -6,6 +6,7 @@
 #define COMPLEX_PERTURBATION_H_
 
 #include <deal.II/base/conditional_ostream.h>
+#include <deal.II/base/parameter_handler.h>
 #include <deal.II/base/table.h>
 #include <deal.II/lac/vector.h>
 #include <deal.II/base/exceptions.h>
@@ -196,5 +197,16 @@ class ComplexPerturbation
                                              { 1, 3 },
                                              { 5, 4 } };
 };
+
+/**
+ * @brief Set the precursor data and the neutron velocities of @p materials
+ *        from a parsed .dyn.prm file. Only used when the cross-section input
+ *        brought no precursors of its own. Beta_eff and Lambda_eff are lists
+ *        with one entry per precursor family, the same in every material,
+ *        and every family emits into the first group.
+ */
+void set_kinetics_from_dyn (const ParameterHandler &prm_dyn,
+  Materials &materials,
+  const unsigned int n_groups);
 
 #endif /* COMPLEX_PERTURBATION_H_ */
