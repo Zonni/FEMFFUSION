@@ -954,31 +954,58 @@ int run_tests ()
   input_file = "test/1D_hom_slab_2g_2cm/1D_hom_ROM.prm";
   test_rom_static(input_file, 1e-2, 1e-2);
 
-  // The reduced-order transient. Two caveats on the numbers below.
+  // The reduced-order transient, monolithic POD from two static snapshots at
+  // t = 0 and t = 1 s. Against the full order transient of the same input
+  // (dt = 0.0025) it is 0.04% low at t = 0.5 s and 0.11% low at t = 1 s
+  // (1.05714 against 1.05830); with 5 snapshots it is within 0.04% at both.
   //
-  // They are a recorded reference, not a comparison against the full order run:
-  // with the snapshot basis this input asks for, the ROM settles about 3% below
-  // the converged full order power at t = 1 s (1.0260 against 1.0583) and does
-  // not move towards it as N_Snapshots grows from 2 to 9, so this guards
-  // against regressions and does not claim the reduced transient is accurate.
+  // It used to settle 3% low (1.0260) whatever N_Snapshots was: the static_time
+  // snapshots set the state with apply_function_to_perturb(), which ignores
+  // Rods, so every snapshot was the unperturbed core and the basis had one mode.
+  // The monolithic projection also lost its velocity matrix in the time POD
+  // rewrite, which made the reduced system singular. Both are fixed; this
+  // reference is the trajectory after the fix.
   //
-  // The tolerance is tight because the run no longer depends on what ran before
-  // it in the same process. It used to: reached through -t the trajectory drifted
-  // away from the standalone one by 1.6e-5 at step 8 and 1.3e-4 near step 21,
-  // because ROMKinetics::delta_t was never initialised and the first pass of the
-  // run() loop added it to the clock. A fresh process reads zero there and a
-  // process that has already run a hundred problems does not, so the whole
-  // transient was evaluated at shifted times.
+  // The tolerance is tight because the run does not depend on what ran before
+  // it in the same process: ROMKinetics::delta_t is initialised before run()
+  // reads it. It was not, and through -t the trajectory used to drift from the
+  // standalone one by up to 1.3e-4.
   double power_rom[] =
                          {
-                           1.0000000000e+00, 1.0000078562e+00, 1.0000215474e+00,
-                           1.0000581361e+00, 1.0001008566e+00, 1.0001500321e+00,
-                           1.0002168119e+00, 1.0003234359e+00, 1.0005369730e+00,
-                           1.0009148829e+00, 1.0016193319e+00, 1.0029677287e+00,
-                           1.0044052322e+00, 1.0058681143e+00, 1.0074343249e+00,
-                           1.0091112118e+00, 1.0109259845e+00, 1.0129066552e+00,
-                           1.0150697819e+00, 1.0174294157e+00, 1.0199982247e+00,
-                           1.0227878926e+00, 1.0245132140e+00, 1.0262632657e+00 };
+                           1.0000000000e+00, 1.0004043709e+00, 1.0008585218e+00,
+                           1.0013205520e+00, 1.0017857197e+00, 1.0022534645e+00,
+                           1.0027237136e+00, 1.0031964435e+00, 1.0036716432e+00,
+                           1.0041493077e+00, 1.0046294107e+00, 1.0051119512e+00,
+                           1.0055969079e+00, 1.0060842816e+00, 1.0065740656e+00,
+                           1.0070662199e+00, 1.0075607752e+00, 1.0080576903e+00,
+                           1.0085569772e+00, 1.0090586091e+00, 1.0095625936e+00,
+                           1.0100689128e+00, 1.0105775648e+00, 1.0110885455e+00,
+                           1.0116018327e+00, 1.0121174247e+00, 1.0126353247e+00,
+                           1.0131555264e+00, 1.0136780101e+00, 1.0142027797e+00,
+                           1.0147298333e+00, 1.0152591509e+00, 1.0157907438e+00,
+                           1.0163245880e+00, 1.0168606969e+00, 1.0173990465e+00,
+                           1.0179396654e+00, 1.0184825181e+00, 1.0190276072e+00,
+                           1.0195749588e+00, 1.0201245206e+00, 1.0206763070e+00,
+                           1.0212303314e+00, 1.0217865782e+00, 1.0223450593e+00,
+                           1.0229057422e+00, 1.0234686535e+00, 1.0240337681e+00,
+                           1.0246011127e+00, 1.0251706399e+00, 1.0257423833e+00,
+                           1.0263163479e+00, 1.0268925131e+00, 1.0274708677e+00,
+                           1.0280514325e+00, 1.0286341968e+00, 1.0292191609e+00,
+                           1.0298063309e+00, 1.0303956682e+00, 1.0309872257e+00,
+                           1.0315809670e+00, 1.0321769256e+00, 1.0327750530e+00,
+                           1.0333753955e+00, 1.0339779197e+00, 1.0345826468e+00,
+                           1.0351895689e+00, 1.0357986652e+00, 1.0364099686e+00,
+                           1.0370234630e+00, 1.0376391506e+00, 1.0382570439e+00,
+                           1.0388771187e+00, 1.0394994025e+00, 1.0401238813e+00,
+                           1.0407505513e+00, 1.0413794206e+00, 1.0420105043e+00,
+                           1.0426437698e+00, 1.0432792506e+00, 1.0439169154e+00,
+                           1.0445568063e+00, 1.0451988761e+00, 1.0458431815e+00,
+                           1.0464896919e+00, 1.0471384141e+00, 1.0477893389e+00,
+                           1.0484424752e+00, 1.0490978296e+00, 1.0497553908e+00,
+                           1.0504151719e+00, 1.0510771718e+00, 1.0517414203e+00,
+                           1.0524078989e+00, 1.0530765667e+00, 1.0537474909e+00,
+                           1.0544206442e+00, 1.0550960260e+00, 1.0557736444e+00,
+                           1.0564534715e+00, 1.0571355925e+00 };
   std::vector<double> power_rom_langenbuch(power_rom,
     power_rom + sizeof(power_rom) / sizeof(double));
 

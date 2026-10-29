@@ -500,7 +500,11 @@ template <int dim, int n_fe_degree>
     for (unsigned int ns = min_s; ns < min_s + init_n_snap; ns++)
     {
       const double sample_time = (t_end - 0.0) / (init_n_snap - 1) * ns;  // ns global, igual que el original
-      perturbation.apply_function_to_perturb(sample_time);
+      // update_xsec(), not apply_function_to_perturb(): the latter only
+      // handles the material perturbations and leaves Rods alone, so every
+      // snapshot of a rod transient was the same unperturbed core and the
+      // POD basis carried a null direction.
+      perturbation.update_xsec(sample_time);
 //      static_problem.verbose_cout.set_condition(false);   //
       solve_and_store_snapshot(static_problem, _snapshots, ns);
     }
@@ -1082,6 +1086,11 @@ template <int dim, int n_fe_degree>
 //    V.reinit(materials, matrixfree_type_time);
     L.reinit(materials, boundary_conditions, albedo_factors, full_allocated);
 	if (rom_group_wise == "Monolithic"){
+		// Group_Wise builds V once in precompute_rominvV_groupwise(); the
+		// monolithic projection uses it here and clears it afterwards, so it
+		// has to be built here. Without it V.vmult() did nothing, romV came out
+		// singular and the time integration stopped at a zero pivot.
+		V.reinit(materials, matrixfree_type_time);
 		BF.reinit(materials, matrixfree_type_time);
 	}
 	else if (rom_group_wise == "Group_Wise")
