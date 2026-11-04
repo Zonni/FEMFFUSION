@@ -6,6 +6,8 @@
 #include <math.h>
 #include <cstdlib>
 #include <sys/wait.h>
+#include <iomanip>
+#include <sstream>
 
 #include "../include/test.h"
 #include "../include/utils.h"
@@ -84,6 +86,15 @@ int run_tests ()
 
   //
   //-----------------------------------------------------------------//
+  // TEST 1D_hom_slab_2cm_full_spn
+  input_file = "test/1D_hom_slab_2cm_full_spn/1D_hom_zerocurrent_fsp1.prm";
+  test_keff_problem(input_file, 2.5);
+
+  input_file = "test/1D_hom_slab_2cm_full_spn/1D_hom_zerocurrent_fsp3.prm";
+  test_keff_problem(input_file, 2.5);
+
+  //
+  //-----------------------------------------------------------------//
   // TEST 1D_hom_slab_10cm
   input_file = "test/1D_hom_slab_10cm/1D_hom_zerocurrent.prm";
   test_keff_problem(input_file, 2.5);
@@ -111,6 +122,47 @@ int run_tests ()
 
   //
   //-----------------------------------------------------------------//
+  // TEST 1D_full_spn_assembly_average
+  // Full SPN power and flux per cell of the input, with the cells refined.
+  // One material: in every mode and every cell, the power must be
+  // sum_g sigma_f,g phi_g, with sigma_f divided by k (make_critical).
+  // 1 group, vacuum, refined once
+  input_file = "test/1D_full_spn_assembly_average/1D_fsp1_vacuum.prm";
+  test_full_spn_per_cell<1, 2>(input_file);
+
+  // 1 group, zero current | vacuum, first two modes, refined once: the first
+  // cell of the second mode has the sign opposite to its total power
+  input_file = "test/1D_full_spn_assembly_average/1D_fsp1_two_modes_mirror.prm";
+  test_full_spn_per_cell<1, 2>(input_file);
+
+  // 1 group, vacuum | zero current, first two modes, refined once
+  input_file = "test/1D_full_spn_assembly_average/1D_fsp1_two_modes.prm";
+  test_full_spn_per_cell<1, 2>(input_file);
+
+  // 1 group, vacuum, first two modes, not refined: the second mode is
+  // antisymmetric, its total power is about 0
+  input_file = "test/1D_full_spn_assembly_average/1D_fsp1_vacuum_two_modes.prm";
+  test_full_spn_per_cell<1, 2>(input_file);
+
+  // 2 groups, zero current, refined twice: flat flux with the infinite
+  // medium spectrum, k = (nuSf1 + nuSf2 S12/Sa2)/(Sa1 + S12) = 31/24, and
+  // with mean power 1, phi1 = k/(Sf1 + Sf2 S12/Sa2) = 15500/189 and
+  // phi2 = phi1 S12/Sa2 = 3875/189
+  std::vector<double> flux_2g = { 82.01058201058201, 20.502645502645503 };
+  input_file = "test/1D_full_spn_assembly_average/1D_fsp1_2g_zerocurrent.prm";
+  test_full_spn_per_cell<1, 1>(input_file, flux_2g);
+
+  //
+  //-----------------------------------------------------------------//
+  // TEST 2D_full_spn_two_modes
+  // 2D Full SP1 (three components), 2 groups, zero current, first two modes,
+  // not refined: the first mode is flat with the flux above, the second
+  // changes sign along x
+  input_file = "test/2D_full_spn_two_modes/2D_fsp1_2g_zerocurrent.prm";
+  test_full_spn_per_cell<2, 2>(input_file, flux_2g);
+
+  //
+  //-----------------------------------------------------------------//
   // TEST 1D_hom_slab_2g_2cm
   input_file = "test/1D_hom_slab_2g_2cm/1D_hom_zerocurrent.prm";
   test_keff_problem(input_file, 2.5);
@@ -120,6 +172,19 @@ int run_tests ()
 
   input_file = "test/1D_hom_slab_2g_2cm/1D_hom_vacuum.prm";
   test_keff_problem(input_file, 0.587489);
+
+  //
+  //-----------------------------------------------------------------//
+  // TEST 1D_full_spn_vtk_modes
+  // Full SPN .vtk output of every mode and group: with linear elements, the
+  // mean of the two nodal flux values of a cell must be the flux of the cell.
+  // 1 group, vacuum | zero current, first two modes
+  input_file = "test/1D_full_spn_vtk_modes/1D_fsp1_two_modes.prm";
+  test_full_spn_vtk_modes(input_file);
+
+  // 2 groups, vacuum | zero current, first three modes
+  input_file = "test/1D_full_spn_vtk_modes/1D_fsp1_2g_three_modes.prm";
+  test_full_spn_vtk_modes(input_file);
 
   //
   //-----------------------------------------------------------------//
@@ -159,6 +224,23 @@ int run_tests ()
 
   input_file = "test/2D_hom_multigroup/2D_hom_vacuum.prm";
   test_keff_problem(input_file, 0.332854);
+
+  //
+  //-----------------------------------------------------------------//
+  // TEST 1D_xml_noise_chid
+  // XML noise with one precursor family, with and without ChiD (ChiD = Chi).
+  // Uniform noise on a zero-current slab: delta_phi = c phi with
+  // c = -dSigma_r / (i w/v + nuSigma_f/k beta i w/(lambda + i w)), |c| = 7.4937466,
+  // phi = k/Sigma_f = 125 on 17 dofs: |c| 125 sqrt(17) = 3862.18860
+  input_file = "test/1D_xml_noise_chid/noise_chid.prm";
+  test_noise_problem(input_file, 3862.188597, 3.86e-3);
+  input_file = "test/1D_xml_noise_chid/noise_no_chid.prm";
+  test_noise_problem(input_file, 3862.188597, 3.86e-3);
+  // Two groups, no nprecursors: with Beta_eff and Lambda_eff from the DYN file every
+  // fission neutron is born in group 1. Closed form 106.80656619; a prompt spectrum
+  // (1, chi_2) gives 42.82 and a delayed spectrum (1, 1) 106.80651, hence the tolerance.
+  input_file = "test/1D_xml_noise_chid/noise_2g_dyn.prm";
+  test_noise_problem(input_file, 106.80656619, 5e-6);
 
   //
   //-----------------------------------------------------------------//
@@ -248,13 +330,15 @@ int run_tests ()
   // the cross sections never perturbed - the power stayed flat at 1.0 and even
   // a missing Read_XS_Filename went unreported. Material 2 here loses 2% of its
   // thermal absorption over the first half second, which has to move the power.
+  // The table's Sigma_f used to be left undivided by keff, which pulled the
+  // first power down to 0.99873.
   double power_read_xs[] =
-                             { 9.9873029078e-01, 1.0148957081e+00,
-                               1.0338997645e+00, 1.0547145696e+00,
-                               1.0774118141e+00, 1.1021913018e+00,
-                               1.1292980892e+00, 1.1590216086e+00,
-                               1.1917042108e+00, 1.2277529903e+00,
-                               1.2676551016e+00 };
+                             { 9.9999851853e-01, 1.0162026366e+00,
+                               1.0352506995e+00, 1.0561133203e+00,
+                               1.0788624504e+00, 1.1036983565e+00,
+                               1.1308666507e+00, 1.1606574203e+00,
+                               1.1934137901e+00, 1.2295437751e+00,
+                               1.2695356317e+00 };
   std::vector<double> power_read_xs_file(power_read_xs,
     power_read_xs + sizeof(power_read_xs) / sizeof(double));
 
@@ -575,18 +659,60 @@ int run_tests ()
 
   //
   // --------------------------------------------------------------- //
+  // 1D Noise with Zero Flux Boundary Conditions
+  // --------------------------------------------------------------- //
+  // One group, both faces zero flux, dSigma_r uniform: delta_phi = c phi with
+  // c = -dSigma_r / (i w/v + nuSigma_f/k beta i w/(lambda + i w)), so the
+  // l2 norm is |c| |phi| = 4095.69284 (k = 1.2398027, from an independent
+  // FE solution of the same mesh). Zero current faces for the noise give 11369.3.
+  input_file = "test/1D_noise_zero_flux/zero_flux_diffusion.prm";
+  test_noise_problem(input_file, 4095.69284, 4.0957e-3);
+  input_file = "test/1D_noise_zero_flux/zero_flux_sp1.prm";
+  test_noise_problem(input_file, 4095.69284, 4.0957e-3);
+
+  //
+  // --------------------------------------------------------------- //
   // 1D SPN Noise
   // --------------------------------------------------------------- //
   // One group. Every Gauss-Seidel preconditioner is ill-posed here, because the
-  // real diagonal block it inverts is the critical operator itself; the solver
-  // falls back to block_jacobi and says so. This case was commented out as
-  // "Not converged".
+  // real diagonal block it inverts is the critical operator itself, so the
+  // input asks for block_jacobi, which the solver would fall back to anyway.
+  // This case was commented out as "Not converged".
   input_file = "test/1D_noise_SPN_1g/1D_noise_diffusion.prm";
-  test_noise_problem(input_file, 26.0953);
+  test_noise_problem(input_file, 26.095462);
   input_file = "test/1D_noise_SPN_1g/1D_noise_sp1.prm";
   test_noise_problem(input_file, 26.095597);
   input_file = "test/1D_noise_SPN_1g/1D_noise_fsp1.prm";
   test_noise_problem(input_file, 28.2524);
+
+  // SP1 with Albedo boundary conditions. Albedo_Factors holds one value per
+  // set (face code n reads set n - 3), as in the static SPN problem. Faces 3 3
+  // with the sets 1.0 0.25 read 1.0, the vacuum term, in both groups, so the
+  // noise equals the one with faces 2 2.
+  input_file = "test/1D_noise_SPN_albedo/1D_noise_sp1_vacuum.prm";
+  test_noise_problem(input_file, 0.3437209558, 1e-8);
+  input_file = "test/1D_noise_SPN_albedo/1D_noise_sp1_albedo.prm";
+  test_noise_problem(input_file, 0.3437209558, 1e-8);
+  // Faces 3 4 read the sets 0.5 and 0.25
+  input_file = "test/1D_noise_SPN_albedo/1D_noise_sp1_albedo_sets.prm";
+  test_noise_problem(input_file, 0.3276051877, 1e-8);
+  // The same with the full_allocated noise operator; a -matrixfree_type_A
+  // given on the command line is restored after
+  std::string matrixfree_type_A = "";
+  get_string_from_options("-matrixfree_type_A", matrixfree_type_A);
+  PetscErrorCode ierr = PetscOptionsSetValue(NULL, "-matrixfree_type_A",
+    "full_allocated");
+  AssertRelease(ierr == 0, "Error setting -matrixfree_type_A");
+  input_file = "test/1D_noise_SPN_albedo/1D_noise_sp1_albedo.prm";
+  test_noise_problem(input_file, 0.3437209558, 1e-8);
+  input_file = "test/1D_noise_SPN_albedo/1D_noise_sp1_albedo_sets.prm";
+  test_noise_problem(input_file, 0.3276051877, 1e-8);
+  if (matrixfree_type_A.empty())
+    ierr = PetscOptionsClearValue(NULL, "-matrixfree_type_A");
+  else
+    ierr = PetscOptionsSetValue(NULL, "-matrixfree_type_A",
+      matrixfree_type_A.c_str());
+  AssertRelease(ierr == 0, "Error restoring -matrixfree_type_A");
 
   input_file = "test/1D_noise_SPN/1D_noise_diffusion.prm";
   test_noise_problem(input_file, 0.343722);
@@ -629,6 +755,30 @@ int run_tests ()
   // model is exact (max relative L2 error 6.1e-11)
   input_file = "test/2D_rom_noise_pins/pins_location.prm";
   test_rom_noise(input_file, 1e-9);
+
+  //
+  // --------------------------------------------------------------- //
+  // Noise per cell: delta_phi averaged over all the active cells of
+  // each cell of the input. In a homogeneous reactor perturbed
+  // uniformly, delta_phi_g = rho_g phi_g in every cell.
+  // --------------------------------------------------------------- //
+  // 1D, 1 group, zero current, with and without refinement:
+  // rho = -dSigma_r / (i w/v + nuSigma_f/k beta i w/(lambda + i w))
+  std::vector<std::complex<double> > rho_1d = { { -7.29912767, 1.69675379 } };
+  input_file = "test/1D_noise_assembly_average/1D_noise_ref0.prm";
+  test_noise_per_cell<1, 2>(input_file, rho_1d);
+  input_file = "test/1D_noise_assembly_average/1D_noise_ref1.prm";
+  test_noise_per_cell<1, 2>(input_file, rho_1d);
+
+  // 2D, 2 groups with the same diffusion coefficient, vacuum: one
+  // hexagon made of three quadrilaterals of different areas. rho_g solves
+  // the 2 x 2 group problem at the discrete buckling of this mesh,
+  // mu = 0.0244487 /cm (k = 0.5665886), assembled with QGauss(FE_Degree + 1):
+  // another quadrature changes it.
+  std::vector<std::complex<double> > rho_hex = { { -1.22334901, 0.0610335483 },
+                                                  { -1.23290631, 0.0613706681 } };
+  input_file = "test/2D_hex_noise_assembly_average/2D_hex_noise.prm";
+  test_noise_per_cell<2, 1>(input_file, rho_hex);
 
   //
   // --------------------------------------------------------------- //
@@ -689,6 +839,102 @@ int run_tests ()
   // Broyden path or Initial_Time_Preconditioner.
   input_file = "test/3D_Langenbuch/3D_Langenbuch_ds_rods_mov_bb.prm";
   test_power_evolution(input_file, power_langen, 1e-4);
+  // SPN transient with the full_matrixfree time operator and the diagonal
+  // preconditioner: its inverse diagonal is that of the non_diagonal time
+  // operator, every time step converges, and the last power is that of the
+  // default time operator and preconditioner. Options given on the command
+  // line are restored after.
+  input_file = "test/1D_time_spn_matrixfree/1D_time_sp3.prm";
+  {
+    std::cout << "Trans ... " << input_file << " " << std::flush;
+    // Inverse diagonals with zero-current faces (no boundary terms)
+    double max_diff = 0.0;
+    {
+      ParameterHandler prm;
+      prm_declare_entries(prm);
+      prm.parse_input(input_file);
+      StaticSPN<1, 2> static_prob(prm, input_file, false, true);
+      std::string time_scheme = prm.get("Distributed_Time_Scheme");
+      lower_case(time_scheme);
+      const std::vector<unsigned int> zero_current(2, 1);
+      const MatrixFreeType types[2] = { non_diagonal, full_matrixfree };
+      PETScWrappers::MPI::BlockVector inv_diagonal[2];
+      for (unsigned int t = 0; t < 2; ++t)
+      {
+        SystemMatrixTimeSPN<1, 2> T(PETSC_COMM_WORLD, static_prob.dof_handler,
+          static_prob.constraints);
+        T.reinit(static_prob.materials, static_prob.n_moments, zero_current,
+          static_prob.albedo_factors, prm.get_double("Time_Delta"), time_scheme,
+          types[t], static_prob.listen_to_material_id);
+        T.get_inv_diagonal(inv_diagonal[t]);
+        T.clear();
+      }
+      for (unsigned int b = 0; b < inv_diagonal[0].n_blocks(); ++b)
+        for (unsigned int i = 0; i < inv_diagonal[0].block(b).size(); ++i)
+        {
+          const double diff = std::abs(
+            inv_diagonal[1].block(b)(i) / inv_diagonal[0].block(b)(i) - 1.0);
+          if (not (diff <= max_diff)) // a NaN is kept
+            max_diff = diff;
+        }
+    }
+
+    const unsigned int n_options = 4;
+    const std::string options[n_options] = { "-matrixfree_type_time",
+      "-init_prec", "-tol_ksp", "-print_timefile" };
+    const std::string values[2][n_options] = {
+      { "non_diagonal", "gs-cgilu", "1e-12", "false" },
+      { "full_matrixfree", "diagonal", "1e-12", "false" } };
+    std::vector<std::string> given(n_options, "");
+    for (unsigned int i = 0; i < n_options; ++i)
+      get_string_from_options(options[i], given[i]);
+
+    PetscErrorCode ierr;
+    double last_power[2];
+    double max_its = 0.0;
+    for (unsigned int run = 0; run < 2; ++run)
+    {
+      for (unsigned int i = 0; i < n_options; ++i)
+      {
+        ierr = PetscOptionsSetValue(NULL, options[i].c_str(),
+          values[run][i].c_str());
+        AssertRelease(ierr == 0, "Error setting " + options[i]);
+      }
+      ParameterHandler prm;
+      prm_declare_entries(prm);
+      prm.parse_input(input_file);
+      StaticSPN<1, 2> static_prob(prm, input_file, false, true);
+      TimeNeutronSPN<1, 2> time_pro(prm, static_prob, false, true);
+      last_power[run] = time_pro.power_vector.back();
+      if (run == 1)
+        for (unsigned int s = 0; s < time_pro.solver_its.size(); ++s)
+          if (time_pro.solver_its[s] > max_its)
+            max_its = time_pro.solver_its[s];
+    }
+
+    for (unsigned int i = 0; i < n_options; ++i)
+    {
+      if (given[i].empty())
+        ierr = PetscOptionsClearValue(NULL, options[i].c_str());
+      else
+        ierr = PetscOptionsSetValue(NULL, options[i].c_str(),
+          given[i].c_str());
+      AssertRelease(ierr == 0, "Error restoring " + options[i]);
+    }
+
+    AssertRelease(max_diff < 1e-10,
+      "  Error solving test " + input_file + '\n'
+      + "  Inverse diagonals of full_matrixfree and non_diagonal differ by "
+      + num_to_str(max_diff) + '.');
+    // The KSP of a time step stops at 400 iterations
+    AssertRelease(max_its < 400 and is_similar(last_power[1], last_power[0],
+      1e-8), "  Error solving test " + input_file + '\n'
+        + "  Last power with full_matrixfree and diagonal: "
+        + num_to_str(last_power[1]) + " and it should be "
+        + num_to_str(last_power[0])
+        + ". Largest number of iterations: " + num_to_str(max_its) + '.');
+    std::cout << " Passed!" << std::endl;
+  }
 
   //TODO IMPLEMENT IT
   // "Test Langenbuch reactor with Out-Of-Phase (sigma_f):"
@@ -742,6 +988,23 @@ int run_tests ()
   input_file = "test/3D_Langenbuch/3D_Langenbuch_ds_reinit_load.prm";
   test_power_evolution(input_file, power_langen_load, 1e-4);
 
+  // Test Read_XS_File with a table of the static cross sections (2 groups)
+  std::vector<double> power_read_xs_static(11, 1.0);
+  input_file = "test/1D_read_xs_file/1D_read_xs_file.prm";
+  test_power_evolution(input_file, power_read_xs_static, 1e-6);
+
+  //
+  // --------------------------------------------------------------- //
+  // TEST POWER PER ASSEMBLY OF THE LAST TIME STEP
+  // One material and a uniform perturbation keep the static shape, so after
+  // the last step the power of each cell is the cell volume times the static
+  // power density. Diffusion (stationary), and in 3D with the flux weighting
+  // method with a change of the thermal absorption.
+  input_file = "test/1D_time_power_assembly/1D_diffusion.prm";
+  test_time_power_per_assembly<1, 2>(input_file, 25.0);
+  input_file = "test/3D_time_power_assembly/3D_diffusion_fluxwei.prm";
+  test_time_power_per_assembly<3, 1>(input_file, 10000.0);
+
   //
   // --------------------------------------------------------------- //
   // TEST 1D_C5G7 7 ENERGY GROUPS
@@ -757,6 +1020,33 @@ int run_tests ()
     power_7_groups_S + sizeof(power_7_groups_S) / sizeof(double));
 
   // 7-group 1D cases: the three time schemes driven by the Ramp perturbation.
+  // Implicit-Exponential scheme with delayed spectra that depend on the
+  // precursor family and no perturbation: the power stays 1 with every time
+  // operator. A -matrixfree_type_time given on the command line is restored
+  // after.
+  input_file = "test/1D_time_delayed_spectrum/1D_C5G7_ix.prm";
+  test_power_evolution(input_file, power_7_groups_s, 1e-8);
+  {
+    std::string matrixfree_type_time = "";
+    get_string_from_options("-matrixfree_type_time", matrixfree_type_time);
+    PetscErrorCode ierr = PetscOptionsSetValue(NULL, "-matrixfree_type_time",
+      "full_allocated");
+    AssertRelease(ierr == 0, "Error setting -matrixfree_type_time");
+    // The same input file
+    test_power_evolution(input_file, power_7_groups_s, 1e-8);
+    ierr = PetscOptionsSetValue(NULL, "-matrixfree_type_time",
+      "full_matrixfree");
+    AssertRelease(ierr == 0, "Error setting -matrixfree_type_time");
+    input_file = "test/1D_time_delayed_spectrum/1D_C5G7_ix_full_matrixfree.prm";
+    test_power_evolution(input_file, power_7_groups_s, 1e-8);
+    if (matrixfree_type_time.empty())
+      ierr = PetscOptionsClearValue(NULL, "-matrixfree_type_time");
+    else
+      ierr = PetscOptionsSetValue(NULL, "-matrixfree_type_time",
+        matrixfree_type_time.c_str());
+    AssertRelease(ierr == 0, "Error restoring -matrixfree_type_time");
+  }
+
   //  Static cases:
   input_file = "test/1D_C5G7_3cells/1D_C5G7_all_cte_xsec_static_ix.prm";
   test_power_evolution(input_file, power_7_groups_s, 1e-4);
@@ -782,13 +1072,15 @@ int run_tests ()
   test_power_evolution(input_file, power_7_groups, 1e-8);
 
   // The only SPN transient in the suite: seven groups, SP3, with the Broyden
-  // preconditioner the SPN solver used to discard.
+  // preconditioner the SPN solver used to discard. The precursors used to be
+  // updated with the flux of the previous step, which left the last power at
+  // 1.16864.
   double power_7_groups_Sp3[] =
-                                  { 0.99999999788, 1.0138235555, 1.0287192337,
-                                    1.0441494604,
-                                    1.0601130021, 1.0766344397, 1.0937411667,
-                                    1.1114624634,
-                                    1.1298296061, 1.1488760327, 1.1686375304 };
+                                  { 0.99999999771, 1.0138234914, 1.0287774597,
+                                    1.0442744809,
+                                    1.0603088570, 1.0769051062, 1.0940909027,
+                                    1.1118958597,
+                                    1.1303516180, 1.1494920134, 1.1693532674 };
   std::vector<double> power_7_groups_sp3(power_7_groups_Sp3,
     power_7_groups_Sp3 + sizeof(power_7_groups_Sp3) / sizeof(double));
   input_file = "test/1D_C5G7_3cells/1D_C5G7_sp3_broyden.prm";
@@ -1012,6 +1304,18 @@ int run_tests ()
   input_file = "test/3D_Langenbuch/3D_Langenbuch_rom_rods.prm";
   test_rom_power_evolution(input_file, power_rom_langenbuch, 1e-8);
   // ---------------------------------------------------------------------//
+  // SPN transients: the precursors of each step are updated with the flux of
+  // that step. The flux stays flat, so SP1 gives the diffusion values (with
+  // the flux of the previous step: 0.914383632059 and 0.914441783024).
+  input_file = "test/1D_time_spn_precursors/1D_time_sp1.prm";
+  test_power_evolution_spn(input_file, 9.1433148040e-01, 1e-8);
+  input_file = "test/1D_time_spn_precursors/1D_time_sp1_sil.prm";
+  test_power_evolution_spn(input_file, 9.1438968027e-01, 1e-8);
+  // SP3 with vacuum faces and no perturbation: the power stays 1.
+  input_file = "test/1D_time_spn_precursors/1D_time_sp3_static.prm";
+  test_power_evolution_spn(input_file, 1.0, 1e-8);
+
+  // ---------------------------------------------------------------------//
   std::cout << std::endl;
   std::cout << "  ALL TEST PASSED!" << std::endl;
   std::cout << std::endl;
@@ -1213,6 +1517,88 @@ void test_power_evolution (const std::string &input_file,
   //  assert_vectors_similar(test_power, ref_power, tol);
   std::cout << " Passed!" << std::endl;
 }
+
+/**
+ * @brief Run a time dependent diffusion problem of one material
+ *  perturbed uniformly and test power_per_assembly after the last time step:
+ *  in every cell it is assembly_volume times the static power density, and
+ *  its sum is the reactor volume. In 3D with the flux weighting method,
+ *  power_axial must be the power of each plane at that step and
+ *  volume_per_plane the volume of each plane.
+ */
+template <int dim, int n_fe_degree>
+  void test_time_power_per_assembly (const std::string &input_file,
+    const double assembly_volume,
+    const double tol)
+  {
+    std::cout << "Power per assembly... " << input_file << std::flush;
+
+    ParameterHandler prm;
+    prm_declare_entries(prm);
+    AssertRelease(fexists(input_file),
+      "ERROR!: Input File .prm Does NOT exist\n Use -f input_file.prm  option");
+    prm.parse_input(input_file);
+    AssertRelease(prm.get_integer("Dimension") == dim
+                  and prm.get_integer("FE_Degree") == n_fe_degree,
+      "Dimension or FE_Degree of " + input_file + " does not match the test");
+
+    StaticDiffusion<dim, n_fe_degree> static_prob(prm, input_file, false,
+      true, false);
+    const std::vector<double> static_power = static_prob.power_per_assembly[0];
+    const unsigned int n_planes = static_prob.assem_per_dim[2];
+    TimeNeutronDiffusion<dim, n_fe_degree> time_prob(prm, static_prob,
+      false, true);
+    const std::vector<std::vector<double> > power =
+      time_prob.power_per_assembly;
+    const std::vector<double> power_axial = time_prob.power_axial;
+    const std::vector<double> volume_per_plane = time_prob.volume_per_plane;
+
+    const unsigned int n_assemblies = static_power.size();
+    AssertRelease(power.size() == 1 and power[0].size() == n_assemblies,
+      "  Error solving test " + input_file + '\n'
+      + "  power_per_assembly must hold one vector of "
+      + num_to_str(n_assemblies) + " values.");
+    double sum = 0.0;
+    for (unsigned int i = 0; i < n_assemblies; i++)
+    {
+      const double ref = assembly_volume * static_power[i];
+      AssertRelease(std::abs(power[0][i] / ref - 1.0) < tol,
+        "  Error solving test " + input_file + '\n' + "  Cell "
+        + num_to_str(i + 1) + ": power " + num_to_str(power[0][i])
+        + " and it should be " + num_to_str(ref) + '.');
+      sum += power[0][i];
+    }
+    const double volume = n_assemblies * assembly_volume;
+    AssertRelease(std::abs(sum / volume - 1.0) < tol,
+      "  Error solving test " + input_file + '\n' + "  Sum of the power: "
+      + num_to_str(sum) + " and it should be " + num_to_str(volume) + '.');
+
+    if (dim == 3 and prm.get("Rod_Cusping_Method") == "fluxwei")
+    {
+      const unsigned int per_plane = n_assemblies / n_planes;
+      AssertRelease(power_axial.size() == n_planes
+                    and volume_per_plane.size() == n_planes,
+        "  Error solving test " + input_file + '\n'
+        + "  power_axial and volume_per_plane must hold "
+        + num_to_str(n_planes) + " values.");
+      for (unsigned int p = 0; p < n_planes; p++)
+      {
+        double plane_power = 0.0;
+        for (unsigned int i = 0; i < per_plane; i++)
+          plane_power += power[0][p * per_plane + i];
+        AssertRelease(std::abs(power_axial[p] / plane_power - 1.0) < tol
+                      and std::abs(volume_per_plane[p]
+                                   / (per_plane * assembly_volume) - 1.0) < tol,
+          "  Error solving test " + input_file + '\n' + "  Plane "
+          + num_to_str(p + 1) + ": power " + num_to_str(power_axial[p])
+          + " and volume " + num_to_str(volume_per_plane[p])
+          + ", they should be " + num_to_str(plane_power) + " and "
+          + num_to_str(per_plane * assembly_volume) + '.');
+      }
+    }
+
+    std::cout << " Passed!" << std::endl;
+  }
 
 /**
  * @brief Run an Static test.
@@ -1615,8 +2001,163 @@ void test_keff_problem (const std::string &input_file,
 }
 
 /**
- * @brief
+ *  @brief Test the power and the flux per cell of a static Full SPN problem with
+ *  one material: in every mode and every cell, sum_g sigma_f,g phi_g must be the
+ *  power (sigma_f divided by k, as make_critical leaves it). In every mode, the
+ *  first cell with power must be positive, the mean absolute power must be 1,
+ *  the flux of each group and cell must be the mean of the nodal flux over the
+ *  cell, and in 1D SP1 the current must have the sign of its mode. If flux is
+ *  not empty, the flux of group g of the first mode must be flux[g] in every
+ *  cell.
  */
+template <int dim, int n_fe_degree>
+  void test_full_spn_per_cell (
+    const std::string &input_file,
+    const std::vector<double> &flux,
+    const double tol)
+  {
+    std::cout << "Full SPN per cell... " << input_file << std::flush;
+
+    ParameterHandler prm;
+    prm_declare_entries(prm);
+    AssertRelease(fexists(input_file),
+      "ERROR!: Input File .prm Does NOT exist\n Use -f input_file.rm  option");
+    prm.parse_input(input_file);
+    AssertRelease(prm.get_integer("Dimension") == dim
+                  and prm.get_integer("FE_Degree") == n_fe_degree,
+      "Dimension or FE_Degree of " + input_file + " does not match the test");
+
+    StaticFullSPN<dim, n_fe_degree> problem(prm, input_file, false, true);
+    AssertRelease(problem.materials.get_n_mats() == 1,
+      "The test needs one material");
+    AssertRelease(flux.empty() or flux.size() == problem.n_groups,
+      "Wrong number of flux values");
+
+    QGauss<dim> quadrature(n_fe_degree + 1);
+    FEValues<dim> fe_values(problem.fe, quadrature,
+      update_values | update_gradients | update_JxW_values);
+    std::vector<double> values(quadrature.size());
+    std::vector<Tensor<1, dim> > gradients(quadrature.size());
+
+    for (unsigned int eig = 0; eig < problem.n_eigenvalues; eig++)
+    {
+      const std::vector<double> &power = problem.power_per_assembly[eig];
+      double max_power = 0.0;
+      for (unsigned int i = 0; i < problem.n_assemblies; i++)
+        max_power = std::max(max_power, std::abs(power[i]));
+
+      for (unsigned int i = 0; i < problem.n_assemblies; i++)
+      {
+        double sigma_f_phi = 0.0;
+        for (unsigned int g = 0; g < problem.n_groups; g++)
+          sigma_f_phi += problem.materials.get_sigma_f(g, 0)
+                         * problem.phi_per_assembly[eig][g][i];
+        AssertRelease(std::abs(sigma_f_phi - power[i]) <= tol * max_power,
+          "  Error solving test " + input_file + '\n'
+          + "  Mode " + num_to_str(eig + 1) + ", cell " + num_to_str(i + 1)
+          + ": sum_g sigma_f phi_g " + num_to_str(sigma_f_phi)
+          + " and it should be the power " + num_to_str(power[i]) + '.');
+      }
+
+      unsigned int first = 0;
+      while (first + 1 < problem.n_assemblies
+             and std::abs(power[first]) <= 1e-4 * max_power)
+        first++;
+      AssertRelease(power[first] > 0.0,
+        "  Error solving test " + input_file + '\n'
+        + "  Mode " + num_to_str(eig + 1) + ": the power of cell "
+        + num_to_str(first + 1) + " is " + num_to_str(power[first])
+        + " and it should be positive.");
+
+      // Integrals of the nodal flux of the mode over the active cells
+      std::vector<std::vector<double> > phi_int(problem.n_groups,
+        std::vector<double>(problem.n_assemblies, 0.0));
+      std::vector<double> volume(problem.n_assemblies, 0.0);
+      std::vector<double> current(problem.n_groups, 0.0);
+      std::vector<double> gradient(problem.n_groups, 0.0);
+      double abs_power = 0.0, total_volume = 0.0;
+      typename DoFHandler<dim>::active_cell_iterator cell =
+          problem.dof_handler.begin_active(), endc = problem.dof_handler.end();
+      for (; cell != endc; ++cell)
+      {
+        fe_values.reinit(cell);
+        double power_cell = 0.0;
+        for (unsigned int g = 0; g < problem.n_groups; g++)
+        {
+          fe_values.get_function_values(problem.phi[eig][0].block(g), values);
+          double phi_cell = 0.0;
+          for (unsigned int q = 0; q < quadrature.size(); q++)
+            phi_cell += values[q] * fe_values.JxW(q);
+          phi_int[g][cell->user_index()] += phi_cell;
+          power_cell += problem.materials.get_sigma_f(g, 0) * phi_cell;
+
+          // 1D SP1: the second component is the current J_g
+          if (dim == 1 and problem.n_moments == 2)
+          {
+            fe_values.get_function_gradients(problem.phi[eig][0].block(g),
+              gradients);
+            fe_values.get_function_values(problem.phi[eig][1].block(g), values);
+            for (unsigned int q = 0; q < quadrature.size(); q++)
+            {
+              gradient[g] += gradients[q][0] * fe_values.JxW(q);
+              current[g] += values[q] * fe_values.JxW(q);
+            }
+          }
+        }
+        abs_power += std::abs(power_cell);
+        volume[cell->user_index()] += cell->measure();
+        total_volume += cell->measure();
+      }
+
+      AssertRelease(std::abs(abs_power / total_volume - 1.0) <= tol,
+        "  Error solving test " + input_file + '\n'
+        + "  Mode " + num_to_str(eig + 1) + ": mean absolute power "
+        + num_to_str(abs_power / total_volume) + " and it should be 1.");
+
+      for (unsigned int g = 0; g < problem.n_groups; g++)
+      {
+        const std::vector<double> &phi = problem.phi_per_assembly[eig][g];
+        double max_phi = 0.0;
+        for (unsigned int i = 0; i < problem.n_assemblies; i++)
+          max_phi = std::max(max_phi, std::abs(phi[i]));
+
+        for (unsigned int i = 0; i < problem.n_assemblies; i++)
+          AssertRelease(std::abs(phi_int[g][i] / volume[i] - phi[i]) <= tol * max_phi,
+            "  Error solving test " + input_file + '\n'
+            + "  Mode " + num_to_str(eig + 1) + ", group " + num_to_str(g + 1)
+            + ", cell " + num_to_str(i + 1) + ": mean nodal flux "
+            + num_to_str(phi_int[g][i] / volume[i])
+            + " and it should be the flux " + num_to_str(phi[i]) + '.');
+
+        // Fick's law of SP1, sigma_t J_g = -phi_g'/3, integrated over the slab
+        if (dim == 1 and problem.n_moments == 2)
+        {
+          const double balance = problem.materials.get_sigma_t(g, 0) * current[g]
+                                 + gradient[g] / 3.0;
+          AssertRelease(
+            std::abs(balance) <= tol * problem.phi[eig][0].block(g).linfty_norm(),
+            "  Error solving test " + input_file + '\n'
+            + "  Mode " + num_to_str(eig + 1) + ", group " + num_to_str(g + 1)
+            + ": sigma_t int J + (phi(R) - phi(L))/3 is " + num_to_str(balance)
+            + " and it should be 0.");
+        }
+      }
+    }
+
+    for (unsigned int g = 0; g < flux.size(); g++)
+      for (unsigned int i = 0; i < problem.n_assemblies; i++)
+      {
+        const double phi = problem.phi_per_assembly[0][g][i];
+        AssertRelease(std::abs(phi - flux[g]) <= tol * std::abs(flux[g]),
+          "  Error solving test " + input_file + '\n'
+          + "  Group " + num_to_str(g + 1) + ", cell " + num_to_str(i + 1)
+          + ": flux " + num_to_str(phi) + " and it should be "
+          + num_to_str(flux[g]) + '.');
+      }
+
+    std::cout << " Passed!" << std::endl;
+  }
+
 /**
  * @brief Run @p input_file on @p n_procs MPI processes and check k-effective.
  *
@@ -1716,6 +2257,83 @@ void chek_output_vector (const std::string &out_file,
     vector_correct.size());
 
   assert_vectors_similar(vector_test, vector_correct, tol);
+  std::cout << " Passed!" << std::endl;
+}
+
+/**
+ *  @brief Test the .vtk output of a static 1D Full SPN problem with linear
+ *  elements, unrefined cells and Out_Refinements 1. In every mode and group, the
+ *  mean of the two nodal values of the flux in a cell, phi_g<g>_eig_<m>, and the
+ *  flux of the cell, phi_assembly_g_<g - 1>_eig<m - 1>, must be the flux of the
+ *  cell computed by the problem. The .vtk file is removed before the run.
+ */
+void test_full_spn_vtk_modes (const std::string &input_file,
+  const double tol)
+{
+  std::cout << "Full SPN vtk... " << input_file << std::flush;
+
+  ParameterHandler prm;
+  prm_declare_entries(prm);
+  AssertRelease(fexists(input_file),
+    "ERROR!: Input File .prm Does NOT exist\n Use -f input_file.rm  option");
+  prm.parse_input(input_file);
+  AssertRelease(prm.get_integer("Dimension") == 1
+                and prm.get_integer("FE_Degree") == 1,
+    "Dimension or FE_Degree of " + input_file + " does not match the test");
+  const std::string vtk_file = prm.get("Output_Filename") + ".vtk";
+  std::remove(vtk_file.c_str());
+
+  StaticFullSPN<1, 1> problem(prm, input_file, false, true);
+  const unsigned int n_cells = problem.tria.n_active_cells();
+  AssertRelease(problem.out_flag and problem.n_out_ref == 1
+                and n_cells == problem.n_assemblies,
+    "The test needs Output_Flag true, Out_Refinements 1 and unrefined cells");
+
+  for (unsigned int eig = 0; eig < problem.n_eigenvalues; eig++)
+    for (unsigned int g = 0; g < problem.n_groups; g++)
+    {
+      // Nodal flux v and flux of the cell w, two points per cell
+      const std::string names[2] = {
+          "phi_g" + num_to_str(g + 1) + "_eig_" + num_to_str(eig + 1),
+          "phi_assembly_g_" + num_to_str(g) + "_eig" + num_to_str(eig) };
+      std::vector<double> v(2 * n_cells), w(2 * n_cells);
+      for (unsigned int b = 0; b < 2; b++)
+      {
+        std::vector<double> &values = (b == 0) ? v : w;
+        std::ifstream input(vtk_file.c_str(), std::ios::in);
+        std::string line;
+        while (getline(input, line) and line != "SCALARS " + names[b] + " double 1")
+          continue;
+        getline(input, line); // LOOKUP_TABLE default
+        for (unsigned int i = 0; i < values.size(); i++)
+          input >> values[i];
+        AssertRelease(not input.fail(),
+          "Field " + names[b] + " not found in " + vtk_file + " or too short");
+      }
+
+      const std::vector<double> &phi = problem.phi_per_assembly[eig][g];
+      double max_phi = 0.0;
+      for (unsigned int i = 0; i < phi.size(); i++)
+        max_phi = std::max(max_phi, std::abs(phi[i]));
+      AssertRelease(max_phi > 0.0, "Zero flux in " + input_file);
+
+      unsigned int c = 0;
+      for (Triangulation<1>::active_cell_iterator cell = problem.tria.begin_active();
+          cell != problem.tria.end(); ++cell, ++c)
+      {
+        const double value[2] = { 0.5 * (v[2 * c] + v[2 * c + 1]), w[2 * c] };
+        for (unsigned int b = 0; b < 2; b++)
+          AssertRelease(
+            std::abs(value[b] - phi[cell->user_index()]) <= tol * max_phi,
+            "  Error solving test " + input_file + '\n'
+            + "  Mode " + num_to_str(eig + 1) + ", group " + num_to_str(g + 1)
+            + ", cell " + num_to_str(c + 1) + ": " + (b == 0 ? "mean of " : "")
+            + names[b] + " "
+            + num_to_str(value[b]) + " and it should be the flux of the cell "
+            + num_to_str(phi[cell->user_index()]) + '.');
+      }
+    }
+
   std::cout << " Passed!" << std::endl;
 }
 
@@ -2071,6 +2689,49 @@ void test_noise_problem (
 }
 
 /**
+ *  @brief Test the noise per cell (delta_phi averaged over each cell of the input)
+ *  of a diffusion noise problem: in every cell, the noise of group g over the
+ *  static flux of group g must be rho[g].
+ */
+template <int dim, int n_fe_degree>
+  void test_noise_per_cell (
+    const std::string &input_file,
+    const std::vector<std::complex<double> > &rho,
+    const double tol)
+  {
+    std::cout << "Noise per cell... " << input_file << std::flush;
+
+    ParameterHandler prm;
+    prm_declare_entries(prm);
+    AssertRelease(fexists(input_file),
+      "ERROR!: Input File .prm Does NOT exist\n Use -f input_file.rm  option");
+    prm.parse_input(input_file);
+    AssertRelease(prm.get_integer("Dimension") == dim
+                  and prm.get_integer("FE_Degree") == n_fe_degree,
+      "Dimension or FE_Degree of " + input_file + " does not match the test");
+
+    StaticDiffusion<dim, n_fe_degree> static_prob(prm, input_file, false, true);
+    NoiseDiffusion<dim, n_fe_degree> noise_prob(prm, static_prob, false, true);
+    AssertRelease(rho.size() == noise_prob.n_groups, "Wrong number of rho values");
+
+    for (unsigned int g = 0; g < noise_prob.n_groups; g++)
+      for (unsigned int i = 0; i < noise_prob.n_assemblies; i++)
+      {
+        const std::complex<double> calculated_rho = noise_prob.noise_per_assembly[g][i]
+            / noise_prob.phi_per_assembly[g][i];
+        AssertRelease(is_similar(calculated_rho.real(), rho[g].real(), tol)
+                      and is_similar(calculated_rho.imag(), rho[g].imag(), tol),
+          "  Error solving test " + input_file + '\n'
+          + "  Group " + num_to_str(g + 1) + ", cell " + num_to_str(i + 1)
+          + ": noise / flux " + num_to_str(calculated_rho.real()) + " "
+          + num_to_str(calculated_rho.imag()) + "i and it should be "
+          + num_to_str(rho[g].real()) + " " + num_to_str(rho[g].imag()) + "i.");
+      }
+
+    std::cout << " Passed!" << std::endl;
+  }
+
+/**
  * @brief test_sum_vector()
  */
 void test_sum_vector ()
@@ -2365,6 +3026,52 @@ void test_rom_static (const std::string &input_file,
     + " % away from the full order one, more than the "
     + num_to_str(max_rms_phi) + " % allowed.");
 
+  std::cout << " Passed!" << std::endl;
+}
+
+/**
+ * @brief Run a 1D SPN time dependent problem (FE_Degree 2) and check the last
+ * power.
+ */
+void test_power_evolution_spn (const std::string &input_file,
+  const double ref_power,
+  const double tol)
+{
+  std::cout << "Trans SPN ... " << input_file << " " << std::flush;
+  ParameterHandler prm;
+  prm_declare_entries(prm);
+  AssertRelease(fexists(input_file),
+    "ERROR!: Input File .prm Does NOT exist\n Use -f input_file.prm  option");
+  prm.parse_input(input_file);
+  AssertRelease(prm.get_integer("Dimension") == 1
+                and prm.get_integer("FE_Degree") == 2,
+    "Dimension or FE_Degree of " + input_file + " does not match the test");
+
+  // TimeNeutronSPN reads print_timefile only from the command line:
+  // set it to false here and restore a value given there
+  std::string print_timefile = "";
+  get_string_from_options("-print_timefile", print_timefile);
+  PetscErrorCode ierr = PetscOptionsSetValue(NULL, "-print_timefile",
+    "false");
+  AssertRelease(ierr == 0, "Error setting -print_timefile");
+  double last_power;
+  {
+    StaticSPN<1, 2> static_prob(prm, input_file, false, true);
+    TimeNeutronSPN<1, 2> time_pro(prm, static_prob, false, true);
+    last_power = time_pro.power_vector.back();
+  }
+  if (print_timefile.empty())
+    ierr = PetscOptionsClearValue(NULL, "-print_timefile");
+  else
+    ierr = PetscOptionsSetValue(NULL, "-print_timefile",
+      print_timefile.c_str());
+  AssertRelease(ierr == 0, "Error restoring -print_timefile");
+
+  std::ostringstream message;
+  message << std::setprecision(12) << "  Error solving test " << input_file
+          << '\n' << "  Last power:  " << last_power << " and it should be "
+          << ref_power << '.';
+  AssertRelease(is_similar(last_power, ref_power, tol), message.str());
   std::cout << " Passed!" << std::endl;
 }
 

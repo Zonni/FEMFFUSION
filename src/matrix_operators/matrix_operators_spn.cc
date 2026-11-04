@@ -161,8 +161,18 @@ template <int dim, int n_fe_degree>
     additional_data.tasks_parallel_scheme =
        dealii::MatrixFree<dim, double>::AdditionalData::none;
     additional_data.mapping_update_flags = (update_values | update_JxW_values);
+    // Face data only when a matrix-free block has a boundary term: the blocks
+    // coupling two moments of a group, so never at SP1. Asking for it in 1D
+    // changes what the cell kernels return under deal.II 9.8 (not 9.7.1), which
+    // moved SP1 3 pcm away from diffusion.
     // FIME Esto Rompe zero flux SP3
-    additional_data.mapping_update_flags_boundary_faces = (update_JxW_values);
+    bool boundary = false;
+    if (n_moments > 1)
+      for (unsigned int bc = 0; bc < boundary_conditions.size(); bc++)
+        if (boundary_conditions[bc] > 1)
+          boundary = true;
+    if (boundary)
+      additional_data.mapping_update_flags_boundary_faces = (update_JxW_values);
     MappingQ<dim> mapping(this->mapping_degree);
     matfree_data.reinit(mapping, dof_handler, constraints, QGauss<1>(n_fe_degree + 1),
       additional_data);
