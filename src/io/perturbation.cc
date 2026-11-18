@@ -303,6 +303,11 @@ template <int dim>
       move_random_xs(sim_time);
       verbose_cout << " Done!" << std::endl;
     }
+    else if (type_perturbation == "None")
+    {
+      // The declared default: the transient runs on the static cross
+      // sections, so the power should stay at 1
+    }
     else
     {
       AssertRelease(false, "Invalid type of perturbation");
@@ -2102,6 +2107,11 @@ template <int dim>
         on ? random_xs[mat * 7 + 5] : init_sigma_tr[0][mat], 0, mat);
       materials.set_sigma_tr(
         on ? random_xs[mat * 7 + 6] : init_sigma_tr[1][mat], 1, mat);
+      // Both readers take sigma_t = sigma_tr
+      materials.set_sigma_t(
+        on ? random_xs[mat * 7 + 5] : init_sigma_t[0][mat], 0, mat);
+      materials.set_sigma_t(
+        on ? random_xs[mat * 7 + 6] : init_sigma_t[1][mat], 1, mat);
     }
   }
 
@@ -2169,6 +2179,9 @@ template <int dim>
 
           materials.set_sigma_tr(sigma_tr1, 0, pert_mat);
           materials.set_sigma_tr(sigma_tr2, 1, pert_mat);
+          // Both readers take sigma_t = sigma_tr
+          materials.set_sigma_t(sigma_tr1, 0, pert_mat);
+          materials.set_sigma_t(sigma_tr2, 1, pert_mat);
           materials.set_sigma_r(sigma_a1 + sigma_12, 0, pert_mat);
           materials.set_sigma_r(sigma_a2, 1, pert_mat);
           materials.set_nu_sigma_f(nu_sigma_f1 / materials.keff, 0, pert_mat);

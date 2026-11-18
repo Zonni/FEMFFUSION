@@ -50,7 +50,7 @@ void print_logo (std::ostream &out)
  */
 void prm_declare_entries (ParameterHandler &prm)
 {
-  prm.declare_entry("Dimension", "3", Patterns::Integer(),
+  prm.declare_entry("Dimension", "3", Patterns::Integer(1, 3),
     "Dimension of the problem (1, 2 or 3)");
   prm.declare_entry("N_Eigenvalues", "1", Patterns::Integer(1, 50),
     "Number of eigenvalues computed");
@@ -60,7 +60,7 @@ void prm_declare_entries (ParameterHandler &prm)
     "Number radial refinements performed");
   prm.declare_entry("N_Refs_Axial", "0", Patterns::Integer(0, 10),
     "Number axial refinements performed");
-  prm.declare_entry("FE_Degree", "3", Patterns::Integer(0, 5),
+  prm.declare_entry("FE_Degree", "3", Patterns::Integer(1, 5),
     "Finite element degree");
 
   prm.declare_entry("Mapping_Degree", "1", Patterns::Integer(1, 3),
@@ -434,6 +434,11 @@ int main (int argc,
     {
       if (!strcmp("-f", argv[i]) or !strcmp("--file", argv[i]))
       {
+        if (i + 1 >= argc)
+        {
+          std::cerr << "ERROR!: " << argv[i] << " needs a file name" << std::endl;
+          return 1;
+        }
         input_file = argv[i + 1];
         argv[i][0] = 0;
       }
@@ -524,8 +529,15 @@ int main (int argc,
                     or prm.get("ROM_Noise_Parameter") == "frequency",
         "ROM_Noise_Parameter = location and joint are implemented for Diffusion only");
 
-      AssertRelease(dim >= 0 and dim <= 3,
+      // The dispatch below has no branch for anything else, so a bad value
+      // used to construct nothing and exit with status 0
+      AssertRelease(dim >= 1 and dim <= 3,
         "Spatial dimension not valid,  dim = " + num_to_str(dim));
+      AssertRelease(fe_degree >= 1 and fe_degree <= 5,
+        "FE_Degree must be between 1 and 5, fe_degree = " + num_to_str(fe_degree));
+      AssertRelease(transport == "diffusion" or transport == "spn"
+                    or transport == "sdpn" or transport == "full_spn",
+        "Transport_Appr must be Diffusion, SPN, SDPN or Full_SPN, not " + transport);
 
       // The template parameters must be a constant:
       // This way, we ensure the compilation of all the cases

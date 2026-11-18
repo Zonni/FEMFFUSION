@@ -153,7 +153,6 @@ template <int dim, int n_fe_degree>
 
     step = 0;
     print_step = 1;
-    delta_t.push_back(init_delta_t);
     sim_time = 0.0;
     power_total = 0.0;
     its = 0;
@@ -166,6 +165,8 @@ template <int dim, int n_fe_degree>
     reinit_file = prm.get("Reinit_File");
 
     get_parameters_from_command_line();
+    // After the options, so that -init_delta_t also sets the first step
+    delta_t.push_back(init_delta_t);
 
     if (prec_flag == false)
     {

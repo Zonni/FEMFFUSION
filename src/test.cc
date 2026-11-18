@@ -545,8 +545,11 @@ int run_tests ()
   input_file = "test/3D_structured/pin_axialrefs.prm";
   test_keff_problem(input_file, 0.147951);
 
+  // Its Z+ face is zero current. The Composed reader used to give every axis
+  // the X pair of the geometry file, so this ran vacuum on all six faces and
+  // gave 0.117764.
   input_file = "test/3D_structured/assembly.prm";
-  test_keff_problem(input_file, 0.117764);
+  test_keff_problem(input_file, 0.156412);
 
   //
   // --------------------------------------------------------------- //
@@ -1318,6 +1321,11 @@ int run_tests ()
   test_power_evolution_spn(input_file, 9.1438968027e-01, 1e-8);
   // SP3 with vacuum faces and no perturbation: the power stays 1.
   input_file = "test/1D_time_spn_precursors/1D_time_sp3_static.prm";
+  test_power_evolution_spn(input_file, 1.0, 1e-8);
+  // The same on XS2G cross sections, with Type_Perturbation = None. The
+  // higher moments of the time operator used sigma_r + sigma_s(g->g), which is
+  // sigma_t only for XSEC input; here the power went negative.
+  input_file = "test/1D_time_spn_xs2g/1D_time_sp3_xs2g.prm";
   test_power_evolution_spn(input_file, 1.0, 1e-8);
 
   // ---------------------------------------------------------------------//

@@ -256,11 +256,16 @@ template <int dim, int n_fe_degree>
       verbose_cout << " Done!" << std::endl;
 
       // Copy Boundary Conditions
+      // One pair of faces per axis: X-, X+, Y-, Y+, Z-, Z+
+      AssertRelease(input_geometry.core.boundary.size() == static_cast<unsigned int>(dim),
+        "The geometry file gives boundary conditions for "
+        + num_to_str<unsigned int>(input_geometry.core.boundary.size()) + " dimensions, not "
+        + num_to_str(dim));
       boundary_conditions = input_geometry.core.boundary[0];
       for (unsigned int d = 1; d < dim; ++d)
         boundary_conditions.insert(boundary_conditions.end(),
-          input_geometry.core.boundary[0].begin(),
-          input_geometry.core.boundary[0].end());
+          input_geometry.core.boundary[d].begin(),
+          input_geometry.core.boundary[d].end());
       AssertRelease(prm.get("Boundary_Conditions") == "",
         "In Composed Geometry_Type is the boundary condition must be set in the geo.xml file");
 
@@ -955,8 +960,8 @@ template <int dim, int n_fe_degree>
       // Create Folder if Does not exist
       std::size_t pos = out_file.find_last_of('/');
       std::string folderPath = (pos != std::string::npos) ? out_file.substr(0, pos) : "";
-      if (!std::filesystem::exists(folderPath))
-        std::filesystem::create_directory(folderPath);
+      if (!folderPath.empty() && !std::filesystem::exists(folderPath))
+        std::filesystem::create_directories(folderPath);
       // Create and erase the content of output file
       std::ofstream out(out_file.c_str(), std::ios::out);
 
@@ -1205,9 +1210,9 @@ template <int dim, int n_fe_degree>
                              (pos != std::string::npos) ?
                                                           filename_vtk.substr(0, pos) :
                                                           "";
-    if (!std::filesystem::exists(folderPath))
+    if (!folderPath.empty() && !std::filesystem::exists(folderPath))
     {
-      std::filesystem::create_directory(folderPath);
+      std::filesystem::create_directories(folderPath);
       cout << "Folder created: " << folderPath << std::endl;
     }
 

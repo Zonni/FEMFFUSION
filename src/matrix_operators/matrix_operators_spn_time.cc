@@ -187,8 +187,7 @@ template <int dim, int n_fe_degree>
                 for (unsigned int m3 = 1; m3 < this->n_moments; m3++)
                   coeffs_L[gi][gj][mi][mj][mat] +=
                       sp_coeff[m3][mi][mj]
-                      * (materials.get_sigma_r(gi, mat)
-                         + materials.get_sigma_s(gi, gi, mat));
+                      * materials.get_sigma_t(gi, mat);
                 // velocity
                 for (unsigned int m3 = 0; m3 < this->n_moments; m3++)
                   coeffs_L[gi][gj][mi][mj][mat] +=
@@ -354,8 +353,7 @@ template <int dim, int n_fe_degree>
                 for (unsigned int m3 = 1; m3 < this->n_moments; m3++)
                   coeffs_L[gi][gj][mi][mj][mat] +=
                       sp_coeff[m3][mi][mj]
-                      * (materials.get_sigma_r(gi, mat)
-                         + materials.get_sigma_s(gi, gi, mat));
+                      * materials.get_sigma_t(gi, mat);
                 // velocity
                 for (unsigned int m3 = 0; m3 < this->n_moments; m3++)
                   coeffs_L[gi][gj][mi][mj][mat] +=
@@ -751,8 +749,7 @@ template <int dim, int n_fe_degree>
                           * materials.get_sigma_r(gi, mat);
                   for (unsigned int m3 = 1; m3 < this->n_moments; ++m3)
                     sigma += sp_coeff[m3][mi][mj]
-                             * (materials.get_sigma_r(gi, mat)
-                                + materials.get_sigma_s(gi, gi, mat));
+                             * materials.get_sigma_t(gi, mat);
 
                   for (unsigned int m3 = 0; m3 < this->n_moments; ++m3)
                     sigma += sp_coeff[m3][mi][mj] / this->delta_t
@@ -785,8 +782,7 @@ template <int dim, int n_fe_degree>
                   for (unsigned int m3 = 1; m3 < this->n_moments; ++m3)
                   {
                     sigma += sp_coeff[m3][mi][mj]
-                             * (materials.get_sigma_r(gi, mat)
-                                + materials.get_sigma_s(gi, gi, mat));
+                             * materials.get_sigma_t(gi, mat);
 
                   }
                   for (unsigned int m3 = 0; m3 < this->n_moments; ++m3)

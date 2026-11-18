@@ -495,9 +495,9 @@ double Materials::get_chi (
   unsigned int group,
   unsigned int mat) const
 {
-  AssertIndexRange(group, nu_sigma_f.size());
-  AssertIndexRange(mat, nu_sigma_f[group].size());
-  return nu_sigma_f[group][materials_vector[mat]];
+  AssertIndexRange(group, chi.size());
+  AssertIndexRange(mat, chi[group].size());
+  return chi[group][mat];
 }
 
 /**
@@ -759,7 +759,7 @@ void Materials::create_new_mixed_mat (const unsigned int new_mat,
     delayed_fractions.resize(n_mats, std::vector<double>(n_precursors));
     delayed_decay_constants.resize(n_mats,
       std::vector<double>(n_precursors));
-    prompt_spectra.resize(n_mats, std::vector<double>(n_precursors));
+    prompt_spectra.resize(n_mats, std::vector<double>(n_groups));
     velocities_vector.resize(n_mats, std::vector<double>(n_groups));
     delayed_fraction_sum.resize(n_mats);
     delayed_spectra.resize(n_mats,
@@ -794,6 +794,9 @@ void Materials::create_new_mixed_mat (const unsigned int new_mat,
       delayed_spectra[new_mat][p][g] = frac * delayed_spectra[mat_bar][p][g]
                                        + (1 - frac) * delayed_spectra[mat_no_bar][p][g];
 
+    prompt_spectra[new_mat][g] = frac * prompt_spectra[mat_bar][g]
+                                 + (1 - frac) * prompt_spectra[mat_no_bar][g];
+
     velocities_vector[new_mat][g] = frac * velocities_vector[mat_bar][g]
                                     + (1 - frac) * velocities_vector[mat_no_bar][g];
   }
@@ -804,8 +807,6 @@ void Materials::create_new_mixed_mat (const unsigned int new_mat,
                                     + (1 - frac) * delayed_fractions[mat_no_bar][p];
     delayed_decay_constants[new_mat][p] = frac * delayed_decay_constants[mat_bar][p]
         + (1 - frac) * delayed_decay_constants[mat_no_bar][p];
-    prompt_spectra[new_mat][p] = frac * prompt_spectra[mat_bar][p]
-                                 + (1 - frac) * prompt_spectra[mat_no_bar][p];
   }
 
   delayed_fraction_sum[new_mat] = frac * delayed_fraction_sum[mat_bar]
@@ -846,6 +847,7 @@ void Materials::create_new_mixed_mat_flux (
     for (unsigned int g = 0; g < n_groups; ++g)
     {
       sigma_tr[g].resize(n_mats);
+      sigma_t[g].resize(n_mats);
       sigma_r[g].resize(n_mats);
       nu_sigma_f[g].resize(n_mats);
       chi[g].resize(n_mats);
@@ -857,7 +859,7 @@ void Materials::create_new_mixed_mat_flux (
     delayed_fractions.resize(n_mats, std::vector<double>(n_precursors));
     delayed_decay_constants.resize(n_mats,
       std::vector<double>(n_precursors));
-    prompt_spectra.resize(n_mats, std::vector<double>(n_precursors));
+    prompt_spectra.resize(n_mats, std::vector<double>(n_groups));
     velocities_vector.resize(n_mats, std::vector<double>(n_groups));
     delayed_fraction_sum.resize(n_mats);
     delayed_spectra.resize(n_mats,
@@ -878,6 +880,10 @@ void Materials::create_new_mixed_mat_flux (
     sigma_tr[g][new_mat] = frac * sigma_tr[g][mat_bar] * flux_bar
                            + (1 - frac) * sigma_tr[g][mat_no_bar] * flux_nobar;
     sigma_tr[g][new_mat] /= den_flux;
+
+    sigma_t[g][new_mat] = frac * sigma_t[g][mat_bar] * flux_bar
+                          + (1 - frac) * sigma_t[g][mat_no_bar] * flux_nobar;
+    sigma_t[g][new_mat] /= den_flux;
 
     sigma_r[g][new_mat] = frac * sigma_r[g][mat_bar] * flux_bar
                           + (1 - frac) * sigma_r[g][mat_no_bar] * flux_nobar;
@@ -921,6 +927,11 @@ void Materials::create_new_mixed_mat_flux (
                                       * flux_nobar;
     velocities_vector[new_mat][g] /= den_flux;
 
+    prompt_spectra[new_mat][g] = frac * prompt_spectra[mat_bar][g]
+                                 * flux_bar
+                                 + (1 - frac) * prompt_spectra[mat_no_bar][g]
+                                   * flux_nobar;
+    prompt_spectra[new_mat][g] /= den_flux;
   }
 
   for (unsigned int p = 0; p < n_precursors; ++p)
@@ -938,12 +949,6 @@ void Materials::create_new_mixed_mat_flux (
         + (1 - frac) * delayed_decay_constants[mat_no_bar][p]
           * flux_nobar;
     delayed_decay_constants[new_mat][p] /= den_flux;
-
-    prompt_spectra[new_mat][p] = frac * prompt_spectra[mat_bar][p]
-                                 * flux_bar
-                                 + (1 - frac) * prompt_spectra[mat_no_bar][p]
-                                   * flux_nobar;
-    prompt_spectra[new_mat][p] /= den_flux;
   }
 
   delayed_fraction_sum[new_mat] = frac * delayed_fraction_sum[mat_bar]
@@ -997,6 +1002,9 @@ void Materials::modify_xsec (
     }
     else if (xsec_type == "sigma_a")
     {
+      // An absorption change moves the total cross section by as much,
+      // which the higher SPN moments see
+      sigma_t[ng][mat] += new_xsec[ng] - sigma_r[ng][mat];
       sigma_r[ng][mat] = new_xsec[ng];
     }
     else
@@ -1032,6 +1040,7 @@ void Materials::create_new_added_mat (
     for (unsigned int g = 0; g < n_groups; ++g)
     {
       sigma_tr[g].resize(n_mats);
+      sigma_t[g].resize(n_mats);
       sigma_r[g].resize(n_mats);
       nu_sigma_f[g].resize(n_mats);
       chi[g].resize(n_mats);
@@ -1039,6 +1048,16 @@ void Materials::create_new_added_mat (
       for (unsigned int to_g = 0; to_g < n_groups; ++to_g)
         sigma_s[g][to_g].resize(n_mats);
     }
+
+    delayed_fractions.resize(n_mats, std::vector<double>(n_precursors));
+    delayed_decay_constants.resize(n_mats,
+      std::vector<double>(n_precursors));
+    prompt_spectra.resize(n_mats, std::vector<double>(n_groups));
+    velocities_vector.resize(n_mats, std::vector<double>(n_groups));
+    delayed_fraction_sum.resize(n_mats);
+    delayed_spectra.resize(n_mats,
+      std::vector<std::vector<double> >(n_precursors,
+        std::vector<double>(n_groups)));
   }
 
   for (unsigned int g = 0; g < n_groups; ++g)
@@ -1051,8 +1070,22 @@ void Materials::create_new_added_mat (
       sigma_s[g][to_g][new_mat] = sigma_s[g][to_g][mat_no_bar];
   }
 
+  // The kinetic data of the new material is that of the unrodded one
+  if (new_mat != mat_no_bar)
+  {
+    delayed_fractions[new_mat] = delayed_fractions[mat_no_bar];
+    delayed_decay_constants[new_mat] = delayed_decay_constants[mat_no_bar];
+    prompt_spectra[new_mat] = prompt_spectra[mat_no_bar];
+    velocities_vector[new_mat] = velocities_vector[mat_no_bar];
+    delayed_fraction_sum[new_mat] = delayed_fraction_sum[mat_no_bar];
+    delayed_spectra[new_mat] = delayed_spectra[mat_no_bar];
+  }
+
+  // The increment is an absorption, so sigma_t moves with sigma_r
   sigma_r[0][new_mat] = sigma_r[0][mat_no_bar];
   sigma_r[1][new_mat] = sigma_r[1][mat_no_bar] + frac * inc_xsec_r;
+  sigma_t[0][new_mat] = sigma_t[0][mat_no_bar];
+  sigma_t[1][new_mat] = sigma_t[1][mat_no_bar] + frac * inc_xsec_r;
 
   // Create new position in materials_vector
   AssertIndexRange(user_index, materials_vector.size());
@@ -1082,6 +1115,7 @@ void Materials::add_perturbation_xsec (
     else if (xsec_type == "sigma_a")
     {
       sigma_r[ng][mat] += delta_xsec[ng];
+      sigma_t[ng][mat] += delta_xsec[ng];
     }
     else
     {
@@ -1114,6 +1148,7 @@ void Materials::add_perturbation_xsec (std::string xsec_type,
       else if (xsec_type == "sigma_a")
       {
         sigma_r[ng][mat] += delta_xsec[ng];
+        sigma_t[ng][mat] += delta_xsec[ng];
       }
       else
       {
@@ -1147,6 +1182,7 @@ void Materials::add_perturbation_xsec (
       else if (xsec_type == "sigma_a")
       {
         sigma_r[ng][mat] += coeff;
+        sigma_t[ng][mat] += coeff;
       }
       else
       {
@@ -1180,6 +1216,7 @@ void Materials::remove_perturbation_xsec (std::string xsec_type,
     else if (xsec_type == "sigma_a")
     {
       sigma_r[ng][mat] -= delta_xsec[ng];
+      sigma_t[ng][mat] -= delta_xsec[ng];
     }
     else
     {
@@ -1212,6 +1249,7 @@ void Materials::remove_perturbation_xsec (std::string xsec_type,
       else if (xsec_type == "sigma_a")
       {
         sigma_r[ng][mat] -= delta_xsec[ng];
+        sigma_t[ng][mat] -= delta_xsec[ng];
       }
       else
       {
@@ -1246,6 +1284,7 @@ void Materials::remove_perturbation_xsec (
       else if (xsec_type == "sigma_a")
       {
         sigma_r[ng][mat] -= coeff;
+        sigma_t[ng][mat] -= coeff;
       }
       else
       {
@@ -2598,6 +2637,9 @@ void Materials::parse_Valkin_file (std::string xs_file,
 
   sigma_f[0] = nu_sigma_f[0];
   sigma_f[1] = nu_sigma_f[1];
+
+  // As the other readers, sigma_t = sigma_tr
+  sigma_t = sigma_tr;
 
 // Set materials vector sequentially
   materials_vector.resize(n_mats);

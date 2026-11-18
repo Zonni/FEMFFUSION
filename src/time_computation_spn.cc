@@ -136,18 +136,18 @@ template <int dim, int n_fe_degree>
       tol_ksp = 1e-6;
 
     step = 0;
-    delta_t.push_back(init_delta_t);
     sim_time = 0.0;
     power_total = 0.0;
     its = 0;
     totalits = 0;
 
     get_parameters_from_command_line();
+    // After the options, so that -init_delta_t also sets the first step
+    delta_t.push_back(init_delta_t);
 
     if (prec_flag == false)
     {
-      //n_prec = 0;
-//      beta = 0.0;
+      n_prec = 0;
       materials.remove_precursors();
 
     }
