@@ -67,6 +67,15 @@ template <int dim, int n_fe_degree>
     this->n_blocks = n_moments * n_groups;
     this->n_dofs_block = dof_handler.n_dofs();
 
+    // As in the noise SPN operator: in 1D, under deal.II 9.8 (not 9.7.1),
+    // asking MatrixFree for boundary-face data changes what the cell kernels
+    // return, and non_diagonal needs it for the Marshak coupling between
+    // moments. SP3 on test/1D_noise_SPN was 2.8 pcm off the assembled operator
+    // and its noise 0.342197 instead of 0.343260. 1D problems are small, so
+    // assemble every block there.
+    if (dim == 1 and this->matrixfree_type == non_diagonal)
+      this->matrixfree_type = full_allocated;
+
     if (this->matrixfree_type == non_diagonal)
     {
       reinit_non_diagonal(materials, listen_to_material_id,

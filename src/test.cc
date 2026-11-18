@@ -6,6 +6,7 @@
 #include <math.h>
 #include <cstdlib>
 #include <sys/wait.h>
+#include <unistd.h>
 #include <iomanip>
 #include <sstream>
 
@@ -716,12 +717,14 @@ int run_tests ()
 
   input_file = "test/1D_noise_SPN/1D_noise_diffusion.prm";
   test_noise_problem(input_file, 0.343722);
-  // 0.342197 is what the assembled operator gives, and now the default one too.
-  // The matrix-free one used to give 0.338155: it added the Marshak boundary
-  // term twice to the diagonal blocks and left it out of the coupling between
-  // moments. The absolute tolerance of 1e-2 hid that.
+  // 0.343260 with every storage on deal.II 9.7.1 and with full_allocated on
+  // 9.8. The value used to be 0.342197, recorded on 9.8 from a static SP3 solve
+  // 2.8 pcm off (see TransportMatrixSPN::reinit). Before that the matrix-free
+  // noise operator gave 0.338155: it added the Marshak boundary term twice to
+  // the diagonal blocks and left it out of the coupling between moments. The
+  // absolute tolerance of 1e-2 hid that.
   input_file = "test/1D_noise_SPN/1D_noise_sp3.prm";
-  test_noise_problem(input_file, 0.342197, 1e-5);
+  test_noise_problem(input_file, 0.34326040336, 1e-5);
   input_file = "test/1D_noise_SPN/1D_noise_fsp3.prm";
   test_noise_problem(input_file, 0.349394);
 
@@ -1258,51 +1261,53 @@ int run_tests ()
   // rewrite, which made the reduced system singular. Both are fixed; this
   // reference is the trajectory after the fix.
   //
-  // The tolerance is tight because the run does not depend on what ran before
-  // it in the same process: ROMKinetics::delta_t is initialised before run()
-  // reads it. It was not, and through -t the trajectory used to drift from the
-  // standalone one by up to 1.3e-4.
+  // The run must not depend on what ran before it in the same process:
+  // ROMKinetics::delta_t is initialised before run() reads it. It was not, and
+  // through -t the trajectory used to drift from the standalone one by up to
+  // 1.3e-4. 1e-6 catches that and leaves room for the snapshots, static solves
+  // converged to their eigenvalue tolerance: deal.II 9.8 / PETSc 3.15 and
+  // Ubuntu 26.04 differ by 5.6e-8.
   double power_rom[] =
                          {
-                           1.0000000000e+00, 1.0004043709e+00, 1.0008585218e+00,
-                           1.0013205520e+00, 1.0017857197e+00, 1.0022534645e+00,
-                           1.0027237136e+00, 1.0031964435e+00, 1.0036716432e+00,
-                           1.0041493077e+00, 1.0046294107e+00, 1.0051119512e+00,
-                           1.0055969079e+00, 1.0060842816e+00, 1.0065740656e+00,
-                           1.0070662199e+00, 1.0075607752e+00, 1.0080576903e+00,
-                           1.0085569772e+00, 1.0090586091e+00, 1.0095625936e+00,
-                           1.0100689128e+00, 1.0105775648e+00, 1.0110885455e+00,
-                           1.0116018327e+00, 1.0121174247e+00, 1.0126353247e+00,
-                           1.0131555264e+00, 1.0136780101e+00, 1.0142027797e+00,
-                           1.0147298333e+00, 1.0152591509e+00, 1.0157907438e+00,
-                           1.0163245880e+00, 1.0168606969e+00, 1.0173990465e+00,
-                           1.0179396654e+00, 1.0184825181e+00, 1.0190276072e+00,
-                           1.0195749588e+00, 1.0201245206e+00, 1.0206763070e+00,
-                           1.0212303314e+00, 1.0217865782e+00, 1.0223450593e+00,
-                           1.0229057422e+00, 1.0234686535e+00, 1.0240337681e+00,
-                           1.0246011127e+00, 1.0251706399e+00, 1.0257423833e+00,
-                           1.0263163479e+00, 1.0268925131e+00, 1.0274708677e+00,
-                           1.0280514325e+00, 1.0286341968e+00, 1.0292191609e+00,
-                           1.0298063309e+00, 1.0303956682e+00, 1.0309872257e+00,
-                           1.0315809670e+00, 1.0321769256e+00, 1.0327750530e+00,
-                           1.0333753955e+00, 1.0339779197e+00, 1.0345826468e+00,
-                           1.0351895689e+00, 1.0357986652e+00, 1.0364099686e+00,
-                           1.0370234630e+00, 1.0376391506e+00, 1.0382570439e+00,
-                           1.0388771187e+00, 1.0394994025e+00, 1.0401238813e+00,
-                           1.0407505513e+00, 1.0413794206e+00, 1.0420105043e+00,
-                           1.0426437698e+00, 1.0432792506e+00, 1.0439169154e+00,
-                           1.0445568063e+00, 1.0451988761e+00, 1.0458431815e+00,
-                           1.0464896919e+00, 1.0471384141e+00, 1.0477893389e+00,
-                           1.0484424752e+00, 1.0490978296e+00, 1.0497553908e+00,
-                           1.0504151719e+00, 1.0510771718e+00, 1.0517414203e+00,
-                           1.0524078989e+00, 1.0530765667e+00, 1.0537474909e+00,
-                           1.0544206442e+00, 1.0550960260e+00, 1.0557736444e+00,
-                           1.0564534715e+00, 1.0571355925e+00 };
+                           1.0000000000e+00, 1.0004043800e+00, 1.0008585239e+00,
+                           1.0013205628e+00, 1.0017857208e+00, 1.0022534646e+00,
+                           1.0027237032e+00, 1.0031964422e+00, 1.0036716422e+00,
+                           1.0041493076e+00, 1.0046294108e+00, 1.0051119513e+00,
+                           1.0055969077e+00, 1.0060842826e+00, 1.0065740548e+00,
+                           1.0070662298e+00, 1.0075607766e+00, 1.0080576905e+00,
+                           1.0085569772e+00, 1.0090586092e+00, 1.0095625936e+00,
+                           1.0100689128e+00, 1.0105775763e+00, 1.0110885457e+00,
+                           1.0116018328e+00, 1.0121174247e+00, 1.0126353365e+00,
+                           1.0131555278e+00, 1.0136780222e+00, 1.0142027823e+00,
+                           1.0147298331e+00, 1.0152591510e+00, 1.0157907437e+00,
+                           1.0163245881e+00, 1.0168606849e+00, 1.0173990578e+00,
+                           1.0179396666e+00, 1.0184825195e+00, 1.0190276201e+00,
+                           1.0195749467e+00, 1.0201245204e+00, 1.0206763198e+00,
+                           1.0212303460e+00, 1.0217865939e+00, 1.0223450496e+00,
+                           1.0229057425e+00, 1.0234686540e+00, 1.0240337803e+00,
+                           1.0246011134e+00, 1.0251706392e+00, 1.0257423965e+00,
+                           1.0263163489e+00, 1.0268925005e+00, 1.0274708674e+00,
+                           1.0280514320e+00, 1.0286341969e+00, 1.0292191467e+00,
+                           1.0298063160e+00, 1.0303956803e+00, 1.0309872409e+00,
+                           1.0315809689e+00, 1.0321769259e+00, 1.0327750669e+00,
+                           1.0333753974e+00, 1.0339779215e+00, 1.0345826336e+00,
+                           1.0351895538e+00, 1.0357986648e+00, 1.0364099687e+00,
+                           1.0370234773e+00, 1.0376391527e+00, 1.0382570442e+00,
+                           1.0388771332e+00, 1.0394994057e+00, 1.0401238830e+00,
+                           1.0407505519e+00, 1.0413794212e+00, 1.0420104889e+00,
+                           1.0426437682e+00, 1.0432792507e+00, 1.0439169448e+00,
+                           1.0445568420e+00, 1.0451989104e+00, 1.0458431863e+00,
+                           1.0464896953e+00, 1.0471384153e+00, 1.0477893420e+00,
+                           1.0484424763e+00, 1.0490978326e+00, 1.0497553918e+00,
+                           1.0504152014e+00, 1.0510772050e+00, 1.0517414271e+00,
+                           1.0524078981e+00, 1.0530765677e+00, 1.0537474918e+00,
+                           1.0544206137e+00, 1.0550960259e+00, 1.0557736156e+00,
+                           1.0564535006e+00, 1.0571355968e+00 };
   std::vector<double> power_rom_langenbuch(power_rom,
     power_rom + sizeof(power_rom) / sizeof(double));
 
   input_file = "test/3D_Langenbuch/3D_Langenbuch_rom_rods.prm";
-  test_rom_power_evolution(input_file, power_rom_langenbuch, 1e-8);
+  test_rom_power_evolution(input_file, power_rom_langenbuch, 1e-6);
   // ---------------------------------------------------------------------//
   // SPN transients: the precursors of each step are updated with the flux of
   // that step. The flux stays flat, so SP1 gives the diffusion values (with
@@ -2208,13 +2213,21 @@ void test_keff_problem_mpi (const std::string &input_file,
   // has to be far above that.
   const unsigned int timeout_seconds = 600;
 
+  // The binary that is running, not ./femffusion.exe: a build out of the
+  // source tree (the Ubuntu 26.04 container builds into /build) would launch
+  // whatever other binary sits in the working directory.
+  char exe[4096];
+  const ssize_t exe_length = readlink("/proc/self/exe", exe, sizeof(exe) - 1);
+  AssertRelease(exe_length > 0, "Cannot find the path of this executable");
+  exe[exe_length] = '\0';
+
   const std::string log_file = out_file + ".mpirun.log";
   const std::string command = "/bin/sh -c '" + strip_mpi_env
                               + "exec timeout -k 10 "
                               + num_to_str(timeout_seconds)
                               + " mpirun --oversubscribe -n "
                               + num_to_str(n_procs)
-                              + " ./femffusion.exe -f " + input_file
+                              + " " + std::string(exe) + " -f " + input_file
                               + " -out_file " + out_file
                               + " -out_flag false -s' > " + log_file + " 2>&1";
 

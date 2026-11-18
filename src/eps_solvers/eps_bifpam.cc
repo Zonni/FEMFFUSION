@@ -1012,13 +1012,20 @@ template <int dim, int n_fe_degree>
       }
     }
 
-    // Checking the vectors are ortonormalized
+    // Checking the vectors are orthogonal, relative to their norms: they are
+    // not normalized yet, and the product of two vectors of norm 40 carries
+    // a rounding of 1e-13 on its own. An absolute 1e-15 passed or failed on
+    // the order PETSc happened to sum in.
     for (unsigned int i = 0; i < size; ++i)
     {
       for (unsigned int j = i + 1; j < size; ++j)
       {
-        s = phi1_ort[i] * phi1_ort[j];
-        AssertRelease(abs(s - 0.0) < 1e-15, "Error in gram-schmidt.");
+        s = (phi1_ort[i] * phi1_ort[j])
+            / (phi1_ort[i].l2_norm() * phi1_ort[j].l2_norm());
+        AssertRelease(std::abs(s) < 1e-10,
+          "Error in gram-schmidt: the cosine between vectors "
+          + num_to_str(i) + " and " + num_to_str(j) + " is "
+          + num_to_str(s) + ".");
       }
     }
 
@@ -1043,6 +1050,35 @@ template <int dim, int n_fe_degree>
     std::vector<double> &eigs)
   {
     unsigned int dim_mat = (dim_subkry + 1) * n_eigenvalues;
+
+    // Orthonormalize the whole basis, twice, and drop the vectors that are
+    // already in the span of the others. arnoldi() orthogonalizes each
+    // eigenvector's block only within itself, and the blocks of eigenvectors
+    // whose residuals point the same way (5 eigenvalues of BIBLIS from a
+    // random start) span nearly the same space. The projected pencil is then
+    // nearly singular and LAPACK's tgexc gives up reordering it; with the
+    // error unchecked bifpam carried on and returned k = 0.781386 on the
+    // Ubuntu 26.04 stack. The span, and so the Ritz pairs, are unchanged.
+    unsigned int n_kept = 0;
+    for (unsigned int j = 0; j < dim_mat; ++j)
+    {
+      const double norm_before = big_Z[j].l2_norm();
+      for (unsigned int pass = 0; pass < 2; ++pass)
+        for (unsigned int i = 0; i < n_kept; ++i)
+          big_Z[j].add(-(big_Z[i] * big_Z[j]), big_Z[i]);
+      const double norm_after = big_Z[j].l2_norm();
+      if (norm_after <= 1e-10 * norm_before)
+        continue;
+      big_Z[j] /= norm_after;
+      if (j != n_kept)
+        big_Z[n_kept].swap(big_Z[j]);
+      n_kept++;
+    }
+    AssertRelease(n_kept >= n_eigenvalues,
+      "bifpam: the subspace has dimension " + num_to_str(n_kept)
+      + ", fewer than the " + num_to_str(n_eigenvalues)
+      + " eigenvalues requested");
+    dim_mat = n_kept;
 
     Mat MatrixL, MatrixM;
     MatCreateSeqDense(MPI_COMM_SELF, dim_mat, dim_mat, NULL, &MatrixM);
@@ -1098,7 +1134,13 @@ template <int dim, int n_fe_degree>
     EPSSetTolerances(eps, 1e-12, 1000);
     EPSSetFromOptions(eps);
     EPSSetUp(eps);
-    EPSSolve(eps);
+    PetscErrorCode ierr = EPSSolve(eps);
+    PetscInt n_conv = 0;
+    EPSGetConverged(eps, &n_conv);
+    AssertRelease(ierr == 0 and n_conv >= static_cast<PetscInt>(n_eigenvalues),
+      "bifpam: the projected eigenproblem failed (PETSc error "
+      + num_to_str(int(ierr)) + ", " + num_to_str(int(n_conv)) + " of "
+      + num_to_str(n_eigenvalues) + " eigenpairs)");
 
     std::vector<PETScWrappers::MPI::Vector> eigenvectors;
     eigenvectors.resize(n_eigenvalues);
@@ -1207,7 +1249,13 @@ template <int dim, int n_fe_degree>
     EPSSetTolerances(eps, 1e-12, 1000);
     EPSSetFromOptions(eps);
     EPSSetUp(eps);
-    EPSSolve(eps);
+    PetscErrorCode ierr = EPSSolve(eps);
+    PetscInt n_conv = 0;
+    EPSGetConverged(eps, &n_conv);
+    AssertRelease(ierr == 0 and n_conv >= static_cast<PetscInt>(n_eigenvalues),
+      "bifpam: the projected eigenproblem failed (PETSc error "
+      + num_to_str(int(ierr)) + ", " + num_to_str(int(n_conv)) + " of "
+      + num_to_str(n_eigenvalues) + " eigenpairs)");
 
     std::vector<PETScWrappers::MPI::Vector> eigenvectors;
     eigenvectors.resize(n_eigenvalues);
