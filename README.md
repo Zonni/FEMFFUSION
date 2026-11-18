@@ -25,7 +25,7 @@
 - Time-dependent problems such as control rod movements, noise problems, custom time-dependent cross sections, etc.
 - Frequency domain analysis of noise problems.
 - Output provides the keff, the map of the averaged neutron power per assembly, and each of the fluxes. Also, standard .vtk files are provided among other output formats. For time-dependent problems, the neutron power and the neutron fluxes are provided at each time step.
-- Interacts with high-quality open-source libraries: deal.II, PETSc, SLEPc, Sundials, etc.
+- Interacts with high-quality open-source libraries: deal.II, PETSc, SLEPc, etc.
 - Easy interface with plotting and post-processing tools (Matlab, ParaView, Matplotlib, etc.)
 - Well documented and easy to extend to related problems
 
@@ -44,7 +44,7 @@ These matrices are expected to be sparse, as they are the result of the discreti
 - [Overview](#femffusion-a-finite-element-method-code-for-nuclear-reactor-modelling)
 - [Citing](#citing)
 - [Install](#install)
-- [Problem with parallel jobs](#problem-with-paralel-jobs)
+- [Problem with parallel jobs](#problem-with-parallel-jobs)
 - [Examples](#examples)
 - [Further information](#further-information)
 - [License](#license)
@@ -71,8 +71,8 @@ These matrices are expected to be sparse, as they are the result of the discreti
 
 # Install
 
-*FEMFFUSION* works under GNU/Linux. Windows or macOS are not supported.Currently it works for Ubuntu 24.04 apt packages PETSC 3.19, SLEPC 3.19, deal.ii 9.5.1.
-For other Linux distributions might work using the same libraries.
+*FEMFFUSION* works under GNU/Linux. Windows or macOS are not supported. It is tested with the Ubuntu 26.04 apt packages: deal.II 9.7.1, PETSc 3.24 and SLEPc 3.24.
+Other Linux distributions may work with the same libraries.
 
 First, install some important tools and libraries by typing in the terminal:
 
@@ -85,7 +85,7 @@ sudo apt-get install gmsh gnuplot paraview
 Then, clone the repository and build it.
 ```
 git clone https://github.com/Zonni/FEMFFUSION.git
-cd femffusion
+cd FEMFFUSION
 cmake .
 make release
 make -j$(nproc) 
@@ -148,7 +148,7 @@ calculations without spatial homogenization. The description can be found [here]
 | ![FirstMode](doc/figures/c5g5_power_1-1.png)  |    ![SecondMode](doc/figures/c5g5_power_2-1.png)|
 |:----------:|:-------------:|
 | 1st Mode |  2nd Mode  |
-| ![ThirdMode](doc/figures/c5g5_power_3-1.png)  |    ![FourthMode](doc/figures/c5g5_power_3-1.png)|
+| ![ThirdMode](doc/figures/c5g5_power_3-1.png)  |    ![FourthMode](doc/figures/c5g5_power_4-1.png)|
 | 3rd Mode |  4th Mode  |
 
  4. **2D_VVER440**: A hexagonal two dimensional benchmark.

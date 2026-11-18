@@ -76,7 +76,7 @@ void prm_declare_entries (ParameterHandler &prm)
   prm.declare_entry("SPDN_Type", "Damian", Patterns::Selection("Damian | Nazari"),
     "SDPN Type (Damian | Nazari)");
   prm.declare_entry("N_SPN", "3", Patterns::Integer(1, 7),
-    "Set N of the SPN equations used (1, 3 or 5)");
+    "Order N of the approximation: 1, 3, 5 or 7 for SPN; 1, 2 or 3 for SDPN");
 
   // Geometry
   prm.declare_entry("Geometry_Type", "Rectangular",
@@ -116,7 +116,8 @@ void prm_declare_entries (ParameterHandler &prm)
   // Static
   prm.declare_entry("Spatial_Modes", "lambda",
     Patterns::Selection("lambda | alpha | gamma"),
-    "Type of modes equation: lambda or alpha");
+    "Type of modes equation: lambda, alpha or gamma (alpha and gamma are\n"
+    "Diffusion only)");
 
   // Output
   prm.declare_entry("Output_Filename", "out", Patterns::FileName(),
@@ -253,10 +254,13 @@ void prm_declare_entries (ParameterHandler &prm)
     Patterns::Selection(
       "Flux_Distributed | Single_Material | Out_Of_Phase | Ramp_Two_Mats | Step_Change_Material "
         "| Rods | AECL | Mechanical_Vibration | Read_XS_File | Read_XML_File | C5G7-TD1.1 | Random_XS| None"),
-    "Distribution of the instability: Flux_Distributed or Single_Material");
+    "What is perturbed: Flux_Distributed | Single_Material | Out_Of_Phase |\n"
+    "Ramp_Two_Mats | Step_Change_Material | Rods | AECL | Mechanical_Vibration |\n"
+    "Read_XS_File | Read_XML_File | C5G7-TD1.1 | Random_XS | None");
   prm.declare_entry("Perturbation_Function", "Constant",
     Patterns::Selection("Constant | Ramp | Sinus | Ramp_hex | Noise_7g | 1D_UOX_FA"),
-    "Type of instability Constant, Ramp, Sinus, Ramp_hex or Noise_7g");
+    "Time law of the perturbation: Constant, Ramp, Sinus, Ramp_hex, Noise_7g\n"
+    "or 1D_UOX_FA");
   prm.declare_entry("Bar_Filename", "no.bar", Patterns::FileName(),
     "Filename where it is defined the movement of the Rods");
   prm.declare_entry("Rod_Cusping_Method", "volhom",
@@ -369,9 +373,10 @@ void prm_declare_entries (ParameterHandler &prm)
     Patterns::Selection("POD | LUPOD | LUPOD_ext | SOPT | Random | FEM1"),
     "Activate LUPOD or LUPOD_ext techniques to optimize ROM");
   prm.declare_entry("Epsilon_N", "0.0", Patterns::Double(0, 1.0),
-    "Epsilon_M of LUPOD technique");
+    "LUPOD: truncation tolerance of the retained modes");
   prm.declare_entry("Epsilon_M", "0.0", Patterns::Double(0, 1.0),
-    "Epsilon_M of LUPOD technique");
+    "LUPOD: truncation tolerance of the retained rows. ROM_Noise: relative\n"
+    "singular-value cutoff of the basis (0 means 1e-12)");
   prm.declare_entry("N_LUPOD_Points", "0",
     Patterns::Integer(),
     "Number of LUPOD points retained in the cross products");
@@ -477,7 +482,7 @@ int main (int argc,
         {
           std::cout << "ERROR!: Input File .prm Does NOT exist"
                     << std::endl;
-          std::cout << "Use -f InputFilename.rm  option "
+          std::cout << "Use -f InputFilename.prm  option "
                     << std::endl;
           // Exit with error
           MPI_Finalize();

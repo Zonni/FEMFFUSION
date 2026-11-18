@@ -2,7 +2,7 @@
 set -e  # Stop at first error
 
 echo 'REACTOR 1D_hom_slab of 2cm'
-echo '   1D_hom_zerocurrent'
+echo '   1D_hom_vacuum'
 ./femffusion.exe -f examples/1D/1D_hom_vacuum.prm
 echo '   1D_hom_zerocurrent'
 ./femffusion.exe -f examples/1D/1D_hom_zerocurrent.prm
