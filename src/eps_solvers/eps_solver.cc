@@ -457,6 +457,21 @@ template <int dim, int n_fe_degree>
       ParameterHandler prm;
       prm_declare_entries(prm);
       prm.parse_input(input_file);
+      // SPN and SDPN inputs give one Albedo_Factors value per set, Diffusion
+      // one value per energy group in each set. A set with the SP1 factor f
+      // is the Diffusion face with alpha = f / 2 (Marshak coefficient 1/2).
+      if (equations == "spn")
+      {
+        std::vector<double> factors, alpha;
+        std::string str = prm.get("Albedo_Factors");
+        trim(str);
+        if (str.length() > 0)
+          parse_vector(str, factors, 0);
+        for (unsigned int s = 0; s < factors.size(); s++)
+          for (unsigned int g = 0; g < n_groups; g++)
+            alpha.push_back(0.5 * factors[s]);
+        prm.set("Albedo_Factors", vec_to_str(alpha));
+      }
       StaticDiffusion<dim, 1> problem(prm, input_file,
           verbose_cout.is_active(), !verbose_cout.is_active(), true);
       problem.tol_eps = 1e-4;
