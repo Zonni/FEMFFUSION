@@ -36,7 +36,7 @@ set Boundary_Conditions = 0 0
 set Output_Filename     = test/1D_hom_slab_2cm_full_spn/1D_hom_2g_zeroflux_fsp1.out
 
 # True/false - Make a .vtk file with the output
-set Output_Flag         = false
+set Output_Flag         = true
 
 # True/false - Print the grid in .eps
 set Print_Grid_Flag     = false
