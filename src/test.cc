@@ -88,6 +88,27 @@ int run_tests ()
   input_file = "test/1D_hom_slab_2cm_full_spn/1D_hom_zerocurrent_fsp3.prm";
   test_keff_problem(input_file, 2.5);
 
+  // Zero flux on both faces. Full SP1 must give the diffusion values of
+  // test/1D_hom_slab_2cm, k = nuSf/(Sa + D B^2), D = 1/3: B = pi/2 for the
+  // first mode, 0.271012, and B = pi for the second, 0.0737492. Constrained
+  // rows must add no eigenvalue above them
+  input_file = "test/1D_hom_slab_2cm_full_spn/1D_hom_zeroflux_fsp1.prm";
+  out_file = "test/1D_hom_slab_2cm_full_spn/1D_hom_zeroflux_fsp1.out";
+  test_keff_problem(input_file, 0.271012);
+  std::vector<double> eig_zeroflux(
+      { 0.271012, 0.0737492 });
+  chek_output_vector(out_file, "The Eigenvalues are:", eig_zeroflux, 2, 2e-5);
+
+  // Full SP3 with phi_0 = phi_2 = 0 on both faces: phi_0, phi_2 ~ sin(pi x/2)
+  // and phi_1, phi_3 ~ cos(pi x/2) solve the P3 equations with k = 0.364217
+  input_file = "test/1D_hom_slab_2cm_full_spn/1D_hom_zeroflux_fsp3.prm";
+  test_keff_problem(input_file, 0.364217);
+
+  // Full SP1, 2 groups of test/1D_hom_slab_2g_2cm, zero flux in both groups:
+  // k = (nuSf1 + nuSf2 S12/(Sa2 + D B^2))/(Sa1 + S12 + D B^2) = 0.271012
+  input_file = "test/1D_hom_slab_2cm_full_spn/1D_hom_2g_zeroflux_fsp1.prm";
+  test_keff_problem(input_file, 0.271012);
+
   //
   //-----------------------------------------------------------------//
   // TEST 1D_hom_slab_10cm
