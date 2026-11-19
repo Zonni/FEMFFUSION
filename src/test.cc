@@ -117,6 +117,16 @@ int run_tests ()
 
   //
   //-----------------------------------------------------------------//
+  // TEST 1D_hom_slab_2cm_full_spn with albedo faces
+  // Full SP1 with J.n = alpha phi / 2 on each face, alpha = 0.5 on the left
+  // face (code 3) and 5.0 on the right face (code 4): phi = cos(B x) +
+  // alpha_L/(2 D B) sin(B x), D = 1/3, B the smallest root of the right face
+  // condition, and k = nuSf/(Sa + D B^2) = 0.549920
+  input_file = "test/1D_hom_slab_2cm_full_spn/1D_hom_albedo_fsp1.prm";
+  test_keff_problem(input_file, 0.549920);
+
+  //
+  //-----------------------------------------------------------------//
   // TEST 1D_full_spn_assembly_average
   // Full SPN power and flux per cell of the input, with the cells refined.
   // One material: in every mode and every cell, the power must be
