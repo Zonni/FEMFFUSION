@@ -116,6 +116,14 @@ int run_tests ()
   input_file = "test/1D_spn_matrixfree_albedo/sp3_full_matrixfree.prm";
   test_keff_problem(input_file, 0.7862861, 1e-6);
 
+  // Faces 4 3: set 1 (2.0) on the left and set 0 (0.5) on the right, so
+  // that the set is not the boundary id (semi-analytic: 0.73426424)
+  input_file = "test/1D_spn_matrixfree_albedo/sp3_non_diagonal_swap.prm";
+  test_keff_problem(input_file, 0.7342642, 1e-6);
+
+  input_file = "test/1D_spn_matrixfree_albedo/sp3_full_matrixfree_swap.prm";
+  test_keff_problem(input_file, 0.7342642, 1e-6);
+
   // The same with SDP3
   input_file = "test/1D_spn_matrixfree_albedo/sdp3_full_allocated.prm";
   test_keff_problem(input_file, 0.7872701, 1e-6);
@@ -2507,8 +2515,8 @@ void test_power_evolution_spn (const std::string &input_file,
                 and prm.get_integer("FE_Degree") == 2,
     "Dimension or FE_Degree of " + input_file + " does not match the test");
 
-  // TimeNeutronSPN reads print_timefile and the time operator only from the
-  // command line: set them here and restore the values given there
+  // Set print_timefile and the time operator here through the command line
+  // and restore the values given there
   const unsigned int n_options = full_matrixfree_time ? 3 : 1;
   const std::string options[3] = { "-print_timefile", "-matrixfree_type_time",
                                    "-init_prec" };
