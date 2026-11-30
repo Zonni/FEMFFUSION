@@ -1167,7 +1167,7 @@ template <int dim>
                              + xs_amplitude * sin(2 * M_PI * frequency * sim_time);
     vib_pos[2 * direction + 1] = vib_pos_static[2 * direction + 1]
                                  + xs_amplitude * sin(2 * M_PI * frequency * sim_time);
-    cout << "   Assembly displacement:  "
+    std::cout << "   Assembly displacement:  "
          << round(xs_amplitude * sin(2 * M_PI * frequency * sim_time), 4)
          << " at time " << sim_time
          << " cm"
