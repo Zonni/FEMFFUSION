@@ -1,0 +1,23 @@
+Materials
+ 1    1 1 1 2
+
+
+XSecs 2 # N Defined Materials
+# MatNum sigma_tr  chi  nu_sigma_f  sigma_f  sigma_s(g->1)  sigma_s(g->2)
+# Fuel
+1   0.25   1.0   0.008   0.003   0.22   0.02
+    0.8    0.0   0.135   0.055   0.0    0.72
+# Reflector
+2   0.3    1.0   0.0     0.0     0.27   0.025
+    1.0    0.0   0.0     0.0     0.0    0.98
+
+# Information about neutron precursors
+Precursors 1
+#    beta    lambda
+1   0.0065    0.08
+
+Velocity
+1.0e+7  2.2e+5
+
+Decay_Spectrum
+1.0  0.0

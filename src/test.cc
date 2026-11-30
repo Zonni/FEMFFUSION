@@ -12,6 +12,7 @@
 #include "../include/femffusion.h"
 #include "../include/static_diffusion.h"
 #include "../include/static_spn.h"
+#include "../include/static_sdpn.h"
 #include "../include/static_full_spn.h"
 #include "../include/time_computation.h"
 #include "../include/time_computation_spn.h"
@@ -99,6 +100,46 @@ int run_tests ()
 
   input_file = "test/1D_hom_slab_10cm/1D_hom_vacuum.prm";
   test_keff_problem(input_file, 1.98917);
+
+  //
+  //-----------------------------------------------------------------//
+  // TEST 1D_spn_matrixfree_albedo
+  // SP3, 2 groups, faces in two Albedo sets (0.5 and 2.0): every
+  // Matrix_Free_Type must give the k of the allocated matrices.
+  // Semi-analytic solution of the same SP3 equations: 0.78628614
+  input_file = "test/1D_spn_matrixfree_albedo/sp3_full_allocated.prm";
+  test_keff_problem(input_file, 0.7862861, 1e-6);
+
+  input_file = "test/1D_spn_matrixfree_albedo/sp3_non_diagonal.prm";
+  test_keff_problem(input_file, 0.7862861, 1e-6);
+
+  input_file = "test/1D_spn_matrixfree_albedo/sp3_full_matrixfree.prm";
+  test_keff_problem(input_file, 0.7862861, 1e-6);
+
+  // Faces 4 3: set 1 (2.0) on the left and set 0 (0.5) on the right, so
+  // that the set is not the boundary id (semi-analytic: 0.73426424)
+  input_file = "test/1D_spn_matrixfree_albedo/sp3_non_diagonal_swap.prm";
+  test_keff_problem(input_file, 0.7342642, 1e-6);
+
+  input_file = "test/1D_spn_matrixfree_albedo/sp3_full_matrixfree_swap.prm";
+  test_keff_problem(input_file, 0.7342642, 1e-6);
+
+  // The same with SDP3
+  input_file = "test/1D_spn_matrixfree_albedo/sdp3_full_allocated.prm";
+  test_keff_problem(input_file, 0.7872701, 1e-6);
+
+  input_file = "test/1D_spn_matrixfree_albedo/sdp3_non_diagonal.prm";
+  test_keff_problem(input_file, 0.7872701, 1e-6);
+
+  input_file = "test/1D_spn_matrixfree_albedo/sdp3_full_matrixfree.prm";
+  test_keff_problem(input_file, 0.7872701, 1e-6);
+
+  // Diffusion, one factor per set and group (semi-analytic: 0.76382594)
+  input_file = "test/1D_spn_matrixfree_albedo/diff_full_allocated.prm";
+  test_keff_problem(input_file, 0.7638259, 1e-6);
+
+  input_file = "test/1D_spn_matrixfree_albedo/diff_full_matrixfree.prm";
+  test_keff_problem(input_file, 0.7638259, 1e-6);
 
   //
   //-----------------------------------------------------------------//
@@ -927,6 +968,19 @@ int run_tests ()
   //run_test_static_rom(input_file, 3);
    */
   // ---------------------------------------------------------------------//
+  // SPN transient with faces in two Albedo sets and no perturbation, the
+  // static problem with allocated matrices: the power stays 1 with the
+  // non_diagonal and the full_matrixfree time operators.
+  input_file = "test/1D_spn_matrixfree_albedo/sp3_time.prm";
+  test_power_evolution_spn(input_file, 1.0, 1e-8);
+  test_power_evolution_spn(input_file, 1.0, 1e-8, true);
+  // The same with a perturbation of the fuel: both time operators must give
+  // the same last power (a time step that keeps its initial guess gives 1)
+  input_file = "test/1D_spn_matrixfree_albedo/sp3_time_pert.prm";
+  test_power_evolution_spn(input_file, 0.8910061002, 1e-8);
+  test_power_evolution_spn(input_file, 0.8910061002, 1e-8, true);
+
+  // ---------------------------------------------------------------------//
   // SPN transients: the precursors of each step are updated with the flux of
   // that step. The flux stays flat, so SP1 gives the diffusion values (with
   // the flux of the previous step: 0.914383632059 and 0.914441783024).
@@ -1367,6 +1421,97 @@ void test_keff_problem (const std::string &input_file,
       else if (fe_degree == 5)
       {
         StaticSPN<3, 5> problem(prm, input_file, false, true);
+        calculated_keff = problem.eigenvalues[0];
+      }
+    }
+  }
+  /* ------------------------------------------------------ */
+  /* -----------------------   SDPN   --------------------- */
+  /* ------------------------------------------------------ */
+  else if (transport == "sdpn")
+  {
+    if (dim == 1)
+    {
+      if (fe_degree == 1)
+      {
+        StaticSDPN<1, 1> problem(prm, input_file, false, true);
+        calculated_keff = problem.eigenvalues[0];
+      }
+      else if (fe_degree == 2)
+      {
+        StaticSDPN<1, 2> problem(prm, input_file, false, true);
+        calculated_keff = problem.eigenvalues[0];
+      }
+      else if (fe_degree == 3)
+      {
+        StaticSDPN<1, 3> problem(prm, input_file, false, true);
+        calculated_keff = problem.eigenvalues[0];
+      }
+      else if (fe_degree == 4)
+      {
+        StaticSDPN<1, 4> problem(prm, input_file, false, true);
+        calculated_keff = problem.eigenvalues[0];
+      }
+      else if (fe_degree == 5)
+      {
+        StaticSDPN<1, 5> problem(prm, input_file, false, true);
+        calculated_keff = problem.eigenvalues[0];
+      }
+    }
+    else if (dim == 2)
+    {
+      if (fe_degree == 1)
+      {
+        StaticSDPN<2, 1> problem(prm, input_file, false, true);
+        calculated_keff = problem.eigenvalues[0];
+      }
+      else if (fe_degree == 2)
+      {
+        StaticSDPN<2, 2> problem(prm, input_file, false, true);
+        calculated_keff = problem.eigenvalues[0];
+      }
+      else if (fe_degree == 3)
+      {
+        StaticSDPN<2, 3> problem(prm, input_file, false, true);
+        calculated_keff = problem.eigenvalues[0];
+      }
+      else if (fe_degree == 4)
+      {
+        StaticSDPN<2, 4> problem(prm, input_file, false, true);
+        calculated_keff = problem.eigenvalues[0];
+      }
+      else if (fe_degree == 5)
+      {
+        StaticSDPN<2, 5> problem(prm, input_file, false, true);
+        calculated_keff = problem.eigenvalues[0];
+      }
+    }
+    else if (dim == 3)
+    {
+      if (fe_degree == 1)
+      {
+        StaticSDPN<3, 1> problem(prm, input_file, false, true);
+        calculated_keff = problem.eigenvalues[0];
+      }
+      else if (fe_degree == 2)
+      {
+        StaticSDPN<3, 2> problem(prm, input_file, false, true);
+        calculated_keff = problem.eigenvalues[0];
+      }
+      else if (fe_degree == 3)
+      {
+        StaticSDPN<3, 3> problem(prm, input_file, false, true);
+        calculated_keff = problem.eigenvalues[0];
+      }
+      else if (fe_degree == 4)
+      {
+        StaticSDPN<3, 4> problem(prm, input_file, false, true);
+        calculated_keff = problem.eigenvalues[0];
+
+      }
+      else if (fe_degree == 5)
+      {
+        StaticSDPN<3, 5> problem(prm, input_file, false, true);
         calculated_keff = problem.eigenvalues[0];
       }
     }
@@ -2350,13 +2495,17 @@ void run_tests_utils ()
 
 /**
  * @brief Run a 1D SPN time dependent problem (FE_Degree 2) and check the last
- * power.
+ * power. With full_matrixfree_time, the time steps use the full_matrixfree
+ * time operator and the diagonal preconditioner.
  */
 void test_power_evolution_spn (const std::string &input_file,
   const double ref_power,
-  const double tol)
+  const double tol,
+  const bool full_matrixfree_time)
 {
-  std::cout << "Trans SPN ... " << input_file << " " << std::flush;
+  std::cout << "Trans SPN ... " << input_file
+            << (full_matrixfree_time ? " (full_matrixfree) " : " ")
+            << std::flush;
   ParameterHandler prm;
   prm_declare_entries(prm);
   AssertRelease(fexists(input_file),
@@ -2366,25 +2515,34 @@ void test_power_evolution_spn (const std::string &input_file,
                 and prm.get_integer("FE_Degree") == 2,
     "Dimension or FE_Degree of " + input_file + " does not match the test");
 
-  // TimeNeutronSPN reads print_timefile only from the command line:
-  // set it to false here and restore a value given there
-  std::string print_timefile = "";
-  get_string_from_options("-print_timefile", print_timefile);
-  PetscErrorCode ierr = PetscOptionsSetValue(NULL, "-print_timefile",
-    "false");
-  AssertRelease(ierr == 0, "Error setting -print_timefile");
+  // Set print_timefile and the time operator here through the command line
+  // and restore the values given there
+  const unsigned int n_options = full_matrixfree_time ? 3 : 1;
+  const std::string options[3] = { "-print_timefile", "-matrixfree_type_time",
+                                   "-init_prec" };
+  const std::string values[3] = { "false", "full_matrixfree", "diagonal" };
+  std::vector<std::string> given(n_options, "");
+  PetscErrorCode ierr;
+  for (unsigned int i = 0; i < n_options; ++i)
+  {
+    get_string_from_options(options[i], given[i]);
+    ierr = PetscOptionsSetValue(NULL, options[i].c_str(), values[i].c_str());
+    AssertRelease(ierr == 0, "Error setting " + options[i]);
+  }
   double last_power;
   {
     StaticSPN<1, 2> static_prob(prm, input_file, false, true);
     TimeNeutronSPN<1, 2> time_pro(prm, static_prob, false, true);
     last_power = time_pro.power_vector.back();
   }
-  if (print_timefile.empty())
-    ierr = PetscOptionsClearValue(NULL, "-print_timefile");
-  else
-    ierr = PetscOptionsSetValue(NULL, "-print_timefile",
-      print_timefile.c_str());
-  AssertRelease(ierr == 0, "Error restoring -print_timefile");
+  for (unsigned int i = 0; i < n_options; ++i)
+  {
+    if (given[i].empty())
+      ierr = PetscOptionsClearValue(NULL, options[i].c_str());
+    else
+      ierr = PetscOptionsSetValue(NULL, options[i].c_str(), given[i].c_str());
+    AssertRelease(ierr == 0, "Error restoring " + options[i]);
+  }
 
   std::ostringstream message;
   message << std::setprecision(12) << "  Error solving test " << input_file
