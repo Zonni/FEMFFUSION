@@ -54,6 +54,8 @@ template <int dim, int n_fe_degree>
   {
     verbose_cout << "Start of the program " << std::endl;
     AssertRelease(n_fe_degree > 0, "FE cannot be 0");
+    AssertRelease(n_moments <= max_n,
+      "N_SPN > 3 is not implemented for Full_SPN");
 
     // General Options
     n_eigenvalues = prm.get_integer("N_Eigenvalues");
