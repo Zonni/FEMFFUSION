@@ -85,6 +85,19 @@ int run_tests ()
   input_file = "test/1D_hom_slab_2cm_full_spn/1D_hom_zerocurrent_fsp1.prm";
   test_keff_problem(input_file, 2.5);
 
+  // Full SP1 with J.n = alpha phi / 2 on each face, alpha = 0.5 on the left
+  // face (code 3) and 5.0 on the right face (code 4): phi = cos(B x) +
+  // alpha_L/(2 D B) sin(B x), D = 1/3, B the smallest root of the right face
+  // condition, and k = nuSf/(Sa + D B^2) = 0.549920
+  input_file = "test/1D_hom_slab_2cm_full_spn/1D_hom_albedo_fsp1.prm";
+  test_keff_problem(input_file, 0.549920);
+
+  // Code 4 on both faces with the same factors: each face takes the factor
+  // of its code, 5.0, not the factor at its face index. The flux is
+  // cos(B (x - 1)) with D B tan(B) = alpha/2, and k = 0.336919
+  input_file = "test/1D_hom_slab_2cm_full_spn/1D_hom_albedo_4_4_fsp1.prm";
+  test_keff_problem(input_file, 0.336919);
+
   input_file = "test/1D_hom_slab_2cm_full_spn/1D_hom_zerocurrent_fsp3.prm";
   test_keff_problem(input_file, 2.5);
 
