@@ -88,6 +88,31 @@ int run_tests ()
   input_file = "test/1D_hom_slab_2cm_full_spn/1D_hom_zerocurrent_fsp3.prm";
   test_keff_problem(input_file, 2.5);
 
+  // Zero flux on both faces. Full SP1 must give the diffusion values of
+  // test/1D_hom_slab_2cm, k = nuSf/(Sa + D B^2), D = 1/3: B = pi/2 for the
+  // first mode, 0.271012, and B = pi for the second, 0.0737492. Constrained
+  // rows must add no eigenvalue above them
+  input_file = "test/1D_hom_slab_2cm_full_spn/1D_hom_zeroflux_fsp1.prm";
+  out_file = "test/1D_hom_slab_2cm_full_spn/1D_hom_zeroflux_fsp1.out";
+  test_keff_problem(input_file, 0.271012);
+  std::vector<double> eig_zeroflux(
+      { 0.271012, 0.0737492 });
+  chek_output_vector(out_file, "The Eigenvalues are:", eig_zeroflux, 2, 2e-5);
+  // The flux of both modes must be zero on the faces
+  test_full_spn_zero_flux_faces(input_file);
+
+  // Full SP3 with phi_0 = phi_2 = 0 on both faces: phi_0, phi_2 ~ sin(pi x/2)
+  // and phi_1, phi_3 ~ cos(pi x/2) solve the P3 equations with k = 0.364217
+  input_file = "test/1D_hom_slab_2cm_full_spn/1D_hom_zeroflux_fsp3.prm";
+  test_keff_problem(input_file, 0.364217);
+  test_full_spn_zero_flux_faces(input_file);
+
+  // Full SP1, 2 groups of test/1D_hom_slab_2g_2cm, zero flux in both groups:
+  // k = (nuSf1 + nuSf2 S12/(Sa2 + D B^2))/(Sa1 + S12 + D B^2) = 0.271012
+  input_file = "test/1D_hom_slab_2cm_full_spn/1D_hom_2g_zeroflux_fsp1.prm";
+  test_keff_problem(input_file, 0.271012);
+  test_full_spn_zero_flux_faces(input_file);
+
   //
   //-----------------------------------------------------------------//
   // TEST 1D_hom_slab_10cm
@@ -2391,6 +2416,107 @@ void test_power_evolution_spn (const std::string &input_file,
           << '\n' << "  Last power:  " << last_power << " and it should be "
           << ref_power << '.';
   AssertRelease(is_similar(last_power, ref_power, tol), message.str());
+  std::cout << " Passed!" << std::endl;
+}
+
+/**
+ *  @brief Test the zero-flux faces of a static 1D Full SPN problem through the
+ *  .vtk output of the run of input_file just made (Output_Flag true): in every
+ *  mode and group, the nodal flux phi_g<g>_eig_<m> at a face with boundary
+ *  condition 0 must be at most tol times the largest absolute flux of the mode
+ *  in any group. The .vtk file is removed after it is read, so that every call
+ *  needs a new run.
+ */
+void test_full_spn_zero_flux_faces (const std::string &input_file,
+  const double tol)
+{
+  std::cout << "Full SPN zero-flux faces... " << input_file << std::flush;
+
+  ParameterHandler prm;
+  prm_declare_entries(prm);
+  AssertRelease(fexists(input_file),
+    "ERROR!: Input File .prm Does NOT exist\n Use -f input_file.prm  option");
+  prm.parse_input(input_file);
+  std::string transport = prm.get("Transport_Appr");
+  lower_case(transport);
+  AssertRelease(prm.get_integer("Dimension") == 1 and transport == "full_spn"
+                and prm.get_bool("Output_Flag"),
+    "The test needs a 1D Full_SPN input with Output_Flag true: " + input_file);
+
+  std::vector<unsigned int> bcs;
+  std::istringstream bc_stream(prm.get("Boundary_Conditions"));
+  unsigned int code;
+  while (bc_stream >> code)
+    bcs.push_back(code);
+  AssertRelease(bcs.size() == 2 and (bcs[0] == 0 or bcs[1] == 0),
+    "The test needs a face with boundary condition 0: " + input_file);
+
+  // x of every point; the left face (0) has the smallest, the right face (1)
+  // the largest
+  const std::string vtk_file = prm.get("Output_Filename") + ".vtk";
+  std::ifstream points_input(vtk_file.c_str(), std::ios::in);
+  std::string word;
+  while (points_input >> word and word != "POINTS")
+    continue;
+  unsigned int n_points = 0;
+  points_input >> n_points >> word;
+  std::vector<double> x(n_points);
+  double y, z;
+  for (unsigned int i = 0; i < n_points; i++)
+    points_input >> x[i] >> y >> z;
+  AssertRelease(not points_input.fail() and n_points > 1,
+    "Points not found in " + vtk_file);
+  double x_face[2] = { x[0], x[0] };
+  for (unsigned int i = 0; i < n_points; i++)
+  {
+    x_face[0] = std::min(x_face[0], x[i]);
+    x_face[1] = std::max(x_face[1], x[i]);
+  }
+
+  const unsigned int n_eigenvalues = prm.get_integer("N_Eigenvalues");
+  for (unsigned int eig = 1; eig <= n_eigenvalues; eig++)
+  {
+    // Nodal flux of every group in the mode, and its largest absolute value
+    std::vector<std::vector<double> > phi;
+    double max_phi = 0.0;
+    for (unsigned int g = 1;; g++)
+    {
+      const std::string name = "phi_g" + num_to_str(g) + "_eig_"
+                               + num_to_str(eig);
+      std::ifstream input(vtk_file.c_str(), std::ios::in);
+      std::string line;
+      while (getline(input, line) and line != "SCALARS " + name + " double 1")
+        continue;
+      if (not input)
+      {
+        AssertRelease(g > 1, "Field " + name + " not found in " + vtk_file);
+        break;
+      }
+      getline(input, line); // LOOKUP_TABLE default
+      phi.push_back(std::vector<double>(n_points));
+      for (unsigned int i = 0; i < n_points; i++)
+      {
+        input >> phi.back()[i];
+        max_phi = std::max(max_phi, std::abs(phi.back()[i]));
+      }
+      AssertRelease(not input.fail(),
+        "Field " + name + " of " + vtk_file + " is too short");
+    }
+    AssertRelease(max_phi > 0.0, "Zero flux in " + vtk_file);
+
+    for (unsigned int g = 0; g < phi.size(); g++)
+      for (unsigned int f = 0; f < 2; f++)
+        for (unsigned int i = 0; i < n_points; i++)
+          if (bcs[f] == 0 and x[i] == x_face[f])
+            AssertRelease(std::abs(phi[g][i]) <= tol * max_phi,
+              "  Error solving test " + input_file + '\n' + "  Mode "
+              + num_to_str(eig) + ", group " + num_to_str(g + 1) + ": flux "
+              + num_to_str(phi[g][i]) + " at the zero-flux face x = "
+              + num_to_str(x[i]) + " and it should be 0 (largest flux of the "
+              + "mode " + num_to_str(max_phi) + ").");
+  }
+  std::remove(vtk_file.c_str());
+
   std::cout << " Passed!" << std::endl;
 }
 
