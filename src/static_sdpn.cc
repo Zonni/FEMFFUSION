@@ -323,6 +323,22 @@ template <int dim, int n_fe_degree>
     else
       AssertRelease(false, "Unrecognized geo_type: " + geo_type);
 
+    // Albedo_Factors must hold every value that the largest Albedo code reads
+    unsigned int max_bc = 0;
+    for (unsigned int c = 0; c < boundary_conditions.size(); c++)
+      if (boundary_conditions[c] > max_bc)
+        max_bc = boundary_conditions[c];
+    if (max_bc >= 3)
+    {
+      const unsigned int n_albedo = albedo_factors.size();
+      const unsigned int n_needed = max_bc - 2;
+      AssertRelease(n_albedo >= n_needed,
+        "Albedo_Factors is too short for Boundary_Conditions code "
+        + num_to_str(max_bc) + ": needed " + num_to_str(n_needed) + ", given "
+        + num_to_str(n_albedo)
+        + " (one value per set, code 3 is set 0)");
+    }
+
     // ---------------------------------------------------------------------------------
     // Bars
     type_perturbation = prm.get("Type_Perturbation");
@@ -709,15 +725,13 @@ template <int dim, int n_fe_degree>
     std::vector<std::vector<double> > sdpn_u_to_phi_coeff = get_sdpn_u_to_phi_coeff(
       sdpn_type, n_moments);
 
-    std::cout << "n_moments " << n_moments << std::endl;
-    print_vector(sdpn_u_to_phi_coeff[0]);
     materials.make_critical(eigenvalues[0]);
 
     // Create Folder if Does not exist
     std::size_t pos = out_file.find_last_of('/');
     std::string folderPath = (pos != std::string::npos) ? out_file.substr(0, pos) : "";
-    if (!std::filesystem::exists(folderPath))
-        std::filesystem::create_directory(folderPath);
+    if (!folderPath.empty() && !std::filesystem::exists(folderPath))
+        std::filesystem::create_directories(folderPath);
     // Erase the content of output file
     std::ofstream out(out_file.c_str(), std::ios::out);
 

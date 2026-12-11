@@ -50,6 +50,7 @@ template <int dim, int n_fe_degree, typename number>
     constraints = NULL;
 
     boundary_conditions = NULL;
+    albedo_factors = NULL;
     bc_coeff = 0.0;
 
     zero_matrix = false;
@@ -136,6 +137,7 @@ template <int dim, int n_fe_degree, typename number>
     const std::vector<unsigned int> &_materials,
     const Vector<double> &_alpha,
     const std::vector<unsigned int> &_boundary_conditions,
+    const std::vector<double> &_albedo_factors,
     const double &_bc_coeff,
     const bool _listen_to_material_id)
 
@@ -149,6 +151,7 @@ template <int dim, int n_fe_degree, typename number>
 
     // Boundary
     boundary_conditions = &_boundary_conditions;
+    albedo_factors = &_albedo_factors;
     bc_coeff = _bc_coeff;
 
     for (unsigned int bc = 0; bc < boundary_conditions->size(); bc++)
@@ -208,7 +211,7 @@ template <int dim, int n_fe_degree, typename number>
       fe_eval.read_dof_values(src);
 
       // Compute only unit cell values  (not gradients or hessians)
-      fe_eval.evaluate(true, false, false);
+      fe_eval.evaluate(EvaluationFlags::values | EvaluationFlags::gradients);
 
       // Jacobi transformation:
       //  alpha * values(in real space) * JxW
@@ -219,7 +222,7 @@ template <int dim, int n_fe_degree, typename number>
 
       // Summation over all quadrature points in the cell.
       // Only integrate the values, not the gradients
-      fe_eval.integrate(true, false);
+      fe_eval.integrate(EvaluationFlags::values);
 
       // Distribute the local values in the global vector
       fe_eval.distribute_local_to_global(dst);
@@ -286,7 +289,7 @@ template <int dim, int n_fe_degree, typename number>
         fe_eval.read_dof_values(src);
 
         // Compute only unit cell values  (not gradients or hessians)
-        fe_eval.evaluate(true, false, false);
+        fe_eval.evaluate(EvaluationFlags::values | EvaluationFlags::gradients);
 
         // Jacobi transformation:
         //  alpha * values(in real space) * JxW
@@ -297,7 +300,7 @@ template <int dim, int n_fe_degree, typename number>
 
         // Summation over all quadrature points in the cell.
         // Only integrate the values, not the gradients
-        fe_eval.integrate(true, false);
+        fe_eval.integrate(EvaluationFlags::values);
 
         // Distribute the local values in the global vector
         fe_eval.distribute_local_to_global(dst);
@@ -339,8 +342,9 @@ template <int dim, int n_fe_degree, typename number>
           albedo_factor = (bc_coeff);
           break;
 
-        default: // Custom Albedo BC
-          albedo_factor = (bc_coeff) * 100.0;
+        default: // Custom Albedo BC: set code - 3 of Albedo_Factors
+          albedo_factor = (bc_coeff)
+                          * (*albedo_factors)[(*boundary_conditions)[boundary_id] - 3];
           break;
       }
 
@@ -348,7 +352,7 @@ template <int dim, int n_fe_degree, typename number>
       face_eval.reinit(face);
 
       // Compute only unit cell values not gradients
-      face_eval.gather_evaluate(src, true, false);
+      face_eval.gather_evaluate(src, EvaluationFlags::values);
 
       // Jacobi transformation:
       //  alpha * values(in real space) * JxW
@@ -694,6 +698,7 @@ template <int dim, int n_fe_degree, typename number>
 
     alpha_modes = false;
     bc_factor = 0.5;
+    albedo_per_set = false;
 
     inverse_diagonal = 0;
     apply_on_row_index = 0;
@@ -753,7 +758,8 @@ template <int dim, int n_fe_degree, typename number>
     const std::vector<unsigned int> &_boundary_conditions,
     const std::vector<double> &_albedo_factors,
     const bool _alpha_modes,
-    const double _bc_factor)
+    const double _bc_factor,
+    const bool _albedo_per_set)
 
   {
     // Easy access to problem structures
@@ -768,6 +774,7 @@ template <int dim, int n_fe_degree, typename number>
     boundary_conditions = &_boundary_conditions;
     albedo_factors = &_albedo_factors;
     bc_factor = _bc_factor;
+    albedo_per_set = _albedo_per_set;
 
     for (unsigned int bc = 0; bc < boundary_conditions->size(); bc++)
       if ((*boundary_conditions)[bc] > 1)
@@ -834,13 +841,13 @@ template <int dim, int n_fe_degree, typename number>
           fe_eval.submit_dof_value(VectorizedArray<number>(), j);
         fe_eval.submit_dof_value(make_vectorized_array<number>(1.), i);
 
-        fe_eval.evaluate(true, true);
+        fe_eval.evaluate(EvaluationFlags::values | EvaluationFlags::gradients);
         for (unsigned int q = 0; q < fe_eval.n_q_points; ++q)
         {
           fe_eval.submit_value(sigma_va * fe_eval.get_value(q), q);
           fe_eval.submit_gradient(D_va * fe_eval.get_gradient(q), q);
         }
-        fe_eval.integrate(true, true);
+        fe_eval.integrate(EvaluationFlags::values | EvaluationFlags::gradients);
         diagonal[i] = fe_eval.get_dof_value(i);
       }
       for (unsigned int i = 0; i < fe_eval.dofs_per_cell; ++i)
@@ -889,7 +896,7 @@ template <int dim, int n_fe_degree, typename number>
       fe_eval.read_dof_values(src);
 
       // Compute only unit cell values and gradients (not hessians)
-      fe_eval.evaluate(true, true, false);
+      fe_eval.evaluate(EvaluationFlags::values | EvaluationFlags::gradients);
 
       // Jacobi transformation:
       //  alpha * values(in real space) * JxW
@@ -903,7 +910,7 @@ template <int dim, int n_fe_degree, typename number>
 
       // Summation over all quadrature points in the cell.
       // Only integrate the values and gradients
-      fe_eval.integrate(true, true);
+      fe_eval.integrate(EvaluationFlags::values | EvaluationFlags::gradients);
 
       // Distribute the local values in the global vector
       fe_eval.distribute_local_to_global(dst);
@@ -950,7 +957,7 @@ template <int dim, int n_fe_degree, typename number>
       fe_eval.read_dof_values(src);
 
       // Compute only unit cell values and gradients (not hessians)
-      fe_eval.evaluate(true, true, false);
+      fe_eval.evaluate(EvaluationFlags::values | EvaluationFlags::gradients);
 
       // Jacobi transformation:
       //  alpha * values(in real space) * JxW
@@ -964,7 +971,7 @@ template <int dim, int n_fe_degree, typename number>
 
       // Summation over all quadrature points in the cell.
       // Only integrate the values and gradients
-      fe_eval.integrate(true, true);
+      fe_eval.integrate(EvaluationFlags::values | EvaluationFlags::gradients);
 
       // Distribute the local values in the global vector
       fe_eval.distribute_local_to_global(dst);
@@ -1005,6 +1012,12 @@ template <int dim, int n_fe_degree, typename number>
           break;
 
         default: // Custom Albedo BC
+          if (albedo_per_set) // SPN, SDPN: set code - 3, times the face coefficient
+          {
+            albedo_factor = bc_factor
+                            * (*albedo_factors)[(*boundary_conditions)[boundary_id] - 3];
+            break;
+          }
           albedo_factor =
                           (*albedo_factors)[((*boundary_conditions)[boundary_id] - 3)
                                             * materials->get_n_groups()
@@ -1016,7 +1029,7 @@ template <int dim, int n_fe_degree, typename number>
       face_eval.reinit(face);
 
       // Compute only unit cell values not gradients
-      face_eval.gather_evaluate(src, true, false);
+      face_eval.gather_evaluate(src, EvaluationFlags::values);
 
       // Jacobi transformation:
       //  alpha * values(in real space) * JxW

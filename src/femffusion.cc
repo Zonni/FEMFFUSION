@@ -22,6 +22,7 @@
 #include "../include/rom/rom_kinetics.h"
 #include "../include/rom/rom_static.h"
 
+#include <cstdlib>
 #include <omp.h>
 
 /**
@@ -60,7 +61,7 @@ void prm_declare_entries (ParameterHandler &prm)
   // Other Transport approximations
   prm.declare_entry("Transport_Appr", "Diffusion",
     Patterns::Selection("Diffusion | SPN | Full_SPN | SDPN"),
-    "Transport Approximation used (Diffusion | SPN | SDPN)");
+    "Transport Approximation used (Diffusion | SPN | Full_SPN | SDPN)");
   prm.declare_entry("SPDN_Type", "Damian", Patterns::Selection("Damian | Nazari"),
     "SDPN Type (Damian | Nazari)");
   prm.declare_entry("N_SPN", "3", Patterns::Integer(1, 7),
@@ -74,7 +75,7 @@ void prm_declare_entries (ParameterHandler &prm)
   prm.declare_entry("Mesh_Filename", "no.msh", Patterns::FileName(),
     ".msh File where it is the 2d mesh.");
   prm.declare_entry("Geometry_Filename", "", Patterns::FileName(),
-    ".xml File where it is declared the mesh in dream way");
+    ".xml File where it is declared the mesh in a dream way");
   prm.declare_entry("Mesh_Size", "", Patterns::Anything(),
     "Number of cells per dimension");
   prm.declare_entry("Cell_Pitch_x", " ", Patterns::Anything(),
@@ -90,14 +91,25 @@ void prm_declare_entries (ParameterHandler &prm)
       " Set a matrix where, 0 means no materials, 1 nuclear fuel and 2 reflector");
   prm.declare_entry("Boundary_Conditions", "", Patterns::Anything(),
     "(LEFT, RIGHT, TOP, BOTTOM, FRONT, BACK ) \n"
-      "(0  ZeroFlow) (1  Symmetry) (2 Albedo) (3 Vacuum)");
+      "(0 Zero flux) (1 Zero current, symmetry) (2 Vacuum, Marshak)\n"
+      " (>= 3 Albedo, set code - 3 of Albedo_Factors)");
   prm.declare_entry("Albedo_Factors", "", Patterns::Anything(),
-    "Set Albedo Factor, beta, defining the BC as,  vec{n} D nabla phi = beta phi");
+    "Albedo factors alpha for faces with Boundary_Conditions code >= 3, as used\n"
+      " by Diffusion (other approximations are not described here): one value per\n"
+      " energy group in each set (code 3 is set 0), and the face condition\n"
+      " -D n.grad(phi_g) = alpha phi_g (alpha = 0.5: code 2 vacuum)");
   prm.declare_entry("Triangulation_Filename", "", Patterns::Anything(),
     "Filename where the triangulation is saved/loaded the output");
   prm.declare_entry("Refinement_Model", "local", Patterns::Anything(),
     "Refinement model for the Composed geometry case, available options are\n"
       "Local | Uniform");
+
+  // Static
+  prm.declare_entry("Spatial_Modes", "lambda",
+    Patterns::Selection("lambda | alpha | gamma"),
+    "Type of modes equation: lambda or alpha");
+  prm.declare_entry("PseudoStatic", "false", Patterns::Bool(),
+    "True/false - Make a pseudostatic calculation"); // Static  - Move - Static
 
   // Output
   prm.declare_entry("Output_Filename", "out", Patterns::FileName(),
@@ -121,12 +133,6 @@ void prm_declare_entries (ParameterHandler &prm)
     "Delta time iteration");
   prm.declare_entry("Time_End", "0.0", Patterns::Double(),
     "Final time of computation");
-
-  // Save Static Calculation
-  prm.declare_entry("Save_Static", "false", Patterns::Bool(),
-    "Save_Static");
-  prm.declare_entry("STA_Filename", "none.sta", Patterns::FileName(),
-    "Load Steady state calculation from a previous one.");
 
   // Solver Options
   prm.declare_entry("Renumbering", "Reversed_Cuthill_McKee",
@@ -168,7 +174,7 @@ void prm_declare_entries (ParameterHandler &prm)
   prm.declare_entry("PREC_Filename", "none", Patterns::FileName(),
     "Filename where it is stored the precursors data");
 
-  // Noise Calculation
+  // Frequency Domain Noise Calculation
   prm.declare_entry("Noise_Calculation", "false", Patterns::Bool(),
     "True/false - Activate Noise Calculation");
   prm.declare_entry("DS_Filename", "", Patterns::FileName(),
@@ -182,10 +188,14 @@ void prm_declare_entries (ParameterHandler &prm)
     " Type of the perturbation (Cell_Wise or Borders)");
   prm.declare_entry("PC_Noise", "gauss_seidel", Patterns::Anything(),
     "Preconditioner used for the noise complex linear system solver");
-  prm.declare_entry("KSP_Noise_Tolerance", "1e-8", Patterns::Double(),
-    "Relative tolerance of the noise complex linear system solver");
+  prm.declare_entry("KSP_Noise_Tolerance", "1e-14", Patterns::Double(),
+    "Absolute residual tolerance of the noise complex linear system solver");
 
-  // Time Step
+  // Time Domain Variables
+  prm.declare_entry("Distributed_Time_Scheme", "Implicit-Exponential",
+    Patterns::Selection(
+      "Implicit-Exponential | Semi-Implicit-Exponential | Semi-Implicit-Euler"),
+    "Time Scheme used to solve the distributed time equation");
   prm.declare_entry("Time_Delta", "0.01", Patterns::Double(),
     "Delta time of the iteration");
   prm.declare_entry("Time_Delta_Updating", "0.0", Patterns::Double(),
@@ -200,17 +210,18 @@ void prm_declare_entries (ParameterHandler &prm)
     "Time Preconditioner defined fixed | good-broyden | bad-broyden");
   prm.declare_entry("Initial_Time_Preconditioner", "gs-cgilu",
     Patterns::Selection("gs-cgilu | gs-ilu | diagonal"),
-    "Time Preconditioner defined fixed | good-broyden | bad-broyden");
+    "Initial_Time_Preconditioner defined gs-cgilu | gs-ilu | diagonal");
   prm.declare_entry("Print_Time_Dependent_Data", "false", Patterns::Bool(),
     "True/ false - Print Radial Output data each time step");
 
-  // Time Variables
+  // Perturbations
   prm.declare_entry("Frequency", "1.0", Patterns::Double(),
     "Frequency of the vibration in Hz");
   prm.declare_entry("Amplitude", "0.0", Patterns::Double(),
-    "Amplitude instability in %");
+    "Amplitude of the Mechanical_Vibration displacement, an absolute amount in cm");
   prm.declare_entry("Amplitudes", "", Patterns::Anything(),
-    "Amplitude instabilities in %");
+    "Amplitudes of the Sinus perturbation with XS_Name all and of Noise_7g,"
+      " absolute amounts in 1/cm");
   prm.declare_entry("Out_Phase", "3.141592653589793", Patterns::Double(),
     "Phase for the out of phase");
   prm.declare_entry("Slope_Up", "0.0", Patterns::Anything(),
@@ -221,50 +232,32 @@ void prm_declare_entries (ParameterHandler &prm)
     "Cut Time for the ramp perturbation");
   prm.declare_entry("Material_Changing", "", Patterns::Anything(),
     "Material where the instability is inserted");
-//  prm.declare_entry("Material_Changing_1", "0", Patterns::Integer(),
-//    "Second Material where the instability is inserted");
+  //  prm.declare_entry("Material_Changing_1", "0", Patterns::Integer(),
+  //    "Second Material where the instability is inserted");
   prm.declare_entry("Group_Changing", "0", Patterns::Integer(),
-    "Second Material where the instability is inserted");
+    "Energy group perturbed (1-based); 0 perturbs all groups");
   prm.declare_entry("XS_Name", "Sigma_f", Patterns::Anything(),
     "Cross Section where the Sigma_f/Sigma_a...");
-
-  prm.declare_entry("Distributed_Time_Scheme", "Implicit-Exponential",
-    Patterns::Selection(
-      "Implicit-Exponential | Semi-Implicit-Exponential | Semi-Implicit-Euler"),
-    "Time Scheme used to solve the distributed time equation");
   prm.declare_entry("Type_Perturbation", "None",
     Patterns::Selection(
       "Flux_Distributed | Single_Material | Out_Of_Phase | Ramp_Two_Mats | Step_Change_Material "
         "| Rods | AECL | Mechanical_Vibration | Read_XS_File | Read_XML_File | C5G7-TD1.1 | Random_XS| None"),
     "Distribution of the instability: Flux_Distributed or Single_Material");
   prm.declare_entry("Perturbation_Function", "Constant",
-    Patterns::Selection("Constant | Ramp | Sinus | Ramp_hex | Noise_7g "),
+    Patterns::Selection("Constant | Ramp | Sinus | Ramp_hex | Noise_7g | 1D_UOX_FA"),
     "Type of instability Constant, Ramp, Sinus, Ramp_hex or Noise_7g");
-  prm.declare_entry("Spatial_Modes", "lambda",
-    Patterns::Selection("lambda | alpha | gamma"),
-    "Type of modes equation: lambda or alpha");
   prm.declare_entry("Bar_Filename", "no.bar", Patterns::FileName(),
     "Filename where it is defined the movement of the Rods");
   prm.declare_entry("Rod_Cusping_Method", "volhom",
     Patterns::Selection("volhom | fluxwei "),
     "Rod cusping method: volhom or fluxwei");
-
-  prm.declare_entry("Save_Time", "false", Patterns::Bool(),
-    "# True/false - Activate Save_Time");
-  prm.declare_entry("Load_Time", "false", Patterns::Bool(),
-    "# True/false - Activate Load_Time");
-  prm.declare_entry("Reinit_File", "nofile", Patterns::FileName(),
-    "# Filename where the reinit is saved/loaded");
-
-  // Perturbations
+  // Perturbations -- More
   prm.declare_entry("Vibrating_Material", "0", Patterns::Integer(),
     "Material of the  assembly that is vibrating");
   prm.declare_entry("Static_Position", "", Patterns::Anything(),
     "Static position of the assembly that is vibrating (x_left x_right y_left y_right)");
   prm.declare_entry("Direction", "0", Patterns::Integer(),
     "Direction of the vibration (x=0, y=1, z=2)");
-  prm.declare_entry("PseudoStatic", "false", Patterns::Bool(),
-    "True/false - Make a pseudostatic calculation");
   prm.declare_entry("Read_XS_Filename", " ",
     Patterns::FileName(Patterns::FileName::FileType::input),
     "Filename where the XS of the read_xs_file perturbation.");
@@ -272,7 +265,21 @@ void prm_declare_entries (ParameterHandler &prm)
     Patterns::FileName(Patterns::FileName::FileType::input),
     "Filename where the XS of the read_xml_file perturbation.");
   prm.declare_entry("XS_Perturbation_Fraction", "0.0", Patterns::Double(),
-    "True/false - Make a pseudostatic calculation");
+    "ROM_Static: fraction f; each perturbed cross section x is sampled in\n"
+      " [(1 - f) x, (1 + f) x] (IHS_XS snapshots and the N_Test random tests)");
+
+  // Save/Load Time dependent Calculations
+  prm.declare_entry("Save_Time", "false", Patterns::Bool(),
+    "# True/false - Activate Save_Time");
+  prm.declare_entry("Load_Time", "false", Patterns::Bool(),
+    "# True/false - Activate Load_Time");
+  prm.declare_entry("Reinit_File", "nofile", Patterns::FileName(),
+    "# Filename where the reinit is saved/loaded");
+  // Save Static Calculation
+  prm.declare_entry("Save_Static", "false", Patterns::Bool(),
+    "Save_Static");
+  prm.declare_entry("STA_Filename", "none.sta", Patterns::FileName(),
+    "Load Steady state calculation from a previous one.");
 
   // ROM variables
   prm.declare_entry("ROM_Static", "false", Patterns::Bool(),
@@ -296,10 +303,15 @@ void prm_declare_entries (ParameterHandler &prm)
   prm.declare_entry("ROM_Group_Wise", "Monolithic",
     Patterns::Selection("Group_Wise | Monolithic"),
     "Type of Snapshots used in ROM calculation");
+  prm.declare_entry("ROM_Banks", "", Patterns::Anything(),
+                    "Rod banks for snapshots bank_swept separated by ';'.");
+  prm.declare_entry("Delta_Time_Ts_Solver", "0.01", Patterns::Double(),
+    "Delta time of the ROM TS time integration");
+
 
   // LUPOD
   prm.declare_entry("LUPOD_Type", "POD",
-    Patterns::Selection("POD | LUPOD | LUPOD_ext | Random | FEM1"),
+    Patterns::Selection("POD | LUPOD | LUPOD_ext | SOPT | Random | FEM1"),
     "Activate LUPOD or LUPOD_ext techniques to optimize ROM");
   prm.declare_entry("Epsilon_N", "0.0", Patterns::Double(0, 1.0),
     "Epsilon_M of LUPOD technique");
@@ -336,6 +348,10 @@ int main (int argc,
     using namespace dealii;
     deallog.depth_console(0);
 
+    // Disable hwloc's OpenGL plugin: it tries to open an X display during
+    // MPI_Init and can hang on Wayland-only sessions (e.g. Ubuntu 26.04).
+    setenv("HWLOC_COMPONENTS", "-gl", 0);
+
     bool verbose = false;
     bool silent = false;
 
@@ -365,6 +381,11 @@ int main (int argc,
       {
         Utilities::MPI::MPI_InitFinalize mpi_initialization(argc, argv, 1);
         {
+		// Mark -t/--test as used so PETSc does not warn about unused options.
+		  PetscBool flg;
+		  PetscOptionsHasName(NULL, NULL, "-t", &flg);
+		  PetscOptionsHasName(NULL, NULL, "--test", &flg);
+
           run_tests();
           return 0;
         }
@@ -385,7 +406,7 @@ int main (int argc,
       if (not silent and Utilities::MPI::this_mpi_process(PETSC_COMM_WORLD) == 0)
         print_logo(std::cout);
 
-      //Check if the input_file exists also in release mode
+      // Check if the input_file exists also in release mode
       if (fexists(input_file) == false)
       {
         if (Utilities::MPI::this_mpi_process(PETSC_COMM_WORLD) == 0)
@@ -451,7 +472,6 @@ int main (int argc,
               ROMKinetics<1, 1> rom_pro(prm, static_prob, verbose, silent);
             else if (rom_static)
               ROMStatic<1, 1> rom_pro(prm, static_prob, verbose, silent);
-
           }
           else if (fe_degree == 2)
           {
@@ -950,25 +970,29 @@ int main (int argc,
           }
         }
       }
-
     }
 
     // If no exceptions are thrown,
     // then we tell the program to stop monkeying around and exit nicely:
     if (not silent and Utilities::MPI::this_mpi_process(PETSC_COMM_WORLD) == 0)
-      std::cout << std::endl << "Job done." << std::endl;
+      std::cout << std::endl
+                << "Job done."
+                << std::endl;
   }
 
   // All the while, we are watching out if any exceptions should
   // have been generated. If that is so, we panic...
   catch (std::exception &exc)
   {
-    std::cerr << std::endl << std::endl
+    std::cerr << std::endl
+              << std::endl
               << "----------------------------------------------------"
               << std::endl;
-    std::cerr << "Exception on processing: " << std::endl << exc.what()
+    std::cerr << "Exception on processing: " << std::endl
+              << exc.what()
               << std::endl
-              << "Aborting!" << std::endl
+              << "Aborting!"
+              << std::endl
               << "----------------------------------------------------"
               << std::endl;
 
@@ -976,10 +1000,12 @@ int main (int argc,
   }
   catch (...)
   {
-    std::cerr << std::endl << std::endl
+    std::cerr << std::endl
+              << std::endl
               << "----------------------------------------------------"
               << std::endl;
-    std::cerr << "Unknown exception!" << std::endl << "Aborting!"
+    std::cerr << "Unknown exception!" << std::endl
+              << "Aborting!"
               << std::endl
               << "----------------------------------------------------"
               << std::endl;

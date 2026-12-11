@@ -585,9 +585,7 @@ template <int dim, int n_fe_degree>
                       factor = 1;
                       break;
                     default: // Custom Albedo BC
-                      factor = albedo_factors[(boundary_conditions[boundary_id] - 3)
-                                              * materials.get_n_groups()
-                                              + g];
+                      factor = albedo_factors[boundary_conditions[boundary_id] - 3];
                       break;
                   }
 
@@ -736,9 +734,7 @@ template <int dim, int n_fe_degree>
                     factor = 1.0;
                     break;
                   default: // Custom Albedo BC
-                    factor = albedo_factors[(boundary_conditions[boundary_id] - 3)
-                                            * materials.get_n_groups()
-                                            + g];
+                    factor = albedo_factors[boundary_conditions[boundary_id] - 3];
                     break;
                 }
 
@@ -1146,6 +1142,16 @@ template <int dim, int n_fe_degree>
                                         / materials.keff;
           }
 
+    /*
+    std::cout << " delta_sigma_t1 " << pert.get_delta_sigma_t(0, pert_id) << std::endl;
+    std::cout << " delta_sigma_t2 " << pert.get_delta_sigma_t(1, pert_id) << std::endl;
+    std::cout << " delta_sigma_r1 " << pert.get_delta_sigma_r(0, pert_id) << std::endl;
+    std::cout << " delta_sigma_r2 " << pert.get_delta_sigma_r(1, pert_id) << std::endl;
+    std::cout << " delta_nusigma_f1 " << pert.get_delta_sigma_f(0, pert_id) << std::endl;
+    std::cout << " delta_nusigma_f2 " << pert.get_delta_sigma_f(1, pert_id) << std::endl;
+    std::cout << " delta_sigma_s12 " << pert.get_delta_sigma_s(0, 1, pert_id)
+              << std::endl;
+  */
   }
 
 /**
@@ -1261,7 +1267,7 @@ template <int dim, int n_fe_degree>
 
     for (auto cell : dof_handler.cell_iterators_on_level(0))
     {
-      unsigned int n_active_children = cell->number_of_children();
+      unsigned int n_active_children = cell->n_active_descendants();
       auto active_cells = GridTools::get_active_child_cells<DoFHandler<dim> >(cell);
       if (active_cells.size() == 0) /* get_active_child_cells only selects children */
       {
@@ -1367,7 +1373,7 @@ template <int dim, int n_fe_degree>
     // -------------------------------------------------------------------------- //
     for (auto cell : dof_handler.cell_iterators_on_level(0))
     {
-      unsigned int n_active_children = cell->number_of_children();
+      unsigned int n_active_children = cell->n_active_descendants();
       auto active_cells = GridTools::get_active_child_cells<DoFHandler<dim> >(cell);
       if (active_cells.size() == 0) /* get_active_child_cells only selects children */
       {

@@ -156,7 +156,7 @@ template <int dim, int n_fe_degree>
     for (unsigned int eig = 0; eig < n_eigenvalues; ++eig)
     {
       ierr = EPSGetEigenpair(eps, eig, &eigenvalues[eig], &imaginary_part,
-        phi[eig].block(0), PETSC_NULLPTR);
+        phi[eig].block(0), PETSC_NULL);
       AssertRelease(ierr == 0, "Error solving getting the eigenpairs.");
       AssertRelease(std::abs(imaginary_part) < 1e-4,
         "There is an imaginary part in eig " + num_to_str(eig));
@@ -306,8 +306,8 @@ template <int dim, int n_fe_degree>
     // Get the Eigenvalues and eigenVectors
     for (unsigned int eig = 0; eig < n_eigenvalues; ++eig)
     {
-      EPSGetEigenpair(eps_adjoint, eig, &eigenvalues[eig], PETSC_NULLPTR,
-        phi_adj[eig].block(0), PETSC_NULLPTR);
+      EPSGetEigenpair(eps_adjoint, eig, &eigenvalues[eig], PETSC_NULL,
+        phi_adj[eig].block(0), PETSC_NULL);
 
       compute_phi_1_adj(eigenvalues[eig], phi_adj[eig].block(0),
         phi_adj[eig].block(1));
@@ -573,11 +573,11 @@ template <int dim, int n_fe_degree>
     for (unsigned int i = 0; i < n_eigenvalues; ++i)
     {
       VecDot(phi[i], phi[i], &s);
-      Assert(abs(s-1.0)<1e-15, ExcMessage("Error in gram-schmidt."))
+      Assert(abs(s-1.0)<1e-15, ExcMessage("Error in gram-schmidt."));
       for (unsigned int j = i + 1; j < n_eigenvalues; ++j)
       {
         VecDot(phi[i], phi[j], &s);
-        Assert(abs(s-0.0)<1e-15, ExcMessage("Error in gram-schmidt."))
+        Assert(abs(s-0.0)<1e-15, ExcMessage("Error in gram-schmidt."));
       }
 
     }

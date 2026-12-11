@@ -201,9 +201,3 @@ There is NO WARRANTY.
   <img src="doc/logos/logo_isirym.png" height="80"/>
   <img src="doc/logos/mcin.png" height="80"/>
 </p>
-V_principal_color.png" height="80"/>
-  <img src="doc/logos/logo_imm_blue.png" height="80"/>
-  <img src="doc/logos/logo_isirym.png" height="80"/>
-  <img src="doc/logos/mcin.png" height="80"/>
-</p>
-

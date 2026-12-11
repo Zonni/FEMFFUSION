@@ -9,6 +9,7 @@
 #include <deal.II/grid/grid_in.h>
 #include <deal.II/dofs/dof_accessor.h>
 #include <deal.II/fe/fe_tools.h>
+#include <deal.II/grid/tria_description.h>
 #include <filesystem>
 
 #include "../include/femffusion.h"
@@ -347,6 +348,22 @@ template <int dim, int n_fe_degree>
     }
     else
       AssertRelease(false, "Unrecognized geo_type: " + geo_type);
+
+    // Albedo_Factors must hold every value that the largest Albedo code reads
+    unsigned int max_bc = 0;
+    for (unsigned int c = 0; c < boundary_conditions.size(); c++)
+      if (boundary_conditions[c] > max_bc)
+        max_bc = boundary_conditions[c];
+    if (max_bc >= 3)
+    {
+      const unsigned int n_albedo = albedo_factors.size();
+      const unsigned int n_needed = (max_bc - 2) * n_groups;
+      AssertRelease(n_albedo >= n_needed,
+        "Albedo_Factors is too short for Boundary_Conditions code "
+        + num_to_str(max_bc) + ": needed " + num_to_str(n_needed) + ", given "
+        + num_to_str(n_albedo)
+        + " (one value per energy group in each set, code 3 is set 0)");
+    }
 
     // ---------------------------------------------------------------------------------
 
@@ -976,8 +993,8 @@ template <int dim, int n_fe_degree>
       // Create Folder if Does not exist
       std::size_t pos = out_file.find_last_of('/');
       std::string folderPath = (pos != std::string::npos) ? out_file.substr(0, pos) : "";
-      if (!std::filesystem::exists(folderPath))
-        std::filesystem::create_directory(folderPath);
+      if (!folderPath.empty() && !std::filesystem::exists(folderPath))
+        std::filesystem::create_directories(folderPath);
       // Create and erase the content of output file
       std::ofstream out(out_file.c_str(), std::ios::out);
 
@@ -993,8 +1010,10 @@ template <int dim, int n_fe_degree>
         print_in_file(n_refinements_axial, out, "Axial Refinements: "); // @suppress("Invalid arguments")
       }
       else
-        print_in_file(n_refinements, out, "Global Refinements: "); // @suppress("Invalid arguments")
-
+      {
+        std::string str = "Global Refinements: ";
+        print_in_file(n_refinements, out, str); // @suppress("Invalid arguments")
+      }
       print_in_file(n_fe_degree, out, "Degree of FE: ", 1);
       print_in_file(dof_handler.n_dofs(), out, "DoFs per Group: ", 1);
       print_in_file(dof_handler.n_dofs() * n_groups, out, "Total DoFs: ", 1);
@@ -1006,8 +1025,7 @@ template <int dim, int n_fe_degree>
 
       std::vector<IndexSet> locally_relevant_dofs(n_groups);
       for (unsigned int g = 0; g < n_groups; ++g)
-        DoFTools::extract_locally_relevant_dofs(dof_handler,
-          locally_relevant_dofs[g]);
+    	  locally_relevant_dofs[g]=DoFTools::extract_locally_relevant_dofs(dof_handler);
 
       // Initialize all that  is needed to iterate over dofs and cells
       QGauss<dim> quadrature_formula(n_fe_degree + 1);
@@ -1209,9 +1227,9 @@ template <int dim, int n_fe_degree>
                              (pos != std::string::npos) ?
                                                           filename_vtk.substr(0, pos) :
                                                           "";
-    if (!std::filesystem::exists(folderPath))
+    if (!folderPath.empty() && !std::filesystem::exists(folderPath))
     {
-      std::filesystem::create_directory(folderPath);
+      std::filesystem::create_directories(folderPath);
       cout << "Folder created: " << folderPath << std::endl;
     }
 
@@ -1389,7 +1407,7 @@ template <int dim, int n_fe_degree>
 
     // Get transient options
     bool rom_static = prm.get_bool("ROM_Static");
-    if (!rom_static)
+    if (not rom_static)
     {
       verbose_cout << "Make the reactor critical " << std::endl;
       materials.make_critical(eigenvalues[0]);

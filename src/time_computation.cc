@@ -67,7 +67,6 @@
 #include "../include/matrix_operators/matrix_operators_petsc_time.h"
 #include "../include/static_diffusion.h"
 
-
 using namespace dealii;
 
 /**
@@ -130,7 +129,7 @@ template <int dim, int n_fe_degree>
     // 	Time parameters
     type_perturbation = prm.get("Type_Perturbation");
     t_end = prm.get_double("Time_End");
-//	rod_cusping = prm.get("Rod_Cusping_Method");
+    //	rod_cusping = prm.get("Rod_Cusping_Method");
     time_scheme = prm.get("Distributed_Time_Scheme");
     lower_case(time_scheme);
     print_timefile = prm.get_bool("Print_Time_Dependent_Data");
@@ -250,7 +249,7 @@ template <int dim, int n_fe_degree>
 
       }
     }
-    else if (time_scheme == "semi-implicit-euler")// Here begins the important class EigenvalueProblem that defines all the problemlayed_fractions, delayed_decay_constants;
+    else if (time_scheme == "semi-implicit-euler") // Here begins the important class EigenvalueProblem that defines all the problemlayed_fractions, delayed_decay_constants;
     {
 
       // for semi-implicit-euler
@@ -295,6 +294,7 @@ template <int dim, int n_fe_degree>
     // Integers
     get_uint_from_options("-n_out_ref", n_out_ref);
     get_uint_from_options("-out_interval", out_interval);
+    get_uint_from_options("-print_step", print_step);
 
     // Reals
     get_double_from_options("-init_delta_t", init_delta_t);
@@ -310,70 +310,6 @@ template <int dim, int n_fe_degree>
     get_enum_from_options("-matrixfree_type_time", matrixfree_type_time);
   }
 
-/*
- *
- *
- */
-template <int dim, int n_fe_degree>
-  void TimeNeutronDiffusion<dim, n_fe_degree>::update_xsec ()
-  {
-
-    if (type_perturbation == "Flux_Distributed"
-        or type_perturbation == "Single_Material"
-        or type_perturbation == "Out_Of_Phase"
-        or type_perturbation == "Ramp_Two_Mats")
-    {
-      verbose_cout << "Apply function to perturbed " << std::endl;
-      perturbation.apply_function_to_perturb(sim_time);
-      verbose_cout << " Done!" << std::endl;
-    }
-    else if (type_perturbation == "Rods")
-    {
-      verbose_cout << "Moving rods: time" << sim_time << std::endl;
-      perturbation.move_bars(sim_time);
-      verbose_cout << " Done!" << std::endl;
-    }
-    else if (type_perturbation == "AECL")
-    {
-      verbose_cout << "Perturbed the AECL transient: " << std::endl;
-      perturbation.move_th(sim_time);
-      verbose_cout << " Done!" << std::endl;
-    }
-    else if (type_perturbation == "Step_Change_Material")
-    {
-      verbose_cout << "Perturbed the Step_Change_Material: " << std::endl;
-      perturbation.step_change_material(sim_time);
-      verbose_cout << " Done!" << std::endl;
-    }
-    else if (type_perturbation == "Mechanical_Vibration")
-    {
-      verbose_cout << "   move_vibrating... " << std::flush;
-      perturbation.move_vibrating(sim_time);
-      verbose_cout << " Done!" << std::endl;
-    }
-    else if (type_perturbation == "C5G7-TD1.1")
-    {
-      verbose_cout << "Apply perturbation C5G7-TD1.1: " << std::endl;
-      perturbation.apply_c5G7_perturb(sim_time);
-      verbose_cout << " Done!" << std::endl;
-    }
-    else if (type_perturbation == "Read_XS_File")
-    {
-      verbose_cout << "   move_read_xs_file... " << std::flush;
-      perturbation.move_read_xs_file(sim_time);
-      verbose_cout << " Done!" << std::endl;
-    }
-    else if (type_perturbation == "Read_XML_File")
-    {
-      verbose_cout << "   move_read_XML_file... " << std::flush;
-      perturbation.move_read_xml_file(sim_time, t_end);
-      verbose_cout << " Done!" << std::endl;
-    }
-    else
-    {
-      AssertRelease(false, "Invalid type of perturbation");
-    }
-  }
 
 /*
  * @brief Assemble Time System
@@ -1021,7 +957,8 @@ template <int dim, int n_fe_degree>
 
     // E =R*phi_old
     Rfree.vmult(E, phi);
-    Rfree.clear();
+    if (type_perturbation != "Step_Change_Material" or step < 1 or reinit_step < 1)
+      Rfree.clear();
     E *= 1 / delta_t[step];
 
     if (time_scheme == "implicit-exponential")
@@ -1262,11 +1199,12 @@ template <int dim, int n_fe_degree>
       AssertRelease(false, "Invalid type of time scheme.");
     }
 
-    BMfree.clear();
+    if (type_perturbation != "Step_Change_Material" or step < 1 or reinit_step < 1)
+      BMfree.clear();
   }
 
 /**
- * @brief postprocess_time_step
+ * @brief
  */
 template <int dim, int n_fe_degree>
   void TimeNeutronDiffusion<dim, n_fe_degree>::setup_preconditioner ()
@@ -1373,6 +1311,8 @@ template <int dim, int n_fe_degree>
     for (unsigned int g = 0; g < n_groups; g++)
       phi_serial.block(g) = phi.block(g);
 
+
+
     if (this_mpi_process == 0)
     {
 
@@ -1389,7 +1329,7 @@ template <int dim, int n_fe_degree>
       double sigma_f;
 
       // Initialize and resize the vectors where it is stored the solution
-      power_per_assembly.resize(1, std::vector<double>(n_cells_out, 0.0));
+      power_per_assembly.assign(1, std::vector<double>(n_cells_out, 0.0));
       std::vector<double> volume_per_assembly(n_cells_out, 0.0);
       std::vector<double> local_phi(n_q_points);
       std::vector<double> radial_power;
@@ -1433,7 +1373,6 @@ template <int dim, int n_fe_degree>
       }
 
       power_total = norm / volume;
-
       norm /= volume;
 
       // Normalize the values of the power and fluxes per cell
@@ -1443,7 +1382,10 @@ template <int dim, int n_fe_degree>
 //      for (unsigned int i=0; i<power_per_assembly[0].size(); i++)
 //      power_per_assembly[0][i]/=volume;
 
-      if (print_timefile and (step % print_step == 0))
+      // filename_time is set when run() creates the .time file, after the
+      // postprocess of the initial state: the time loop writes step 0 itself
+      if (print_timefile and not filename_time.empty()
+          and (step % print_step == 0))
       {
 
         std::ofstream out(filename_time.c_str(), std::ios::app);
@@ -1460,7 +1402,9 @@ template <int dim, int n_fe_degree>
           true);
       }
 
-      if (dim == 3 and print_timefile)
+      // TODO DOCUMENT ME
+      if (dim == 3 and print_timefile and not filename_time.empty()
+          and (step % print_step == 0))
       {
 
         // Calculate the axial power distribution
@@ -1496,66 +1440,14 @@ template <int dim, int n_fe_degree>
           true);
       }
 
-      if (dim == 3)
-      {
-
-        // Normalize the values of the power and flows per cell
-        //      normalize_vector(power_per_assembly[0], norm);
-
-        // Calculate the axial power distribution
-        std::vector<double> power_axial;
-        std::vector<std::vector<double> > phi_axial;
-        unsigned int n_planes = materials.assem_per_dim[2];
-
-        unsigned int n_assemblies_per_plane = n_assemblies / n_planes;
-        Assert(n_assemblies_per_plane > 0,
-          ExcMessage("n_assemblies cannot be 0"));
-        radial_power.resize(n_assemblies_per_plane);
-        std::vector<double> volume_per_axial(n_assemblies_per_plane);
-
-        for (unsigned int i = 0; i < n_assemblies_per_plane; i++)
-        {
-          double sum = 0.0;
-          for (unsigned int plane = 0; plane < n_planes; plane++)
-          {
-            if (std::abs(
-                  power_per_assembly[0][n_assemblies_per_plane * plane
-                                        + i])
-                > 1e-5)
-            {
-              sum += power_per_assembly[0][n_assemblies_per_plane
-                                           * plane
-                                           + i]
-                     * volume_per_assembly[n_assemblies_per_plane
-                                           * plane
-                                           + i];
-              volume_per_axial[i] +=
-                                     volume_per_assembly[n_assemblies_per_plane
-                                                         * plane
-                                                         + i];
-            }
-
-          }
-          if (std::abs(sum) > 0.0)
-            radial_power[i] = sum / n_assemblies_per_plane
-                              / volume_per_axial[i];
-        }
-
-        if (print_timefile)
-          print_vector_in_file(radial_power,
-            filename_time,
-            "Radial power " + Utilities::int_to_string(step) + "\n",
-            true);
-
-      }
 
       // These vectors are necessary to make the approximate
       // flux weighting method
       if (dim == 3 and perturbation.rod_cusping_treat == "fluxwei")
       {
-        volume_per_plane.resize(assem_per_dim[2], 0.0);
+        volume_per_plane.assign(assem_per_dim[2], 0.0);
         unsigned int plane;
-        power_axial.resize(assem_per_dim[2], 0.0);
+        power_axial.assign(assem_per_dim[2], 0.0);
 
         for (unsigned int i = 0; i < power_per_assembly[0].size(); i++)
         {
@@ -1651,7 +1543,8 @@ template <int dim, int n_fe_degree>
           noi_file,
           materials,
           "Noise of group " + num_to_str(g + 1) + " time step " + num_to_str(step)
-          + "\n");
+          + "\n", false, 14);
+
       }
       // Add Some blank lines
       std::ofstream out3(noi_file.c_str(), std::ios::app);
@@ -1920,15 +1813,14 @@ template <int dim, int n_fe_degree>
            << std::endl;
     }
 
-    while (t_end - sim_time > -1e-12)
+    while (t_end - sim_time > -1e-12) // while not over
     {
 
       // ------------------------------------------------------------------------
       // Calculations for the next step:
-
       verbose_cout << "   Update the cross-section...    " << std::endl;
       if (type_perturbation != "Step_Change_Material" or step < 2)
-        update_xsec();
+        perturbation.update_xsec(sim_time);
       //materials.remove_precursors();
       verbose_cout << "                                          CPU Time = "
                    << timer.cpu_time()
@@ -1952,7 +1844,7 @@ template <int dim, int n_fe_degree>
                    << std::endl;
 
       if (type_perturbation == "Mechanical_Vibration")
-        perturbation.restore_indices();
+        perturbation.restore_indices(); // TODO CHECK IT
 
       MPI_Barrier(comm);
       verbose_cout << "   Post-processing time_step...   " << std::flush;
@@ -2040,7 +1932,7 @@ template <int dim, int n_fe_degree>
     if (out_matlab.is_open())
       out_matlab.close();
 
-    verbose_cout << "Total its: " << totalits << ", mean by it:"
+    verbose_cout << "Total its: " << totalits << ", mean by it: "
                  << double(totalits) / step
                  << std::endl;
 

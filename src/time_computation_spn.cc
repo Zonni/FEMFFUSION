@@ -64,8 +64,6 @@
 #include "../include/io/printing.h"
 #include "../include/matrix_operators/matrix_operators_spn_time.h"
 
-
-
 using namespace dealii;
 
 /**
@@ -112,7 +110,7 @@ template <int dim, int n_fe_degree>
     albedo_factors = static_problem.albedo_factors;
     prec_flag = prm.get_bool("Precursors_Flag");
     n_prec = materials.get_n_precursors();
-//    beta = materials.get_beta_total();
+    //    beta = materials.get_beta_total();
     listen_to_material_id = static_problem.listen_to_material_id;
 
     // 	Time parameters
@@ -120,14 +118,16 @@ template <int dim, int n_fe_degree>
     t_end = prm.get_double("Time_End");
     time_scheme = prm.get("Distributed_Time_Scheme");
     lower_case(time_scheme);
+    print_timefile = prm.get_bool("Print_Time_Dependent_Data");
 
     // Type of preconditioner: "fixed" or "good-broyden" or "bad-broyden"
-    type_preconditioner = "fixed";
+    type_preconditioner = prm.get("Type_Time_Preconditioner");
     // Initial preconditioner: "gs-cgilu" or "gs-ilu" or "diagonal "
-    initial_preconditioner = "gs-cgilu";
+    initial_preconditioner = prm.get("Initial_Time_Preconditioner");
 
     // Solver parameters
     init_delta_t = prm.get_double("Time_Delta");
+    tol_ksp = static_problem.tol_ksp;
 
     step = 0;
     delta_t.push_back(init_delta_t);
@@ -297,64 +297,6 @@ template <int dim, int n_fe_degree>
     get_string_from_options("-init_prec", initial_preconditioner);
 
     get_enum_from_options("-matrixfree_type_time", matrixfree_type_time);
-  }
-
-/*
- *
- *
- */
-template <int dim, int n_fe_degree>
-  void TimeNeutronSPN<dim, n_fe_degree>::update_xsec ()
-  {
-
-    if (type_perturbation == "Flux_Distributed"
-        or type_perturbation == "Single_Material"
-        or type_perturbation == "Out_Of_Phase")
-    {
-      verbose_cout << "Apply function to perturbed " << std::endl;
-      perturbation.apply_function_to_perturb(sim_time);
-      verbose_cout << " Done!" << std::endl;
-    }
-    else if (type_perturbation == "Rods")
-    {
-      verbose_cout << "Moving rods: time" << sim_time << std::endl;
-      perturbation.move_bars(sim_time);
-      verbose_cout << " Done!" << std::endl;
-    }
-    else if (type_perturbation == "Step_Change_Material")
-    {
-      verbose_cout << "Perturbed the Step_Change_Material: " << std::endl;
-      perturbation.step_change_material(sim_time);
-      verbose_cout << " Done!" << std::endl;
-    }
-    else if (type_perturbation == "AECL")
-    {
-      verbose_cout << "Perturbed the AECL transient: " << std::endl;
-      perturbation.move_th(sim_time);
-      verbose_cout << " Done!" << std::endl;
-    }
-    else if (type_perturbation == "Mechanical_Vibration")
-    {
-      verbose_cout << "   move_vibrating... " << std::flush;
-      perturbation.move_vibrating(sim_time);
-      verbose_cout << " Done!" << std::endl;
-    }
-    else if (type_perturbation == "Read_XS_File")
-    {
-      verbose_cout << "   move_read_xs_file... " << std::flush;
-      perturbation.move_read_xs_file(sim_time);
-      verbose_cout << " Done!" << std::endl;
-    }
-    else if (type_perturbation == "C5G7-TD1.1")
-    {
-      verbose_cout << "Apply perturbation C5G7-TD1.1: " << std::endl;
-      perturbation.apply_c5G7_perturb(sim_time);
-      verbose_cout << " Done!" << std::endl;
-    }
-    else
-    {
-      AssertRelease(false, "Invalid type of perturbation");
-    }
   }
 
 /*
@@ -885,7 +827,8 @@ template <int dim, int n_fe_degree>
 
     // E =R*u_old
     Rfree.vmult(E, u);
-    Rfree.clear();
+    if (type_perturbation != "Step_Change_Material" or step < 1)
+      Rfree.clear();
     E *= 1 / delta_t[step];
 
     if (time_scheme == "implicit-exponential")
@@ -1004,6 +947,9 @@ template <int dim, int n_fe_degree>
     if (step % out_interval == 0)
       verbose_cout << "   its: " << its << std::endl;
 
+    // The precursors are updated with the flux of this time step
+    compute_phi_from_u();
+
     verbose_cout << "solve_precursors... " << std::endl;
     solve_precursors();
     verbose_cout << "Done!" << std::endl;
@@ -1108,6 +1054,12 @@ template <int dim, int n_fe_degree>
   void TimeNeutronSPN<dim, n_fe_degree>::setup_preconditioner ()
   {
 
+    // The Broyden updates are not set up in SPN transients (see below), and
+    // applying them uses an uninitialized solver
+    AssertRelease(type_preconditioner == "fixed",
+      "Type_Time_Preconditioner = " + type_preconditioner
+      + " is not implemented in SPN transients, use fixed");
+
     /*
      * Setup the initial preconditioners
      */
@@ -1184,10 +1136,10 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- * @brief postprocess_time_step
+ * @brief Compute the flux moments phi from the solution u.
  */
 template <int dim, int n_fe_degree>
-  void TimeNeutronSPN<dim, n_fe_degree>::postprocess_time_step ()
+  void TimeNeutronSPN<dim, n_fe_degree>::compute_phi_from_u ()
   {
 
     for (unsigned int m1 = 0; m1 < n_moments; ++m1)
@@ -1204,6 +1156,17 @@ template <int dim, int n_fe_degree>
 
     }
 
+  }
+
+/**
+ * @brief postprocess_time_step
+ */
+template <int dim, int n_fe_degree>
+  void TimeNeutronSPN<dim, n_fe_degree>::postprocess_time_step ()
+  {
+
+    compute_phi_from_u();
+
     // Initialize all that  is needed to iterate over dofs and cells
     QGauss<dim> quadrature_formula(n_fe_degree + 1);
 
@@ -1217,7 +1180,7 @@ template <int dim, int n_fe_degree>
     double sigma_f;
 
 // Initialize and resize the vectors where it is stored the solution
-    power_per_assembly.resize(1, std::vector<double>(n_cells_out, 0.0));
+    power_per_assembly.assign(1, std::vector<double>(n_cells_out, 0.0));
     std::vector<double> volume_per_assembly(n_cells_out, 0.0);
     std::vector<double> local_phi(n_q_points);
     std::vector<double> radial_power;
@@ -1261,7 +1224,9 @@ template <int dim, int n_fe_degree>
     phi_norm = phi[0];
     phi_norm *= 1.0 / power_total;
 
-    if (print_timefile)
+    // filename_time is set when run() creates the .time file, after the
+    // postprocess of the initial state: the time loop writes step 0 itself
+    if (print_timefile and not filename_time.empty())
     {
 
       std::ofstream out(filename_time.c_str(), std::ios::app);
@@ -1275,7 +1240,7 @@ template <int dim, int n_fe_degree>
         "Power per assembly \n", true, 10);
     }
 
-    if (dim == 3 and print_timefile)
+    if (dim == 3 and print_timefile and not filename_time.empty())
     {
 
       // Normalize the values of the power and fluxes per cell
@@ -1479,6 +1444,8 @@ template <int dim, int n_fe_degree>
     cout << "Equations: SP" << n_moments * 2 - 1 << std::endl << std::endl;
     cout << "Type of distributed scheme: " << time_scheme << std::endl
          << std::endl;
+    cout << "Type of perturbation: " << type_perturbation << std::endl
+         << std::endl;
 
     verbose_cout << std::fixed
                  << "   Init time computation...                CPU Time = "
@@ -1506,7 +1473,7 @@ template <int dim, int n_fe_degree>
 
       verbose_cout << "   Update the cross-section...    " << std::endl;
       if (type_perturbation != "Step_Change_Material" or step < 2)
-        update_xsec();
+        perturbation.update_xsec(sim_time);
       verbose_cout << "                                          CPU Time = "
                    << timer.cpu_time()
                    << " s" << std::endl;
@@ -1591,7 +1558,7 @@ template <int dim, int n_fe_degree>
         10);
     }
 
-    verbose_cout << "Total its: " << totalits << ", mean by it:"
+    verbose_cout << "Total its: " << totalits << ", mean by it: "
                  << double(totalits) / step
                  << std::endl;
 

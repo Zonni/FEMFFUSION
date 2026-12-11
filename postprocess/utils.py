@@ -7,8 +7,9 @@ from numpy import mean, square
 from math import sqrt, pi
 from vtk import vtkUnstructuredGridReader
 from vtk.util import numpy_support as VN
+from scipy.interpolate import CubicSpline
 import matplotlib as mpl
-#import pyvista as pv
+import pyvista as pv
 
 numbers = []
 for i in range(10):
@@ -92,6 +93,45 @@ def parse_file(filename, begin='', end='default', n_max_lines=-1):
                             out.append(float(word))
 
     f.close()
+    return out
+
+def parse_file_opt(file_obj, begin='', end='default', n_max_lines=-1):
+    """ 
+    Parse an open file object and return what is below a begin title.
+    """
+    out = []
+    n_lines_readed = 0
+    
+    # Iterate through the file from its CURRENT position
+    for line in file_obj:
+        # Begin Found
+        if line.startswith(begin):
+            
+            # Now read the data lines
+            for data_line in file_obj:
+                if not data_line.startswith('Plane'):
+                    n_lines_readed += 1
+                    
+                    # Parse the words
+                    for word in data_line.split():
+                        # If end is found also terminate
+                        if end != 'default' and word.startswith(end):
+                            return out
+                        
+                        # Append double numbers (retained your logic)
+                        elif len(word) > 3 and word[0] in numbers:
+                            out.append(float(word))
+
+                    # ⚠️ CRITICAL CHANGE: Stop EXACTLY when n_max_lines is reached
+                    # (Your original code read n_max_lines + 1. We have to stop exactly at 
+                    # n_max_lines here, otherwise we accidentally swallow the next header!)
+                    if n_max_lines != -1 and n_lines_readed == n_max_lines:
+                        return out
+                        
+            # If we run out of lines in the file
+            return out
+            
+    # If the begin string is never found
     return out
 
 def parse_time_file(filename):
@@ -678,7 +718,130 @@ def collapse(points, flux):
 #    fl = [f for _,f in sorted(values.items())]
 #    return x, fl
 
+def power_errors(t_fom, P_fom, t_rom, P_rom):
+    """
+    Relative error metrics of a ROM power curve against the FOM reference.
+    e(t)      : instantaneous relative error, |P - P_FOM| / P_FOM
+    e_mean    : mean relative error, (1/T) * integral_0^T e(t) dt   (trapezoidal)
+    e_inf     : maximum relative error, max_t e(t)
+    e_rms     : root mean square of the relative error, sqrt((1/T) * integral e(t)^2 dt)
+    The ROM curve is interpolated onto the FOM time grid before comparing,
+    so both are evaluated at the same instants.
+    """
+    t_fom = np.asarray(t_fom, dtype=float)
+    P_fom = np.asarray(P_fom, dtype=float)
 
+    # Interpolate the ROM power onto the FOM time grid.
+    P_rom_i = np.interp(t_fom, np.asarray(t_rom, dtype=float),
+                                np.asarray(P_rom, dtype=float))
+
+    # Restrict to the overlap of both time spans to avoid extrapolation.
+    t_min = max(t_fom[0],  t_rom[0])
+    t_max = min(t_fom[-1], t_rom[-1])
+    mask = (t_fom >= t_min) & (t_fom <= t_max)
+    t = t_fom[mask]
+    e = np.abs(P_fom[mask] - P_rom_i[mask]) / np.abs(P_fom[mask])
+
+    T = t[-1] - t[0]
+    e_mean = np.trapz(e, t) / T          # (1/T) * integral e(t) dt
+    e_inf  = np.max(e)
+    e_rms  = np.sqrt(np.trapz(e**2, t) / T)
+    return t, e, e_mean, e_inf, e_rms
+
+def spatial_L2_error(p_rom, p_fom, V=None):
+    """
+    Relative L2 error of the power-density distribution at a fixed time.
+    p_rom, p_fom : per-cell power density (arrays of length n_cells)
+    V            : per-cell volume (array of length n_cells)
+    """
+    p_rom = np.asarray(p_rom, dtype=float)
+    p_fom = np.asarray(p_fom, dtype=float)
+    V = np.ones_like(p_fom) if V is None else np.asarray(V, dtype=float)
+    num = np.sqrt(np.sum((p_rom - p_fom)**2 * V))
+    den = np.sqrt(np.sum(p_fom**2 * V))
+    return num / den
+
+def spatial_L2_error_timeavg(t_fom, lp_fom, t_rom, lp_rom, V=None):
+    """
+    Error L2 espacial a lo largo del transitorio.
+    """
+    t_fom  = np.asarray(t_fom,  dtype=float)
+    lp_fom = np.asarray(lp_fom, dtype=float)      # (n_time_fom, n_cells)
+    t_rom  = np.asarray(t_rom,  dtype=float)
+    lp_rom = np.asarray(lp_rom, dtype=float)      # (n_time_rom, n_cells)
+
+    # --- comprobacion de dimensiones (causa mas probable del bug) ---
+    if lp_fom.ndim != 2 or lp_rom.ndim != 2:
+        raise ValueError(f"lp_fom {lp_fom.shape} y lp_rom {lp_rom.shape} deben ser 2D (n_time, n_cells)")
+    if lp_fom.shape[1] != lp_rom.shape[1]:
+        raise ValueError(
+            f"Numero de celdas distinto: FOM={lp_fom.shape[1]}, ROM={lp_rom.shape[1]}. "
+            "El error L2 espacial requiere la misma malla de celdas.")
+
+    n_cells = lp_fom.shape[1]
+    V = np.ones(n_cells) if V is None else np.asarray(V, dtype=float)
+
+    # restringir al solapamiento temporal
+    t_min = max(t_fom[0], t_rom[0])
+    t_max = min(t_fom[-1], t_rom[-1])
+    mask  = (t_fom >= t_min) & (t_fom <= t_max)
+    t_common = t_fom[mask]
+
+    # interpolar la distribucion del ROM a los instantes comunes (celda a celda)
+    lp_rom_i = np.zeros((t_common.size, n_cells))     # zeros, NO empty
+    for c in range(n_cells):
+        lp_rom_i[:, c] = np.interp(t_common, t_rom, lp_rom[:, c])
+
+    lp_fom_c = lp_fom[mask]
+
+    # normalizar por la suma total de cada instante para comparar
+    # solo la forma espacial, eliminando diferencias de escala FOM vs ROM
+    fom_sum = lp_fom_c.sum(axis=1, keepdims=True)
+    rom_sum = lp_rom_i.sum(axis=1, keepdims=True)
+    fom_sum = np.where(fom_sum > 1e-30, fom_sum, 1.0)
+    rom_sum = np.where(rom_sum > 1e-30, rom_sum, 1.0)
+    lp_fom_n = lp_fom_c / fom_sum
+    lp_rom_n = lp_rom_i / rom_sum
+
+    # error L2 espacial en cada instante (sobre distribuciones normalizadas)
+    num = np.sqrt(np.sum((lp_rom_n - lp_fom_n)**2 * V, axis=1))
+    den = np.sqrt(np.sum(lp_fom_n**2 * V, axis=1))
+
+    # proteger instantes con norma nula (p.ej. arranque con distribucion cero)
+    good = den > 1e-30
+    if not np.any(good):
+        raise ValueError("Denominador nulo en todos los instantes: revisa el parseo de lp_fom.")
+    eL2_t    = np.full(t_common.shape, np.nan)
+    eL2_t[good] = num[good] / den[good]
+
+    # promedios solo sobre instantes validos
+    t_g  = t_common[good]
+    e_g  = eL2_t[good]
+    T    = t_g[-1] - t_g[0]
+    e_bar_L2 = np.trapz(e_g, t_g) / T
+    e_max_L2 = np.max(e_g)
+
+    return t_common, eL2_t, e_bar_L2, e_max_L2
+
+def power_at_time(t_array, local_pow, t_star, method='linear'):
+    """
+    Distribución de potencia por celda interpolada en el instante t_star.
+    t_array   : tiempos guardados (longitud n_time)
+    local_pow : (n_time, n_cells), local_pow[t] = potencia por celda en t_array[t]
+    Devuelve un vector de longitud n_cells.
+    """
+    t_array = np.asarray(t_array, dtype=float)
+    P = np.asarray(local_pow, dtype=float)        # (n_time, n_cells)
+
+    if method == 'cubic':
+        # un solo spline vectorizado sobre el eje tiempo (axis=0)
+        spl = CubicSpline(t_array, P, axis=0)
+        return spl(t_star)                        # (n_cells,)
+    else:
+        # interpolación lineal celda a celda, vectorizada
+        # np.interp no admite 2D, así que interpolamos cada columna
+        return np.array([np.interp(t_star, t_array, P[:, c])
+                         for c in range(P.shape[1])])
 
 def parse_fluxes_parcs_out_1D(fileout):
     """ """
@@ -1303,21 +1466,48 @@ def  parse_vtk_over_line(file, scalar_name, point_a, point_b, resolution=1000) :
     >>> print(y)
     [14.1851   12.3342    0.970584]
    """
-    print('Not working as pyvista is not installed TODO')
-    return
-    # mesh = pv.read(file)
-    # line = pv.Line(point_a, point_b, resolution=resolution)
-    # line = line.sample(mesh)
+    # print('Not working as pyvista is not installed TODO')
+    # return
+    mesh = pv.read(file)
+    line = pv.Line(point_a, point_b, resolution=resolution)
+    line = line.sample(mesh)
     
-    # # Get x
-    # xa, ya, za = point_a
-    # xb, yb, zb = point_b
-    # distance = np.sqrt((xb - xa)**2 +  (yb - ya)**2 + (zb - zb)**2)
-    # x = np.linspace(0, distance, resolution+1)
+    # Get x
+    xa, ya, za = point_a
+    xb, yb, zb = point_b
+    distance = np.sqrt((xb - xa)**2 +  (yb - ya)**2 + (zb - zb)**2)
+    x = np.linspace(0, distance, resolution+1)
     
-    # return x, np.array(line.get_array(scalar_name))
+    return x, np.array(line.get_array(scalar_name))
+
+import numpy as np
+from scipy.interpolate import RectBivariateSpline
+
+def interpolate2D(x_old, y_old, z_old, x_new, y_new):
+    """ Interpolate a 2D regular mesh to another regular mesh.
+         
+     >>> x_old = np.linspace(0, 1, 5)
+     >>> y_old = np.linspace(0, 1, 5)
+     >>> X_old, Y_old = np.meshgrid(x_old, y_old, indexing='ij')
+     >>> Z_old = np.sin(np.pi * X_old) * np.cos(np.pi * Y_old) 
+     >>> x_new = np.linspace(0, 1, 4)
+     >>> y_new = np.linspace(0, 1, 4)
+     >>> Z_new = interpolate2D(x_old, y_old, Z_old, x_new, y_new)
+     >>> print(Z_new)
+     [[ 1.20492941e-17  8.63470685e-01  8.63470685e-01  1.22464680e-16]
+      [ 2.21816506e-17  4.29121841e-01  4.29121841e-01  6.08616711e-17]
+      [ 7.56630316e-18 -4.29121841e-01 -4.29121841e-01 -6.08616711e-17]
+      [-5.59431511e-18 -8.63470685e-01 -8.63470685e-01 -1.22464680e-16]]
+    """
+    
+    # --- Create cubic spline interpolator ---
+    # kx=3, ky=3 -> cubic interpolation in both directions
+    interp_func = RectBivariateSpline(x_old, y_old, z_old, kx=1, ky=1)
 
 
+    # New mesh
+    Z_new = interp_func(x_new, y_new) 
+    return Z_new.transpose()
 
 if __name__ == "__main__":
     import doctest

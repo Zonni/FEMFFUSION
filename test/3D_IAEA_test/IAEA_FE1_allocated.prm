@@ -35,7 +35,7 @@ set Geometry_Points     = 6 12 4 14 3 15 2 16 2 16 1 17 1 17 1 17 1 17 1 17 1 17
 set Boundary_Conditions = 3    3   3    3     3   3
 
 # Set Albedo Factor, beta, defining the BC as   n D \nabla \phi = \beta \phi
-set Albedo_Factors      = 0.4692
+set Albedo_Factors      = 0.4692  0.4692
 
 
 # OUT OPTIONS

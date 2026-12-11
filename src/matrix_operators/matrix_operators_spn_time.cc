@@ -10,6 +10,7 @@
 
 #include <deal.II/dofs/dof_handler.h>
 #include <deal.II/dofs/dof_iterator_selector.h>
+#include <deal.II/grid/tria_description.h>
 
 #include <deal.II/fe/fe_q.h>
 #include <deal.II/fe/fe_dgq.h>
@@ -72,7 +73,6 @@ template <int dim, int n_fe_degree>
     this->n_moments = _n_moments;
     this->n_blocks = this->n_moments * n_groups;
 
-    std::cout << "n_blocks: " << this->n_blocks << std::endl;
     this->n_dofs_block = dof_handler.n_dofs();
 
     this->delta_t = deltat;
@@ -135,8 +135,7 @@ template <int dim, int n_fe_degree>
     const std::vector<double> &albedo_factors)
   {
     this->locally_owned_dofs = dof_handler.locally_owned_dofs();
-    DoFTools::extract_locally_relevant_dofs(dof_handler,
-      this->locally_relevant_dofs);
+    this->locally_relevant_dofs = DoFTools::extract_locally_relevant_dofs(dof_handler);
 
     // Build Transport mass coefficients
     coeffs_L.resize(n_groups,
@@ -201,8 +200,8 @@ template <int dim, int n_fe_degree>
               {
                 coeffs_L[gi][gj][mi][mj][mat] +=
                                                  -sp_coeff[0][mi][mj] * exp_value[np]
-                                                 * materials.get_prompt_spectra(mat,
-                                                   gi)
+                                                 * materials.get_delayed_spectra(mat,
+                                                   np, gi)
                                                  * materials.get_nu_sigma_f(gj, mat);
               }
 
@@ -243,7 +242,7 @@ template <int dim, int n_fe_degree>
                 this->mass_mf_blocks[bi][bj]->reinit(constraints,
                   materials.get_materials_vector(),
                   coeffs_L[gi][gj][mi][mj],
-                  boundary_conditions, marshack_coeff[mi][mj],
+                  boundary_conditions, albedo_factors, marshack_coeff[mi][mj],
                   listen_to_material_id); // With BC
               else
                 this->mass_mf_blocks[bi][bj]->reinit(constraints,
@@ -288,8 +287,7 @@ template <int dim, int n_fe_degree>
     const std::vector<double> &albedo_factors)
   {
     this->locally_owned_dofs = dof_handler.locally_owned_dofs();
-    DoFTools::extract_locally_relevant_dofs(dof_handler,
-      this->locally_relevant_dofs);
+    this->locally_relevant_dofs = DoFTools::extract_locally_relevant_dofs(dof_handler);
 
     // Build Transport mass coefficients
     coeffs_L.resize(n_groups,
@@ -354,8 +352,8 @@ template <int dim, int n_fe_degree>
               {
                 coeffs_L[gi][gj][mi][mj][mat] +=
                                                  -sp_coeff[0][mi][mj] * exp_value[np]
-                                                 * materials.get_prompt_spectra(mat,
-                                                   gi)
+                                                 * materials.get_delayed_spectra(mat,
+                                                   np, gi)
                                                  * materials.get_nu_sigma_f(gj, mat);
               }
 
@@ -396,7 +394,7 @@ template <int dim, int n_fe_degree>
                 this->mass_mf_blocks[bi][bj]->reinit(constraints,
                   materials.get_materials_vector(),
                   coeffs_L[gi][gj][mi][mj],
-                  boundary_conditions, marshack_coeff[mi][mj],
+                  boundary_conditions, albedo_factors, marshack_coeff[mi][mj],
                   listen_to_material_id); // With BC
               else
                 this->mass_mf_blocks[bi][bj]->reinit(constraints,
@@ -441,7 +439,7 @@ template <int dim, int n_fe_degree>
       this->poison_mf_blocks[b]->reinit(b, this->constraints, materials,
         materials.get_materials_vector(), coeffs_val[b],
         coeffs_grad[b], boundary_conditions, albedo_factors, true,
-        coeffs_bound[b]);
+        coeffs_bound[b], true);
     }
   }
 
@@ -736,8 +734,8 @@ template <int dim, int n_fe_degree>
                       np < materials.get_n_precursors(); np++)
 
                     sigma += -sp_coeff[0][mi][mj] * exp_value[np]
-                             * materials.get_prompt_spectra(mat,
-                               gi)
+                             * materials.get_delayed_spectra(mat,
+                               np, gi)
                              * materials.get_nu_sigma_f(gj, mat);
 
                   bc_coeff = marshack_coeff[mi][mj];
@@ -768,9 +766,8 @@ template <int dim, int n_fe_degree>
                            * materials.get_nu_sigma_f(gj, mat);
                   for (unsigned int np = 0;
                       np < materials.get_n_precursors(); np++)
-                    // TODO check to change get_prompt_spectra by get_delayed_spectra
                     sigma += -sp_coeff[0][mi][mj] * exp_value[np]
-                             * materials.get_prompt_spectra(mat, gi)
+                             * materials.get_delayed_spectra(mat, np, gi)
                              * materials.get_nu_sigma_f(gj, mat);
 
                   bc_coeff = marshack_coeff[mi][mj];
@@ -794,9 +791,8 @@ template <int dim, int n_fe_degree>
 
                 for (unsigned int np = 0;
                     np < materials.get_n_precursors(); np++)
-                  // TODO check to change get_prompt_spectra by get_delayed_spectra
                   sigma += -exp_value[np]
-                           * materials.get_prompt_spectra(mat, gi)
+                           * materials.get_delayed_spectra(mat, np, gi)
                            * materials.get_nu_sigma_f(gj, mat);
 
                 cell_L.equ(sigma, cell_val);

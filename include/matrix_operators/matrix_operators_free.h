@@ -17,6 +17,8 @@
 #include <deal.II/lac/affine_constraints.h>
 #include <deal.II/lac/block_vector.h>
 #include <deal.II/lac/petsc_vector.h>
+#include <deal.II/lac/la_parallel_vector.h>
+#include <deal.II/lac/la_parallel_block_vector.h>
 
 #include <deal.II/meshworker/dof_info.h>
 #include <deal.II/meshworker/integration_info.h>
@@ -81,6 +83,7 @@ template <int dim, int n_fe_degree, typename number>
       const std::vector<unsigned int> &_materials,
       const Vector<double> &_alpha,
       const std::vector<unsigned int> &_boundary_conditions,
+      const std::vector<double> &_albedo_factors,
       const double &_bc_coeff,
       const bool _listen_to_material_id);
 
@@ -223,6 +226,7 @@ template <int dim, int n_fe_degree, typename number>
     // Boundary
     bool boundary_req;
     const std::vector<unsigned int> *boundary_conditions;
+    const std::vector<double> *albedo_factors;
     double bc_coeff;
 
     // ROM - LUPOD
@@ -260,7 +264,8 @@ template <int dim, int n_fe_degree, typename number>
       const std::vector<unsigned int> &_boundary_conditions,
       const std::vector<double> &_albedo_factors,
       const bool _alpha_modes = false,
-      const double bc_factor = 0.5);
+      const double bc_factor = 0.5,
+      const bool albedo_per_set = false);
 
     unsigned int size () const;
 
@@ -412,6 +417,7 @@ template <int dim, int n_fe_degree, typename number>
     unsigned int group;
     bool alpha_modes;
     double bc_factor;
+    bool albedo_per_set;
 
     // Materials
     const Materials *materials;
