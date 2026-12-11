@@ -396,10 +396,9 @@ template <int dim, int n_fe_degree, typename number>
           albedo_factor = (bc_coeff);
           break;
 
-        default: // Custom Albedo BC
+        default: // Custom Albedo BC: set code - 3 of Albedo_Factors
           albedo_factor = (bc_coeff)
-                          * (*albedo_factors)[(*boundary_conditions)[boundary_id]
-                                              - 3];
+                          * (*albedo_factors)[(*boundary_conditions)[boundary_id] - 3];
           break;
       }
 
@@ -768,7 +767,7 @@ template <int dim, int n_fe_degree, typename number>
 
     alpha_modes = false;
     bc_factor = 0.5;
-    spn_albedo = false;
+    albedo_per_set = false;
 
     inverse_diagonal = 0;
     apply_on_row_index = 0;
@@ -840,12 +839,11 @@ template <int dim, int n_fe_degree, typename number>
     const std::vector<double> &_albedo_factors,
     const bool _alpha_modes,
     const double _bc_factor,
-    const bool _spn_albedo)
+    const bool _albedo_per_set)
 
   {
     // Easy access to problem structures
     group = _group;
-    spn_albedo = _spn_albedo;
 
     constraints = &_contraints;
 
@@ -856,6 +854,7 @@ template <int dim, int n_fe_degree, typename number>
     boundary_conditions = &_boundary_conditions;
     albedo_factors = &_albedo_factors;
     bc_factor = _bc_factor;
+    albedo_per_set = _albedo_per_set;
 
     for (unsigned int bc = 0; bc < boundary_conditions->size(); bc++)
       if ((*boundary_conditions)[bc] > 1)
@@ -881,28 +880,10 @@ template <int dim, int n_fe_degree, typename number>
   unsigned int PoissonOperator<dim, n_fe_degree, number>::albedo_index (
     const unsigned int boundary_condition) const
   {
-    if (spn_albedo)
+    if (albedo_per_set)
       return boundary_condition - 3;
 
     return (boundary_condition - 3) * materials->get_n_groups() + group;
-  }
-
-/**
- * @brief Weight of an albedo boundary face. The diffusion operators let the
- *        factor stand in for the 0.5 of a vacuum face, the SPN/SDPN ones let it
- *        scale the Marshak coefficient of the block, which is what their
- *        assembled counterparts do.
- */
-template <int dim, int n_fe_degree, typename number>
-  double PoissonOperator<dim, n_fe_degree, number>::albedo_weight (
-    const unsigned int boundary_condition) const
-  {
-    const double factor = (*albedo_factors)[albedo_index(boundary_condition)];
-
-    if (spn_albedo)
-      return bc_factor * factor;
-
-    return factor;
   }
 
 template <int dim, int n_fe_degree, typename number>
@@ -1150,8 +1131,16 @@ template <int dim, int n_fe_degree, typename number>
           break;
 
         default: // Custom Albedo BC
-          albedo_factor = albedo_weight(
-            (*boundary_conditions)[boundary_id]);
+          if (albedo_per_set) // SPN, SDPN: set code - 3, times the face coefficient
+          {
+            albedo_factor = bc_factor
+                            * (*albedo_factors)[(*boundary_conditions)[boundary_id] - 3];
+            break;
+          }
+          albedo_factor =
+                          (*albedo_factors)[((*boundary_conditions)[boundary_id] - 3)
+                                            * materials->get_n_groups()
+                                            + group];
           break;
       }
 

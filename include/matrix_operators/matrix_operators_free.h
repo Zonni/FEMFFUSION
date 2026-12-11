@@ -268,7 +268,7 @@ template <int dim, int n_fe_degree, typename number>
     /**
      * @brief Reinit the Poisson (diagonal) block.
      *
-     * @p _spn_albedo selects which of the two albedo conventions this block
+     * @p albedo_per_set selects which of the two albedo conventions this block
      * follows, so that it matches the assembled operator of its own family:
      *
      *  - false (default, diffusion and its time/noise variants): Albedo_Factors
@@ -289,7 +289,7 @@ template <int dim, int n_fe_degree, typename number>
       const std::vector<double> &_albedo_factors,
       const bool _alpha_modes = false,
       const double bc_factor = 0.5,
-      const bool _spn_albedo = false);
+      const bool albedo_per_set = false);
 
     unsigned int size () const;
 
@@ -444,12 +444,6 @@ template <int dim, int n_fe_degree, typename number>
      */
     unsigned int albedo_index (const unsigned int boundary_condition) const;
 
-    /**
-     * @brief Weight of an albedo boundary face, in whichever of the two
-     *        conventions this block was reinit'ed with. See reinit().
-     */
-    double albedo_weight (const unsigned int boundary_condition) const;
-
     dealii::MatrixFree<dim, number> &matfree_data;
     const std::vector<unsigned int> *materials_vector;
     const Vector<double> *coef_val, *coef_grad;
@@ -458,7 +452,7 @@ template <int dim, int n_fe_degree, typename number>
     unsigned int group;
     bool alpha_modes;
     double bc_factor;
-    bool spn_albedo;
+    bool albedo_per_set;
 
     // Materials
     const Materials *materials;

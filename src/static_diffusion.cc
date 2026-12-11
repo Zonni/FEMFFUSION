@@ -313,6 +313,22 @@ template <int dim, int n_fe_degree>
     else
       AssertRelease(false, "Unrecognized geo_type: " + geo_type);
 
+    // Albedo_Factors must hold every value that the largest Albedo code reads
+    unsigned int max_bc = 0;
+    for (unsigned int c = 0; c < boundary_conditions.size(); c++)
+      if (boundary_conditions[c] > max_bc)
+        max_bc = boundary_conditions[c];
+    if (max_bc >= 3)
+    {
+      const unsigned int n_albedo = albedo_factors.size();
+      const unsigned int n_needed = (max_bc - 2) * n_groups;
+      AssertRelease(n_albedo >= n_needed,
+        "Albedo_Factors is too short for Boundary_Conditions code "
+        + num_to_str(max_bc) + ": needed " + num_to_str(n_needed) + ", given "
+        + num_to_str(n_albedo)
+        + " (one value per energy group in each set, code 3 is set 0)");
+    }
+
     // ---------------------------------------------------------------------------------
     // Adjoint used to be forced back to false here, after being read from the
     // input and after the command line had had its say, so the parameter never

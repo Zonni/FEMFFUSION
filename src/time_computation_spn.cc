@@ -119,10 +119,11 @@ template <int dim, int n_fe_degree>
     t_end = prm.get_double("Time_End");
     time_scheme = prm.get("Distributed_Time_Scheme");
     lower_case(time_scheme);
+    print_timefile = prm.get_bool("Print_Time_Dependent_Data");
 
-    // These used to be hard-coded here, so every Type_Time_Preconditioner and
-    // Initial_Time_Preconditioner an SPN input asked for was silently dropped.
+    // Type of preconditioner: "fixed" or "good-broyden" or "bad-broyden"
     type_preconditioner = prm.get("Type_Time_Preconditioner");
+    // Initial preconditioner: "gs-cgilu" or "gs-ilu" or "diagonal "
     initial_preconditioner = prm.get("Initial_Time_Preconditioner");
 
     // Solver parameters
@@ -1071,7 +1072,6 @@ template <int dim, int n_fe_degree>
 template <int dim, int n_fe_degree>
   void TimeNeutronSPN<dim, n_fe_degree>::setup_preconditioner ()
   {
-
     /*
      * Setup the initial preconditioners
      */
@@ -1245,7 +1245,9 @@ template <int dim, int n_fe_degree>
     phi_norm = phi[0];
     phi_norm *= 1.0 / power_total;
 
-    if (print_timefile)
+    // filename_time is set when run() creates the .time file, after the
+    // postprocess of the initial state: the time loop writes step 0 itself
+    if (print_timefile and not filename_time.empty())
     {
 
       std::ofstream out(filename_time.c_str(), std::ios::app);
@@ -1259,7 +1261,7 @@ template <int dim, int n_fe_degree>
         "Power per assembly \n", true, 10);
     }
 
-    if (dim == 3 and print_timefile)
+    if (dim == 3 and print_timefile and not filename_time.empty())
     {
 
       // Normalize the values of the power and fluxes per cell

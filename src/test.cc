@@ -9,6 +9,7 @@
 #include <unistd.h>
 #include <iomanip>
 #include <sstream>
+#include <filesystem>
 
 #include "../include/test.h"
 #include "../include/utils.h"
@@ -91,8 +92,46 @@ int run_tests ()
   input_file = "test/1D_hom_slab_2cm_full_spn/1D_hom_zerocurrent_fsp1.prm";
   test_keff_problem(input_file, 2.5);
 
+  // Full SP1 with J.n = alpha phi / 2 on each face, alpha = 0.5 on the left
+  // face (code 3) and 5.0 on the right face (code 4): phi = cos(B x) +
+  // alpha_L/(2 D B) sin(B x), D = 1/3, B the smallest root of the right face
+  // condition, and k = nuSf/(Sa + D B^2) = 0.549920
+  input_file = "test/1D_hom_slab_2cm_full_spn/1D_hom_albedo_fsp1.prm";
+  test_keff_problem(input_file, 0.549920);
+
+  // Code 4 on both faces with the same factors: each face takes the factor
+  // of its code, 5.0, not the factor at its face index. The flux is
+  // cos(B (x - 1)) with D B tan(B) = alpha/2, and k = 0.336919
+  input_file = "test/1D_hom_slab_2cm_full_spn/1D_hom_albedo_4_4_fsp1.prm";
+  test_keff_problem(input_file, 0.336919);
+
   input_file = "test/1D_hom_slab_2cm_full_spn/1D_hom_zerocurrent_fsp3.prm";
   test_keff_problem(input_file, 2.5);
+
+  // Zero flux on both faces. Full SP1 must give the diffusion values of
+  // test/1D_hom_slab_2cm, k = nuSf/(Sa + D B^2), D = 1/3: B = pi/2 for the
+  // first mode, 0.271012, and B = pi for the second, 0.0737492. Constrained
+  // rows must add no eigenvalue above them
+  input_file = "test/1D_hom_slab_2cm_full_spn/1D_hom_zeroflux_fsp1.prm";
+  out_file = "test/1D_hom_slab_2cm_full_spn/1D_hom_zeroflux_fsp1.out";
+  test_keff_problem(input_file, 0.271012);
+  std::vector<double> eig_zeroflux(
+      { 0.271012, 0.0737492 });
+  chek_output_vector(out_file, "The Eigenvalues are:", eig_zeroflux, 2, 2e-5);
+  // The flux of both modes must be zero on the faces
+  test_full_spn_zero_flux_faces(input_file);
+
+  // Full SP3 with phi_0 = phi_2 = 0 on both faces: phi_0, phi_2 ~ sin(pi x/2)
+  // and phi_1, phi_3 ~ cos(pi x/2) solve the P3 equations with k = 0.364217
+  input_file = "test/1D_hom_slab_2cm_full_spn/1D_hom_zeroflux_fsp3.prm";
+  test_keff_problem(input_file, 0.364217);
+  test_full_spn_zero_flux_faces(input_file);
+
+  // Full SP1, 2 groups of test/1D_hom_slab_2g_2cm, zero flux in both groups:
+  // k = (nuSf1 + nuSf2 S12/(Sa2 + D B^2))/(Sa1 + S12 + D B^2) = 0.271012
+  input_file = "test/1D_hom_slab_2cm_full_spn/1D_hom_2g_zeroflux_fsp1.prm";
+  test_keff_problem(input_file, 0.271012);
+  test_full_spn_zero_flux_faces(input_file);
 
   //
   //-----------------------------------------------------------------//
@@ -105,6 +144,46 @@ int run_tests ()
 
   input_file = "test/1D_hom_slab_10cm/1D_hom_vacuum.prm";
   test_keff_problem(input_file, 1.98917);
+
+  //
+  //-----------------------------------------------------------------//
+  // TEST 1D_spn_matrixfree_albedo
+  // SP3, 2 groups, faces in two Albedo sets (0.5 and 2.0): every
+  // Matrix_Free_Type must give the k of the allocated matrices.
+  // Semi-analytic solution of the same SP3 equations: 0.78628614
+  input_file = "test/1D_spn_matrixfree_albedo/sp3_full_allocated.prm";
+  test_keff_problem(input_file, 0.7862861, 1e-6);
+
+  input_file = "test/1D_spn_matrixfree_albedo/sp3_non_diagonal.prm";
+  test_keff_problem(input_file, 0.7862861, 1e-6);
+
+  input_file = "test/1D_spn_matrixfree_albedo/sp3_full_matrixfree.prm";
+  test_keff_problem(input_file, 0.7862861, 1e-6);
+
+  // Faces 4 3: set 1 (2.0) on the left and set 0 (0.5) on the right, so
+  // that the set is not the boundary id (semi-analytic: 0.73426424)
+  input_file = "test/1D_spn_matrixfree_albedo/sp3_non_diagonal_swap.prm";
+  test_keff_problem(input_file, 0.7342642, 1e-6);
+
+  input_file = "test/1D_spn_matrixfree_albedo/sp3_full_matrixfree_swap.prm";
+  test_keff_problem(input_file, 0.7342642, 1e-6);
+
+  // The same with SDP3
+  input_file = "test/1D_spn_matrixfree_albedo/sdp3_full_allocated.prm";
+  test_keff_problem(input_file, 0.7872701, 1e-6);
+
+  input_file = "test/1D_spn_matrixfree_albedo/sdp3_non_diagonal.prm";
+  test_keff_problem(input_file, 0.7872701, 1e-6);
+
+  input_file = "test/1D_spn_matrixfree_albedo/sdp3_full_matrixfree.prm";
+  test_keff_problem(input_file, 0.7872701, 1e-6);
+
+  // Diffusion, one factor per set and group (semi-analytic: 0.76382594)
+  input_file = "test/1D_spn_matrixfree_albedo/diff_full_allocated.prm";
+  test_keff_problem(input_file, 0.7638259, 1e-6);
+
+  input_file = "test/1D_spn_matrixfree_albedo/diff_full_matrixfree.prm";
+  test_keff_problem(input_file, 0.7638259, 1e-6);
 
   //
   //-----------------------------------------------------------------//
@@ -164,6 +243,25 @@ int run_tests ()
 
   //
   //-----------------------------------------------------------------//
+  // TEST 2D_full_spn_geometry_matrix
+  // 2D Full SP1, 2 groups, zero current, a Geometry_Matrix of 3 x 2 cells
+  // without the last cell of its second row: the flux is flat with the
+  // flux_2g of each of the 5 cells and k is the infinite medium value 31/24
+  input_file = "test/2D_full_spn_geometry_matrix/2D_fsp1_geometry_matrix.prm";
+  test_keff_problem(input_file, 1.291667);
+  test_full_spn_per_cell<2, 1>(input_file, flux_2g);
+
+  // The same cells in two planes: 10 cells, k = 31/24 and power 1 in each
+  // cell of the second plane
+  input_file = "test/3D_full_spn_geometry_matrix/3D_fsp1_geometry_matrix.prm";
+  out_file = "test/3D_full_spn_geometry_matrix/3D_fsp1_geometry_matrix.out";
+  test_keff_problem(input_file, 1.291667);
+  std::vector<double> power_plane(
+      { 1.0, 1.0, 1.0, 1.0, 1.0 });
+  chek_output_vector(out_file, "Plane 2", power_plane, 2);
+
+  //
+  //-----------------------------------------------------------------//
   // TEST 1D_hom_slab_2g_2cm
   input_file = "test/1D_hom_slab_2g_2cm/1D_hom_zerocurrent.prm";
   test_keff_problem(input_file, 2.5);
@@ -186,6 +284,23 @@ int run_tests ()
   // 2 groups, vacuum | zero current, first three modes
   input_file = "test/1D_full_spn_vtk_modes/1D_fsp1_2g_three_modes.prm";
   test_full_spn_vtk_modes(input_file);
+
+  //
+  //-----------------------------------------------------------------//
+  // TEST 1D_output_folder
+  // Output_Filename inside two folders that do not exist: every static
+  // solver must create them and write its output file there
+  input_file = "test/1D_output_folder/diffusion.prm";
+  test_output_folder(input_file, "test/1D_output_folder/out", 2.5);
+
+  input_file = "test/1D_output_folder/sp3.prm";
+  test_output_folder(input_file, "test/1D_output_folder/out", 2.5);
+
+  input_file = "test/1D_output_folder/sdp3.prm";
+  test_output_folder(input_file, "test/1D_output_folder/out", 2.5);
+
+  input_file = "test/1D_output_folder/fsp1.prm";
+  test_output_folder(input_file, "test/1D_output_folder/out", 2.5);
 
   //
   //-----------------------------------------------------------------//
@@ -942,6 +1057,102 @@ int run_tests ()
     std::cout << " Passed!" << std::endl;
   }
 
+  // SPN transient with the time preconditioners given as input entries. With
+  // Initial_Time_Preconditioner = diagonal and the full_matrixfree time
+  // operator the powers equal those with -init_prec diagonal. With a negative
+  // -t_end (no time step) the entries set type_preconditioner and
+  // initial_preconditioner, and -type_prec and -init_prec override them.
+  // Options given on the command line are restored after. The input file is
+  // 1D_time_sp3.prm with its own Output_Filename, so that the outputs of the
+  // test above stay its own.
+  input_file = "test/1D_time_spn_matrixfree/1D_time_sp3_entries.prm";
+  {
+    std::cout << "Trans SPN ... " << input_file << " " << std::flush;
+    const unsigned int n_options = 6;
+    const std::string options[n_options] = { "-matrixfree_type_time",
+      "-tol_ksp", "-print_timefile", "-init_prec", "-type_prec", "-t_end" };
+    // An empty value clears the option
+    const std::string values[4][n_options] = {
+      { "full_matrixfree", "1e-12", "false", "", "", "" },
+      { "full_matrixfree", "1e-12", "false", "diagonal", "", "" },
+      { "full_matrixfree", "1e-12", "false", "", "", "-1e-6" },
+      { "full_matrixfree", "1e-12", "false", "gs-ilu", "fixed", "-1e-6" } };
+    // Type_Time_Preconditioner and Initial_Time_Preconditioner of each run
+    // ("" keeps the default of the entry)
+    const std::string entries[4][2] = { { "", "diagonal" }, { "", "" },
+      { "bad-broyden", "diagonal" }, { "bad-broyden", "diagonal" } };
+    std::vector<std::string> given(n_options, "");
+    for (unsigned int i = 0; i < n_options; ++i)
+      get_string_from_options(options[i], given[i]);
+
+    PetscErrorCode ierr;
+    std::vector<double> power[2];
+    std::string type_prec[2], init_prec[2];
+    for (unsigned int run = 0; run < 4; ++run)
+    {
+      for (unsigned int i = 0; i < n_options; ++i)
+      {
+        if (values[run][i].empty())
+          ierr = PetscOptionsClearValue(NULL, options[i].c_str());
+        else
+          ierr = PetscOptionsSetValue(NULL, options[i].c_str(),
+            values[run][i].c_str());
+        AssertRelease(ierr == 0, "Error setting " + options[i]);
+      }
+      ParameterHandler prm;
+      prm_declare_entries(prm);
+      prm.parse_input(input_file);
+      if (not entries[run][0].empty())
+        prm.set("Type_Time_Preconditioner", entries[run][0]);
+      if (not entries[run][1].empty())
+        prm.set("Initial_Time_Preconditioner", entries[run][1]);
+      StaticSPN<1, 2> static_prob(prm, input_file, false, true);
+      TimeNeutronSPN<1, 2> time_pro(prm, static_prob, false, true);
+      if (run < 2)
+        power[run] = time_pro.power_vector;
+      else
+      {
+        type_prec[run - 2] = time_pro.type_preconditioner;
+        init_prec[run - 2] = time_pro.initial_preconditioner;
+      }
+    }
+
+    for (unsigned int i = 0; i < n_options; ++i)
+    {
+      if (given[i].empty())
+        ierr = PetscOptionsClearValue(NULL, options[i].c_str());
+      else
+        ierr = PetscOptionsSetValue(NULL, options[i].c_str(),
+          given[i].c_str());
+      AssertRelease(ierr == 0, "Error restoring " + options[i]);
+    }
+
+    const unsigned int n_steps[2] = { static_cast<unsigned int>(
+      power[0].size()), static_cast<unsigned int>(power[1].size()) };
+    double max_diff = 0.0;
+    for (unsigned int s = 0; s < n_steps[0] and s < n_steps[1]; ++s)
+    {
+      const double diff = std::abs(power[0][s] / power[1][s] - 1.0);
+      if (not (diff <= max_diff)) // a NaN is kept
+        max_diff = diff;
+    }
+    AssertRelease(n_steps[0] == n_steps[1] and max_diff < 1e-12,
+      "  Error solving test " + input_file + '\n'
+      + "  Powers with Initial_Time_Preconditioner = diagonal ("
+      + num_to_str(n_steps[0]) + " steps) differ from those with"
+      + " -init_prec diagonal (" + num_to_str(n_steps[1])
+      + " steps) by " + num_to_str(max_diff) + '.');
+    AssertRelease(type_prec[0] == "bad-broyden"
+                  and init_prec[0] == "diagonal"
+                  and type_prec[1] == "fixed" and init_prec[1] == "gs-ilu",
+      "  Error solving test " + input_file + '\n'
+      + "  Preconditioners from the entries: " + type_prec[0] + " and "
+      + init_prec[0] + " and they should be bad-broyden and diagonal;"
+      + " with -type_prec fixed -init_prec gs-ilu: " + type_prec[1]
+      + " and " + init_prec[1] + '.');
+    std::cout << " Passed!" << std::endl;
+  }
+
   //TODO IMPLEMENT IT
   // "Test Langenbuch reactor with Out-Of-Phase (sigma_f):"
   /*
@@ -998,6 +1209,31 @@ int run_tests ()
   std::vector<double> power_read_xs_static(11, 1.0);
   input_file = "test/1D_read_xs_file/1D_read_xs_file.prm";
   test_power_evolution(input_file, power_read_xs_static, 1e-6);
+
+  // Read_XS_File with the material change of the Step_Change_Material test
+  // below as table rows: material 1 at t = 0, material 2 from t = 0.001 to
+  // the last step at t = 0.1. The power is the same two-group point
+  // kinetics value (0.853414367244 after the last step)
+  std::vector<double> power_read_xs_step(1, 8.5341436724e-01);
+  input_file = "test/1D_read_xs_file/step.prm";
+  test_power_evolution(input_file, power_read_xs_step, 1e-9);
+
+  // Read_XS_File with a linear ramp of the group-2 absorption, rows every
+  // 0.02 s (steps in the middle of the intervals, the last step on the last
+  // table time) and a row at every step: both give the same power
+  std::vector<double> power_read_xs_ramp(1, 3.7673794289e-01);
+  input_file = "test/1D_read_xs_file/ramp_sparse.prm";
+  test_power_evolution(input_file, power_read_xs_ramp, 1e-9);
+  input_file = "test/1D_read_xs_file/ramp_dense.prm";
+  test_power_evolution(input_file, power_read_xs_ramp, 1e-9);
+
+  // Test Step_Change_Material: steps 2 and later use the time operators of
+  // step 1. One material and zero-current faces keep the flux flat, so the
+  // power is that of the two-group point kinetics of the implicit-exponential
+  // scheme (0.853414367244 after the last step).
+  std::vector<double> power_step_change(1, 8.5341436725e-01);
+  input_file = "test/1D_time_step_change/1D_time_step.prm";
+  test_power_evolution(input_file, power_step_change, 1e-6);
 
   //
   // --------------------------------------------------------------- //
@@ -1312,6 +1548,19 @@ int run_tests ()
   input_file = "test/3D_Langenbuch/3D_Langenbuch_rom_rods.prm";
   test_rom_power_evolution(input_file, power_rom_langenbuch, 1e-6);
   // ---------------------------------------------------------------------//
+  // SPN transient with faces in two Albedo sets and no perturbation, the
+  // static problem with allocated matrices: the power stays 1 with the
+  // non_diagonal and the full_matrixfree time operators.
+  input_file = "test/1D_spn_matrixfree_albedo/sp3_time.prm";
+  test_power_evolution_spn(input_file, 1.0, 1e-8);
+  test_power_evolution_spn(input_file, 1.0, 1e-8, true);
+  // The same with a perturbation of the fuel: both time operators must give
+  // the same last power (a time step that keeps its initial guess gives 1)
+  input_file = "test/1D_spn_matrixfree_albedo/sp3_time_pert.prm";
+  test_power_evolution_spn(input_file, 0.8910061002, 1e-8);
+  test_power_evolution_spn(input_file, 0.8910061002, 1e-8, true);
+
+  // ---------------------------------------------------------------------//
   // SPN transients: the precursors of each step are updated with the flux of
   // that step. The flux stays flat, so SP1 gives the diffusion values (with
   // the flux of the previous step: 0.914383632059 and 0.914441783024).
@@ -1327,6 +1576,13 @@ int run_tests ()
   // sigma_t only for XSEC input; here the power went negative.
   input_file = "test/1D_time_spn_xs2g/1D_time_sp3_xs2g.prm";
   test_power_evolution_spn(input_file, 1.0, 1e-8);
+  // SP1 transient with Step_Change_Material: the last power is that of the
+  // diffusion case.
+  input_file = "test/1D_time_step_change/1D_time_step_sp1.prm";
+  test_power_evolution_spn(input_file, 8.5341436725e-01, 1e-6);
+  // The same material change read from a Read_XS_File table
+  input_file = "test/1D_read_xs_file/step_sp1.prm";
+  test_power_evolution_spn(input_file, 8.5341436724e-01, 1e-9);
 
   // ---------------------------------------------------------------------//
   std::cout << std::endl;
@@ -1816,7 +2072,7 @@ void test_keff_problem (const std::string &input_file,
     }
   }
   /* ------------------------------------------------------ */
-  /* ------------------------ SDPN ------------------------ */
+  /* -----------------------   SDPN   --------------------- */
   /* ------------------------------------------------------ */
   else if (transport == "sdpn")
   {
@@ -1876,7 +2132,7 @@ void test_keff_problem (const std::string &input_file,
         calculated_keff = problem.eigenvalues[0];
       }
     }
-    else
+    else if (dim == 3)
     {
       if (fe_degree == 1)
       {
@@ -1897,6 +2153,7 @@ void test_keff_problem (const std::string &input_file,
       {
         StaticSDPN<3, 4> problem(prm, input_file, false, true);
         calculated_keff = problem.eigenvalues[0];
+
       }
       else if (fe_degree == 5)
       {
@@ -3051,14 +3308,80 @@ void test_rom_static (const std::string &input_file,
 }
 
 /**
+ *  @brief Run a static 1D problem with FE_Degree 3 whose Output_Filename lies
+ *  in a subfolder of folder, after removing folder. The problem must create the
+ *  folders and write its first eigenvalue, keff, in the output file.
+ */
+void test_output_folder (const std::string &input_file,
+  const std::string &folder,
+  const double keff,
+  const double tol)
+{
+  std::cout << "Output folder... " << input_file << " " << std::flush;
+
+  ParameterHandler prm;
+  prm_declare_entries(prm);
+  AssertRelease(fexists(input_file),
+    "ERROR!: Input File .prm Does NOT exist\n Use -f input_file.prm  option");
+  prm.parse_input(input_file);
+  AssertRelease(prm.get_integer("Dimension") == 1
+                and prm.get_integer("FE_Degree") == 3,
+    "Dimension or FE_Degree of " + input_file + " does not match the test");
+  const std::string out_file = prm.get("Output_Filename");
+  AssertRelease(out_file.compare(0, folder.size() + 1, folder + "/") == 0
+                and out_file.find('/', folder.size() + 1) != std::string::npos,
+    "Output_Filename of " + input_file + " is not in a subfolder of " + folder);
+  std::filesystem::remove_all(folder);
+  AssertRelease(not std::filesystem::exists(folder),
+    "The folder " + folder + " could not be removed");
+
+  std::string transport = prm.get("Transport_Appr");
+  lower_case(transport);
+  if (transport == "diffusion")
+  {
+    StaticDiffusion<1, 3> problem(prm, input_file, false, true);
+  }
+  else if (transport == "spn")
+  {
+    StaticSPN<1, 3> problem(prm, input_file, false, true);
+  }
+  else if (transport == "sdpn")
+  {
+    StaticSDPN<1, 3> problem(prm, input_file, false, true);
+  }
+  else if (transport == "full_spn")
+  {
+    StaticFullSPN<1, 3> problem(prm, input_file, false, true);
+  }
+  else
+    AssertRelease(false, "Transport_Appr of " + input_file + " is not tested");
+
+  AssertRelease(fexists(out_file),
+    "  Error solving test " + input_file + '\n' + "  Output file " + out_file
+    + " was not written.");
+  std::vector<double> eigenvalues;
+  parse_vector_in_file(out_file, "The Eigenvalues are:", eigenvalues, 1, 1);
+  std::ostringstream message;
+  message << std::setprecision(12) << "  Error solving test " << input_file
+          << '\n' << "  Eigenvalue in " << out_file << ": " << eigenvalues[0]
+          << " and it should be " << keff << '.';
+  AssertRelease(is_similar(eigenvalues[0], keff, tol), message.str());
+  std::cout << " Passed!" << std::endl;
+}
+
+/**
  * @brief Run a 1D SPN time dependent problem (FE_Degree 2) and check the last
- * power.
+ * power. With full_matrixfree_time, the time steps use the full_matrixfree
+ * time operator and the diagonal preconditioner.
  */
 void test_power_evolution_spn (const std::string &input_file,
   const double ref_power,
-  const double tol)
+  const double tol,
+  const bool full_matrixfree_time)
 {
-  std::cout << "Trans SPN ... " << input_file << " " << std::flush;
+  std::cout << "Trans SPN ... " << input_file
+            << (full_matrixfree_time ? " (full_matrixfree) " : " ")
+            << std::flush;
   ParameterHandler prm;
   prm_declare_entries(prm);
   AssertRelease(fexists(input_file),
@@ -3068,25 +3391,34 @@ void test_power_evolution_spn (const std::string &input_file,
                 and prm.get_integer("FE_Degree") == 2,
     "Dimension or FE_Degree of " + input_file + " does not match the test");
 
-  // TimeNeutronSPN reads print_timefile only from the command line:
-  // set it to false here and restore a value given there
-  std::string print_timefile = "";
-  get_string_from_options("-print_timefile", print_timefile);
-  PetscErrorCode ierr = PetscOptionsSetValue(NULL, "-print_timefile",
-    "false");
-  AssertRelease(ierr == 0, "Error setting -print_timefile");
+  // Set print_timefile and the time operator here through the command line
+  // and restore the values given there
+  const unsigned int n_options = full_matrixfree_time ? 3 : 1;
+  const std::string options[3] = { "-print_timefile", "-matrixfree_type_time",
+                                   "-init_prec" };
+  const std::string values[3] = { "false", "full_matrixfree", "diagonal" };
+  std::vector<std::string> given(n_options, "");
+  PetscErrorCode ierr;
+  for (unsigned int i = 0; i < n_options; ++i)
+  {
+    get_string_from_options(options[i], given[i]);
+    ierr = PetscOptionsSetValue(NULL, options[i].c_str(), values[i].c_str());
+    AssertRelease(ierr == 0, "Error setting " + options[i]);
+  }
   double last_power;
   {
     StaticSPN<1, 2> static_prob(prm, input_file, false, true);
     TimeNeutronSPN<1, 2> time_pro(prm, static_prob, false, true);
     last_power = time_pro.power_vector.back();
   }
-  if (print_timefile.empty())
-    ierr = PetscOptionsClearValue(NULL, "-print_timefile");
-  else
-    ierr = PetscOptionsSetValue(NULL, "-print_timefile",
-      print_timefile.c_str());
-  AssertRelease(ierr == 0, "Error restoring -print_timefile");
+  for (unsigned int i = 0; i < n_options; ++i)
+  {
+    if (given[i].empty())
+      ierr = PetscOptionsClearValue(NULL, options[i].c_str());
+    else
+      ierr = PetscOptionsSetValue(NULL, options[i].c_str(), given[i].c_str());
+    AssertRelease(ierr == 0, "Error restoring " + options[i]);
+  }
 
   std::ostringstream message;
   message << std::setprecision(12) << "  Error solving test " << input_file
@@ -3180,6 +3512,106 @@ void test_rom_noise (const std::string &input_file,
   std::cout << " Passed!" << std::endl;
 }
 
+/**
+ *  @brief Test the zero-flux faces of a static 1D Full SPN problem through the
+ *  .vtk output of the run of input_file just made (Output_Flag true): in every
+ *  mode and group, the nodal flux phi_g<g>_eig_<m> at a face with boundary
+ *  condition 0 must be at most tol times the largest absolute flux of the mode
+ *  in any group. The .vtk file is removed after it is read, so that every call
+ *  needs a new run.
+ */
+void test_full_spn_zero_flux_faces (const std::string &input_file,
+  const double tol)
+{
+  std::cout << "Full SPN zero-flux faces... " << input_file << std::flush;
+
+  ParameterHandler prm;
+  prm_declare_entries(prm);
+  AssertRelease(fexists(input_file),
+    "ERROR!: Input File .prm Does NOT exist\n Use -f input_file.prm  option");
+  prm.parse_input(input_file);
+  std::string transport = prm.get("Transport_Appr");
+  lower_case(transport);
+  AssertRelease(prm.get_integer("Dimension") == 1 and transport == "full_spn"
+                and prm.get_bool("Output_Flag"),
+    "The test needs a 1D Full_SPN input with Output_Flag true: " + input_file);
+
+  std::vector<unsigned int> bcs;
+  std::istringstream bc_stream(prm.get("Boundary_Conditions"));
+  unsigned int code;
+  while (bc_stream >> code)
+    bcs.push_back(code);
+  AssertRelease(bcs.size() == 2 and (bcs[0] == 0 or bcs[1] == 0),
+    "The test needs a face with boundary condition 0: " + input_file);
+
+  // x of every point; the left face (0) has the smallest, the right face (1)
+  // the largest
+  const std::string vtk_file = prm.get("Output_Filename") + ".vtk";
+  std::ifstream points_input(vtk_file.c_str(), std::ios::in);
+  std::string word;
+  while (points_input >> word and word != "POINTS")
+    continue;
+  unsigned int n_points = 0;
+  points_input >> n_points >> word;
+  std::vector<double> x(n_points);
+  double y, z;
+  for (unsigned int i = 0; i < n_points; i++)
+    points_input >> x[i] >> y >> z;
+  AssertRelease(not points_input.fail() and n_points > 1,
+    "Points not found in " + vtk_file);
+  double x_face[2] = { x[0], x[0] };
+  for (unsigned int i = 0; i < n_points; i++)
+  {
+    x_face[0] = std::min(x_face[0], x[i]);
+    x_face[1] = std::max(x_face[1], x[i]);
+  }
+
+  const unsigned int n_eigenvalues = prm.get_integer("N_Eigenvalues");
+  for (unsigned int eig = 1; eig <= n_eigenvalues; eig++)
+  {
+    // Nodal flux of every group in the mode, and its largest absolute value
+    std::vector<std::vector<double> > phi;
+    double max_phi = 0.0;
+    for (unsigned int g = 1;; g++)
+    {
+      const std::string name = "phi_g" + num_to_str(g) + "_eig_"
+                               + num_to_str(eig);
+      std::ifstream input(vtk_file.c_str(), std::ios::in);
+      std::string line;
+      while (getline(input, line) and line != "SCALARS " + name + " double 1")
+        continue;
+      if (not input)
+      {
+        AssertRelease(g > 1, "Field " + name + " not found in " + vtk_file);
+        break;
+      }
+      getline(input, line); // LOOKUP_TABLE default
+      phi.push_back(std::vector<double>(n_points));
+      for (unsigned int i = 0; i < n_points; i++)
+      {
+        input >> phi.back()[i];
+        max_phi = std::max(max_phi, std::abs(phi.back()[i]));
+      }
+      AssertRelease(not input.fail(),
+        "Field " + name + " of " + vtk_file + " is too short");
+    }
+    AssertRelease(max_phi > 0.0, "Zero flux in " + vtk_file);
+
+    for (unsigned int g = 0; g < phi.size(); g++)
+      for (unsigned int f = 0; f < 2; f++)
+        for (unsigned int i = 0; i < n_points; i++)
+          if (bcs[f] == 0 and x[i] == x_face[f])
+            AssertRelease(std::abs(phi[g][i]) <= tol * max_phi,
+              "  Error solving test " + input_file + '\n' + "  Mode "
+              + num_to_str(eig) + ", group " + num_to_str(g + 1) + ": flux "
+              + num_to_str(phi[g][i]) + " at the zero-flux face x = "
+              + num_to_str(x[i]) + " and it should be 0 (largest flux of the "
+              + "mode " + num_to_str(max_phi) + ").");
+  }
+  std::remove(vtk_file.c_str());
+
+  std::cout << " Passed!" << std::endl;
+}
 /**
  * @brief Run a ROM_Transient problem end to end and compare its power against
  *        a recorded reference.

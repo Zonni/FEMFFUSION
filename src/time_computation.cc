@@ -1420,7 +1420,10 @@ template <int dim, int n_fe_degree>
 //      for (unsigned int i=0; i<power_per_assembly[0].size(); i++)
 //      power_per_assembly[0][i]/=volume;
 
-      if (print_timefile and (step % print_step == 0))
+      // filename_time is set when run() creates the .time file, after the
+      // postprocess of the initial state: the time loop writes step 0 itself
+      if (print_timefile and not filename_time.empty()
+          and (step % print_step == 0))
       {
 
         std::ofstream out(filename_time.c_str(), std::ios::app);
@@ -1438,7 +1441,8 @@ template <int dim, int n_fe_degree>
       }
 
       // TODO DOCUMENT ME
-      if (dim == 3 and print_timefile and (step % print_step == 0))
+      if (dim == 3 and print_timefile and not filename_time.empty()
+          and (step % print_step == 0))
       {
 
         // Calculate the axial power distribution

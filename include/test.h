@@ -23,6 +23,16 @@ test_keff_problem (const std::string &input_file,
   const double tol = 2e-5);
 
 /**
+ *  @brief Run a static 1D problem whose Output_Filename lies in a subfolder of
+ *  folder, after removing folder, and check the eigenvalue in its output file.
+ */
+void
+test_output_folder (const std::string &input_file,
+  const std::string &folder,
+  const double keff,
+  const double tol = 2e-5);
+
+/**
  *  @brief Test the power and the flux per cell of a static Full SPN problem with
  *  one material: in every mode and every cell, sum_g sigma_f,g phi_g must be the
  *  power. In every mode, the first cell with power must be positive, the mean
@@ -91,6 +101,15 @@ void chek_output_vector (
  */
 void test_full_spn_vtk_modes (const std::string &input_file,
   const double tol = 1e-4);
+
+/**
+ *  @brief Test the zero-flux faces of a static 1D Full SPN problem through the
+ *  .vtk output of the run of input_file just made: in every mode and group, the
+ *  nodal flux at a face with boundary condition 0 must be at most tol times the
+ *  largest absolute flux of the mode in any group.
+ */
+void test_full_spn_zero_flux_faces (const std::string &input_file,
+  const double tol = 1e-5);
 
 /**
  * @brief test_sum_vector()
@@ -171,12 +190,14 @@ void test_rom_power_evolution (const std::string &input_file,
 
 /*
  * @brief Run a 1D SPN time dependent problem (FE_Degree 2), only the last
- * power is checked.
+ * power is checked. With full_matrixfree_time, the time steps use the
+ * full_matrixfree time operator and the diagonal preconditioner.
  */
 void
 test_power_evolution_spn (const std::string &input_file,
   const double power,
-  const double tol = 1e-8);
+  const double tol = 1e-8,
+  const bool full_matrixfree_time = false);
 
 #endif
 

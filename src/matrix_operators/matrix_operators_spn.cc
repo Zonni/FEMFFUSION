@@ -371,10 +371,7 @@ template <int dim, int n_fe_degree>
       this->poison_mf_blocks[b]->reinit(b, this->constraints, materials,
         materials.get_materials_vector(), coeffs_val[b],
         coeffs_grad[b], boundary_conditions, albedo_factors, true,
-        coeffs_bound[b],
-        // SPN albedo convention: one Albedo_Factors entry per albedo
-        // boundary, scaling the Marshak coefficient above.
-        true);
+        coeffs_bound[b], true);
     }
 
   }

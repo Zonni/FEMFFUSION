@@ -53,6 +53,10 @@ template <int dim, int n_fe_degree>
   {
     verbose_cout << "Start of the program " << std::endl;
     AssertRelease(n_fe_degree > 0, "FE cannot be 0");
+    // The coupling tables hold up to four moments (SP3), and the moment loops
+    // run over n_moments / 2 pairs, so an even N_SPN would run as N_SPN - 1
+    AssertRelease(n_moments == 2 or n_moments == 4,
+      "Full_SPN needs N_SPN = 1 or 3");
 
     // General Options
     n_eigenvalues = prm.get_integer("N_Eigenvalues");
@@ -305,6 +309,22 @@ template <int dim, int n_fe_degree>
     else
       AssertRelease(false, "Unrecognized geo_type: " + geo_type);
 
+    // Albedo_Factors must hold every value that the largest Albedo code reads
+    unsigned int max_bc = 0;
+    for (unsigned int c = 0; c < boundary_conditions.size(); c++)
+      if (boundary_conditions[c] > max_bc)
+        max_bc = boundary_conditions[c];
+    if (max_bc >= 3)
+    {
+      const unsigned int n_albedo = albedo_factors.size();
+      const unsigned int n_needed = max_bc - 2;
+      AssertRelease(n_albedo >= n_needed,
+        "Albedo_Factors is too short for Boundary_Conditions code "
+        + num_to_str(max_bc) + ": needed " + num_to_str(n_needed) + ", given "
+        + num_to_str(n_albedo)
+        + " (one value per set, code 3 is set 0)");
+    }
+
     // ---------------------------------------------------------------------------------
     // Bars
     n_bars = 0;
@@ -345,19 +365,18 @@ template <int dim, int n_fe_degree>
     if (prm.get("Geometry_Matrix") != "")
     {
       verbose_cout << "parsing Geometry_Matrix... " << std::flush;
-      std::vector<std::vector<unsigned int> > geometry_matrix_2d;
-      //parse_matrix(prm.get("Geometry_Matrix"), geometry_matrix_2d,
-      //  assem_per_dim[1], assem_per_dim[0]);
       materials.set_geometry_matrix(assem_per_dim, prm.get("Geometry_Matrix"));
       AssertRelease(prm.get("Geometry_Points") == "",
         "Geometry_Matrix and Geometry_Points cannot be defined at the same time");
       verbose_cout << "Done!" << std::endl;
 
-      // Calculation n_assemblies (approximately)
+      // Calculation n_assemblies
+      const std::vector<std::vector<unsigned int> > &geometry_matrix =
+          materials.get_geometry_matrix();
       n_assemblies = 0;
       for (unsigned int r = 0; r < assem_per_dim[1]; ++r)
         for (unsigned int c = 0; c < assem_per_dim[0]; ++c)
-          if (geometry_matrix_2d[r][c] != 0)
+          if (geometry_matrix[r][c] != 0)
             n_assemblies++;
       n_assemblies *= assem_per_dim[2];
       verbose_cout << "n_assemblies: " << n_assemblies << std::endl;
@@ -673,6 +692,19 @@ template <int dim, int n_fe_degree>
 
     n_dofs_system = dof_handler_system.n_dofs();
 
+    // Zero-flux boundary conditions: the scalar flux components of every
+    // group are zero on the faces with boundary condition 0, as in StaticSPN.
+    constraints_system.clear();
+    ComponentMask scalar_flux_mask(n_blocks, false);
+    for (unsigned int mm = 0; mm < n_moments / 2; mm++)
+      for (unsigned int g = 0; g < n_groups; g++)
+        scalar_flux_mask.set(mm * (dim + 1) * n_groups + g, true);
+    for (unsigned int c = 0; c < boundary_conditions.size(); c++)
+      if (boundary_conditions[c] == 0)
+        DoFTools::make_zero_boundary_constraints(dof_handler_system, c,
+          constraints_system, scalar_flux_mask);
+    constraints_system.close();
+
     // Make the Sparsity Pattern and allocate the Matrices
     DynamicSparsityPattern csp1(n_dofs_system);
     DynamicSparsityPattern csp2(n_dofs_system);
@@ -703,7 +735,7 @@ template <int dim, int n_fe_degree>
     unsigned int moment_i, moment_j;
     unsigned int group_i, group_j;
     unsigned int mi, mj;
-    unsigned int vacuum = 0.0;
+    double vacuum = 0.0;
 
     QGauss<dim> quadrature_formula(n_fe_degree + 1);
     QGauss<dim - 1> face_quadrature_formula(n_fe_degree + 1);
@@ -867,7 +899,7 @@ template <int dim, int n_fe_degree>
                 vacuum = 1.0;
                 break;
               default: // Custom Albedo BC
-                vacuum = 100.0;
+                vacuum = albedo_factors[boundary_conditions[boundary_id] - 3];
                 break;
             }
 
@@ -904,8 +936,10 @@ template <int dim, int n_fe_degree>
 
       constraints_system.distribute_local_to_global(
         cell_A, local_dof_indices, A);
+      // No diagonal entries in the constrained rows of B, so that they only
+      // add zero eigenvalues
       constraints_system.distribute_local_to_global(
-        cell_B, local_dof_indices, B);
+        cell_B, local_dof_indices, local_dof_indices, B);
 
     }
 
