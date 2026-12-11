@@ -1,0 +1,17 @@
+# Material 1 of test/1D_time_step_change/1D_time.xsec at t = 0 and, from
+# t = 0.001 to the last step at t = 0.1, material 2 of that file (group-2
+# removal larger by 1.0e-4). With Time_Delta 0.01 the first step keeps
+# material 1 and every later step has material 2: the Step_Change_Material
+# transient of test/1D_time_step_change.
+# Time t: MatNum sigma_tr1 sigma_a1 nu_sigma_f1 sigma_f1 sigma_12
+#                sigma_tr2 sigma_a2 nu_sigma_f2 sigma_f2
+N_Perturbed_Materials 1
+Perturbed_Materials 1
+N_Time_Steps 3
+XSECS
+Time 0.0
+1  0.25  0.01  0.005  0.002  0.02  0.8  0.080   0.135  0.055
+Time 0.001
+1  0.25  0.01  0.005  0.002  0.02  0.8  0.0801  0.135  0.055
+Time 0.1
+1  0.25  0.01  0.005  0.002  0.02  0.8  0.0801  0.135  0.055

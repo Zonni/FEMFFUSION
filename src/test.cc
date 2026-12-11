@@ -892,6 +892,23 @@ int run_tests ()
   input_file = "test/1D_read_xs_file/1D_read_xs_file.prm";
   test_power_evolution(input_file, power_read_xs, 1e-6);
 
+  // Read_XS_File with the material change of the Step_Change_Material test
+  // below as table rows: material 1 at t = 0, material 2 from t = 0.001 to
+  // the last step at t = 0.1. The power is the same two-group point
+  // kinetics value (0.853414367244 after the last step)
+  std::vector<double> power_read_xs_step(1, 8.5341436724e-01);
+  input_file = "test/1D_read_xs_file/step.prm";
+  test_power_evolution(input_file, power_read_xs_step, 1e-9);
+
+  // Read_XS_File with a linear ramp of the group-2 absorption, rows every
+  // 0.02 s (steps in the middle of the intervals, the last step on the last
+  // table time) and a row at every step: both give the same power
+  std::vector<double> power_read_xs_ramp(1, 3.7673794289e-01);
+  input_file = "test/1D_read_xs_file/ramp_sparse.prm";
+  test_power_evolution(input_file, power_read_xs_ramp, 1e-9);
+  input_file = "test/1D_read_xs_file/ramp_dense.prm";
+  test_power_evolution(input_file, power_read_xs_ramp, 1e-9);
+
   // Test Step_Change_Material: steps 2 and later use the time operators of
   // step 1. One material and zero-current faces keep the flux flat, so the
   // power is that of the two-group point kinetics of the implicit-exponential
@@ -1121,6 +1138,9 @@ int run_tests ()
   // diffusion case.
   input_file = "test/1D_time_step_change/1D_time_step_sp1.prm";
   test_power_evolution_spn(input_file, 8.5341436725e-01, 1e-6);
+  // The same material change read from a Read_XS_File table
+  input_file = "test/1D_read_xs_file/step_sp1.prm";
+  test_power_evolution_spn(input_file, 8.5341436724e-01, 1e-9);
 
   // ---------------------------------------------------------------------//
   std::cout << std::endl;

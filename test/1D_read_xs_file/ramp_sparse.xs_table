@@ -1,0 +1,21 @@
+# Group-2 absorption of material 1 rising linearly, 0.08 + 0.01 t, with
+# rows every 0.02 s: with Time_Delta 0.01 every other step falls in the
+# middle of an interval, and the last step lands on the last table time,
+# 0.1. ramp_dense.xs_table has the same ramp with a row at
+# every step, so both transients must give the same power.
+N_Perturbed_Materials 1
+Perturbed_Materials 1
+N_Time_Steps 6
+XSECS
+Time 0
+1  0.25  0.01  0.005  0.002  0.02  0.8  0.080000  0.135  0.055
+Time 0.02
+1  0.25  0.01  0.005  0.002  0.02  0.8  0.080200  0.135  0.055
+Time 0.04
+1  0.25  0.01  0.005  0.002  0.02  0.8  0.080400  0.135  0.055
+Time 0.06
+1  0.25  0.01  0.005  0.002  0.02  0.8  0.080600  0.135  0.055
+Time 0.08
+1  0.25  0.01  0.005  0.002  0.02  0.8  0.080800  0.135  0.055
+Time 0.1
+1  0.25  0.01  0.005  0.002  0.02  0.8  0.081000  0.135  0.055

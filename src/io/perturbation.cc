@@ -171,14 +171,6 @@ template <int dim>
      amplitudes[6] /= materials.keff;
      }
 
-     if (type_perturbation == "Read_XS_File")
-     {
-     verbose_cout << "  get_read_xs_file... " << std::flush;
-     std::string read_xs_filename = prm.get("Read_XS_Filename");
-     get_read_xs_file(read_xs_filename);
-     verbose_cout << "   Done!" << std::endl;
-     }
-
      if (type_perturbation == "Read_XML_File")
      {
      verbose_cout << "  get_read_xs_file... " << std::flush;
@@ -187,6 +179,21 @@ template <int dim>
      verbose_cout << "   Done!" << std::endl;
      }
      */
+
+    // The table of cross sections against time of Read_XS_File. This call sat
+    // in the block commented out above, so the table was never read and the
+    // transient ran with the static cross sections.
+    if (type_perturbation == "Read_XS_File")
+    {
+      verbose_cout << "  get_read_xs_file... " << std::flush;
+      std::string read_xs_filename = prm.get("Read_XS_Filename");
+      trim(read_xs_filename);
+      AssertRelease(not read_xs_filename.empty(),
+        "Type_Perturbation = Read_XS_File needs a Read_XS_Filename");
+      get_read_xs_file(read_xs_filename);
+      verbose_cout << "   Done!" << std::endl;
+    }
+
     get_parameters_from_command_line();
   }
 
@@ -1627,12 +1634,16 @@ template <int dim>
   void Perturbation<dim>::get_read_xs_file (const std::string &xs_file)
   {
 // perturbed_xs
-    Assert(fexists(xs_file), ExcMessage("read_xs_file doesn't exist"));
+    AssertRelease(fexists(xs_file),
+      "Read_XS_Filename " + xs_file + " does not exist");
+    AssertRelease(materials.get_n_groups() == 2,
+      "Type_Perturbation = Read_XS_File is only implemented for 2 energy groups");
     std::ifstream input(xs_file.c_str(), std::ios::in);
     std::string str, keyword;
 // unsigned int mat;
 
-    unsigned int n_perturbed_materials, n_time_steps;
+    unsigned int n_perturbed_materials = 0, n_time_steps = 0;
+    bool xsecs_read = false;
     double dob;
     unsigned int uint;
     const unsigned int n_xsecs = 9;
@@ -1651,8 +1662,8 @@ template <int dim>
       {
         verbose_cout << "    N_Perturbed_Materials " << std::flush;
         iss >> n_perturbed_materials;
-        Assert(!iss.fail(),
-          ExcMessage("It must be defined the number N_Perturbed_Materials!"));
+        AssertRelease(!iss.fail(),
+          "It must be defined the number N_Perturbed_Materials in " + xs_file);
         perturbed_xs.resize(n_perturbed_materials);
         perturbed_materials.resize(n_perturbed_materials);
         verbose_cout << n_perturbed_materials << "   Done! " << std::endl;
@@ -1664,8 +1675,12 @@ template <int dim>
         for (unsigned int i = 0; i < n_perturbed_materials; i++)
         {
           iss >> number;
-          Assert(!iss.fail(),
-            ExcMessage("Enough perturbed_materials must be defined!"));
+          AssertRelease(!iss.fail() and number >= 1
+                        and static_cast<unsigned int>(number) <= materials.get_n_mats(),
+            "Perturbed_Materials of " + xs_file + " needs "
+            + num_to_str(n_perturbed_materials)
+            + " material numbers between 1 and "
+            + num_to_str(materials.get_n_mats()));
           perturbed_materials[i] = number - 1;
         }
         if (verbose_cout.is_active())
@@ -1677,14 +1692,17 @@ template <int dim>
       {
         verbose_cout << "    N_Time_Steps " << std::flush;
         iss >> n_time_steps;
-        Assert(!iss.fail(),
-          ExcMessage("It must be defined the number N_Time_Steps!"));
+        AssertRelease(!iss.fail() and n_time_steps > 1,
+          "N_Time_Steps of " + xs_file + " must be at least 2");
         verbose_cout << n_time_steps << "   Done! " << std::endl;
         perturbed_times.resize(n_time_steps);
       }
       else if (keyword == "XSECS")
       {
         verbose_cout << "  parsing XSecs..." << std::endl;
+        AssertRelease(n_time_steps > 0 and n_perturbed_materials > 0,
+          "N_Perturbed_Materials and N_Time_Steps must come before XSECS in "
+          + xs_file);
 
         // Resize perturbed_materials
         perturbed_xs.resize(n_time_steps);
@@ -1703,8 +1721,10 @@ template <int dim>
           AssertRelease(str == "Time", "It is expected a Time");
 
           iss >> dob;
-          Assert(!iss.fail(),
-            ExcMessage("It must be defined the number of materials defined!"));
+          AssertRelease(!iss.fail(),
+            "Time " + num_to_str(t + 1) + " of " + xs_file + " is not a number");
+          AssertRelease(t == 0 or dob > perturbed_times[t - 1],
+            "The times of " + xs_file + " must increase");
           perturbed_times[t] = dob;
           verbose_cout << "      Time " << perturbed_times[t]
                        << std::endl;
@@ -1723,6 +1743,10 @@ template <int dim>
             {
               // sigma_tr1
               iss >> dob;
+              AssertRelease(!iss.fail(),
+                "The line of material " + num_to_str(uint) + " at Time "
+                + num_to_str(perturbed_times[t]) + " of " + xs_file
+                + " needs " + num_to_str(n_xsecs) + " cross sections");
               perturbed_xs[t][mat][xs] = dob;
             }
             verbose_cout << "      ";
@@ -1730,8 +1754,12 @@ template <int dim>
               print_vector(perturbed_xs[t][mat]);
           }
         }
+        xsecs_read = true;
       }
     }
+    AssertRelease(xsecs_read and n_perturbed_materials > 0,
+      xs_file + " needs N_Perturbed_Materials, Perturbed_Materials,"
+      " N_Time_Steps and XSECS");
   }
 
 /**
@@ -1844,52 +1872,58 @@ template <int dim>
 template <int dim>
   void Perturbation<dim>::move_read_xs_file (double sim_time)
   {
-    double frac;
-    unsigned int pert_mat;
-    double sigma_tr1, sigma_tr2, sigma_a1, sigma_a2;
-    double nu_sigma_f1, nu_sigma_f2, sigma_f1, sigma_f2, sigma_12;
-    for (unsigned int st = 0; st + 1 < perturbed_times.size(); st++)
-      if (sim_time >= perturbed_times[st]
-          and sim_time < perturbed_times[st + 1])
-      {
-        frac = (sim_time - perturbed_times[st])
-               / (perturbed_times[st + 1] - perturbed_times[st]);
-        verbose_cout << "Update XS...   t= " << sim_time << ", " << frac
-                     << std::endl;
-        for (unsigned int mat = 0; mat < perturbed_materials.size(); mat++)
-        {
-          // Group 1
-          pert_mat = perturbed_materials[mat];
-          sigma_tr1 = (1.0 - frac) * perturbed_xs[st][mat][0]
-                      + frac * perturbed_xs[st + 1][mat][0];
-          sigma_a1 = (1.0 - frac) * perturbed_xs[st][mat][1]
-                     + frac * perturbed_xs[st + 1][mat][1];
-          nu_sigma_f1 = (1.0 - frac) * perturbed_xs[st][mat][2]
-                        + frac * perturbed_xs[st + 1][mat][2];
-          sigma_f1 = (1.0 - frac) * perturbed_xs[st][mat][3]
-                     + frac * perturbed_xs[st + 1][mat][3];
-          sigma_12 = (1.0 - frac) * perturbed_xs[st][mat][4]
-                     + frac * perturbed_xs[st + 1][mat][4];
-          sigma_tr2 = (1.0 - frac) * perturbed_xs[st][mat][5]
-                      + frac * perturbed_xs[st + 1][mat][5];
-          sigma_a2 = (1.0 - frac) * perturbed_xs[st][mat][6]
-                     + frac * perturbed_xs[st + 1][mat][6];
-          nu_sigma_f2 = (1.0 - frac) * perturbed_xs[st][mat][7]
-                        + frac * perturbed_xs[st + 1][mat][7];
-          sigma_f2 = (1.0 - frac) * perturbed_xs[st][mat][8]
-                     + frac * perturbed_xs[st + 1][mat][8];
+    // Interpolate linearly between the rows st and st + 1 of the table that
+    // hold sim_time. A time outside the table is refused.
+    const unsigned int n_times = perturbed_times.size();
+    AssertRelease(n_times > 1, "The Read_XS_File table needs two times");
 
-          materials.set_sigma_tr(sigma_tr1, 0, pert_mat);
-          materials.set_sigma_tr(sigma_tr2, 1, pert_mat);
-          materials.set_sigma_r(sigma_a1 + sigma_12, 0, pert_mat);
-          materials.set_sigma_r(sigma_a2, 1, pert_mat);
-          materials.set_nu_sigma_f(nu_sigma_f1 / materials.keff, 0, pert_mat);
-          materials.set_nu_sigma_f(nu_sigma_f2 / materials.keff, 1, pert_mat);
-          materials.set_sigma_f(sigma_f1 / materials.keff, 0, pert_mat);
-          materials.set_sigma_f(sigma_f2 / materials.keff, 1, pert_mat);
-          materials.set_sigma_s(sigma_12, 0, 1, pert_mat);
-        }
+    // The transient accumulates its time step by step, so a step on a table
+    // time can miss it by a few ulp: allow that much, not more.
+    const double tol = 1e-9
+                       * std::max(1.0, perturbed_times.back() - perturbed_times[0]);
+    AssertRelease(sim_time >= perturbed_times[0] - tol
+                  and sim_time <= perturbed_times.back() + tol,
+      "The Read_XS_File table covers t = " + num_to_str(perturbed_times[0])
+      + " to " + num_to_str(perturbed_times.back())
+      + ", not t = " + num_to_str(sim_time));
+
+    unsigned int st = n_times - 2;
+    for (unsigned int s = 0; s + 2 < n_times; s++)
+      if (sim_time < perturbed_times[s + 1])
+      {
+        st = s;
+        break;
       }
+    const unsigned int st1 = st + 1;
+    const double frac = std::min(1.0, std::max(0.0,
+      (sim_time - perturbed_times[st])
+      / (perturbed_times[st1] - perturbed_times[st])));
+    verbose_cout << "Update XS...   t= " << sim_time << ", row " << st
+                 << ", " << frac << std::endl;
+
+    for (unsigned int mat = 0; mat < perturbed_materials.size(); mat++)
+    {
+      const unsigned int pert_mat = perturbed_materials[mat];
+      // sigma_tr1 sigma_a1 nu_sigma_f1 sigma_f1 sigma_12
+      // sigma_tr2 sigma_a2 nu_sigma_f2 sigma_f2
+      std::vector<double> xs(perturbed_xs[st][mat].size());
+      for (unsigned int i = 0; i < xs.size(); i++)
+        xs[i] = (1.0 - frac) * perturbed_xs[st][mat][i]
+                + frac * perturbed_xs[st1][mat][i];
+
+      // The readers set sigma_t = sigma_tr; the SPN operators use sigma_t
+      materials.set_sigma_tr(xs[0], 0, pert_mat);
+      materials.set_sigma_t(xs[0], 0, pert_mat);
+      materials.set_sigma_tr(xs[5], 1, pert_mat);
+      materials.set_sigma_t(xs[5], 1, pert_mat);
+      materials.set_sigma_r(xs[1] + xs[4], 0, pert_mat);
+      materials.set_sigma_r(xs[6], 1, pert_mat);
+      materials.set_nu_sigma_f(xs[2] / materials.keff, 0, pert_mat);
+      materials.set_nu_sigma_f(xs[7] / materials.keff, 1, pert_mat);
+      materials.set_sigma_f(xs[3] / materials.keff, 0, pert_mat);
+      materials.set_sigma_f(xs[8] / materials.keff, 1, pert_mat);
+      materials.set_sigma_s(xs[4], 0, 1, pert_mat);
+    }
   }
 
 /*
