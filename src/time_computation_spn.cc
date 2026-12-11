@@ -1053,6 +1053,12 @@ template <int dim, int n_fe_degree>
   void TimeNeutronSPN<dim, n_fe_degree>::setup_preconditioner ()
   {
 
+    // The Broyden updates are not set up in SPN transients (see below), and
+    // applying them uses an uninitialized solver
+    AssertRelease(type_preconditioner == "fixed",
+      "Type_Time_Preconditioner = " + type_preconditioner
+      + " is not implemented in SPN transients, use fixed");
+
     /*
      * Setup the initial preconditioners
      */
