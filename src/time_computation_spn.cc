@@ -1224,7 +1224,9 @@ template <int dim, int n_fe_degree>
     phi_norm = phi[0];
     phi_norm *= 1.0 / power_total;
 
-    if (print_timefile)
+    // filename_time is set when run() creates the .time file, after the
+    // postprocess of the initial state: the time loop writes step 0 itself
+    if (print_timefile and not filename_time.empty())
     {
 
       std::ofstream out(filename_time.c_str(), std::ios::app);
@@ -1238,7 +1240,7 @@ template <int dim, int n_fe_degree>
         "Power per assembly \n", true, 10);
     }
 
-    if (dim == 3 and print_timefile)
+    if (dim == 3 and print_timefile and not filename_time.empty())
     {
 
       // Normalize the values of the power and fluxes per cell
