@@ -1848,7 +1848,7 @@ template <int dim>
     unsigned int pert_mat;
     double sigma_tr1, sigma_tr2, sigma_a1, sigma_a2;
     double nu_sigma_f1, nu_sigma_f2, sigma_f1, sigma_f2, sigma_12;
-    for (unsigned int st = 0; st < perturbed_times.size(); st++)
+    for (unsigned int st = 0; st + 1 < perturbed_times.size(); st++)
       if (sim_time >= perturbed_times[st]
           and sim_time < perturbed_times[st + 1])
       {
