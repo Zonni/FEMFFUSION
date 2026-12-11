@@ -36,7 +36,7 @@ set Boundary_Conditions = 3    3   3    3     4  4
 
 # Set Albedo Factor, beta, defining the BC as   n D \nabla \phi = \beta \phi
 # Each Factor for each albedo greater than 2
-set Albedo_Factors      = 0.4692  0.4692
+set Albedo_Factors      = 0.4692  0.4692  0.4692  0.4692
 
 
 # OUT OPTIONS
