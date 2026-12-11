@@ -148,12 +148,14 @@ void run_test_static_rom (const std::string &input_file,
 
 /*
  * @brief Run a 1D SPN time dependent problem (FE_Degree 2), only the last
- * power is checked.
+ * power is checked. With full_matrixfree_time, the time steps use the
+ * full_matrixfree time operator and the diagonal preconditioner.
  */
 void
 test_power_evolution_spn (const std::string &input_file,
   const double power,
-  const double tol = 1e-8);
+  const double tol = 1e-8,
+  const bool full_matrixfree_time = false);
 
 #endif
 

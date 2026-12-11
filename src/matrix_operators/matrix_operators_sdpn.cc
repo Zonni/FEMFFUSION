@@ -479,6 +479,7 @@ template <int dim, int n_fe_degree>
                   materials.get_materials_vector(),
                   coeffs_L[gi][gj][mi][mj],
                   boundary_conditions,
+                  albedo_factors,
                   sdpn_marshack_coeff2[mi][mj],
                   listen_to_material_id); // With BC
               else
@@ -605,6 +606,7 @@ template <int dim, int n_fe_degree>
                   materials.get_materials_vector(),
                   coeffs_L[gi][gj][mi][mj],
                   boundary_conditions,
+                  albedo_factors,
                   sdpn_marshack_coeff2[mi][mj],
                   listen_to_material_id); // With BC
               else
@@ -648,7 +650,7 @@ template <int dim, int n_fe_degree>
       this->poison_mf_blocks[b]->reinit(b, this->constraints, materials,
         materials.get_materials_vector(), coeffs_val[b],
         coeffs_grad[b], boundary_conditions, albedo_factors, true,
-        coeffs_bound[b]);
+        coeffs_bound[b], true);
     }
 
   }

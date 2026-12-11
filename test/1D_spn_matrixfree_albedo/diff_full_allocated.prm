@@ -1,0 +1,26 @@
+# 20 cm 2-group diffusion slab, three cells of fuel and one of reflector, with
+# the left face in Albedo set 0 (code 3, factors 0.25 and 0.3 of groups 1
+# and 2) and the right face in set 1 (code 4, factors 1.0 and 1.2).
+# Allocated matrices: the k of the matrix-free case.
+set Dimension                = 1
+set Transport_Appr           = Diffusion
+set N_Eigenvalues            = 1
+set Energy_Groups            = 2
+set Geometry_Type            = Rectangular
+set FE_Degree                = 3
+set N_Refinements            = 3
+set Mesh_Size                = 4
+set Cell_Pitch_x             = 4* 5.0
+
+# Boundary Conditions (LEFT RIGHT) (0 ZeroFlux) (1 ZeroCurrent) (2 Vacuum) (3 Albedo)
+set Boundary_Conditions      = 3 4
+set Albedo_Factors           = 0.25 0.3 1.0 1.2
+set Matrix_Free_Type         = full_allocated
+
+set Output_Flag              = false
+set Print_Grid_Flag          = false
+set XSEC_Type                = XSEC
+set XSECS_Filename           = test/1D_spn_matrixfree_albedo/1D_2g.xsec
+set Output_Filename          = test/1D_spn_matrixfree_albedo/diff_full_allocated.out
+set EPS_Tolerance            = 1e-12
+set KSP_Tolerance            = 1e-12
