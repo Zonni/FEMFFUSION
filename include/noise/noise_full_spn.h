@@ -167,7 +167,6 @@ template <int dim, int n_fe_degree>
     // Solver Options
     double tol_ksp_noise;
     double memory_consumption;
-    std::string renumbering;
     std::string solver_type;
 
     // Detectors

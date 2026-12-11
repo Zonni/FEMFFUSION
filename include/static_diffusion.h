@@ -65,12 +65,17 @@
 #include "eps_solvers/eps_solver_2g.h"
 #include "matrix_operators/matrix_operators_petsc.h"
 
-/**
- *
- */
 using namespace dealii;
 
-// Here begins the important class StaticDiffusion that defines all the problem
+/**
+ * @brief Steady-state multigroup neutron diffusion solver.
+ *
+ * Builds the grid, reads the cross sections and assembles the transport (L) and
+ * fission (M) operators, then solves the generalized eigenproblem
+ * L*phi = (1/keff) * M*phi for the requested number of modes. Every downstream
+ * solver (transient, noise, ROM) is constructed from a completed instance of
+ * this class.
+ */
 template <int dim, int n_fe_degree>
   class StaticDiffusion
   {
@@ -86,7 +91,6 @@ template <int dim, int n_fe_degree>
     void run (ParameterHandler &prm);
 
     // Parse input files
-    void parse_xsec_ext_file (std::string);
     void get_parameters_from_command_line ();
 
     // Build grid
@@ -99,7 +103,6 @@ template <int dim, int n_fe_degree>
     void assemble_system_lambda ();
     void assemble_system_alpha ();
     void assemble_system_gamma ();
-    void assemble_coarse_system ();
     PetscErrorCode print_matrices ();
     void show_cells ();
 
@@ -107,14 +110,9 @@ template <int dim, int n_fe_degree>
      * @brief Solvers
      */
     void solve_eps ();
-    void solve_eps_alpha ();
-    void solve_eps_gamma ();
-
-    void clear_vectors ();
 
     // Output results
     void postprocess ();
-    void postprocess2 ();
     void output_results () const;
 
     // save and load
@@ -142,9 +140,9 @@ template <int dim, int n_fe_degree>
     bool adjoint;
     bool init_adjoint_from_direct;
     bool static_ksp_tol;
+    bool out_to_noise;
     bool show_eps_convergence;
     bool residual_norm;
-    bool spectral_index;
     bool p_init;
     bool to_init;
     bool refine_y;
@@ -211,6 +209,9 @@ template <int dim, int n_fe_degree>
     double tol_ksp;
 
     std::string solver_type;
+    std::string precond_type;
+    /** Degree of the geometric mapping; 1 draws every cell with straight edges. */
+    unsigned int mapping_degree;
 
     std::vector<double> albedo_factors;
     double memory_consumption;

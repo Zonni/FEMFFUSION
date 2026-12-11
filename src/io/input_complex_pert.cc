@@ -26,7 +26,8 @@ namespace XMLInput
 {
 
 /**
- *
+ * @brief Read the complex cross-section perturbations from the XML file
+ *        @p filename into the per-material DXS_single entries.
  */
 void InputPert::load (const std::string &filename)
 {
@@ -124,7 +125,8 @@ void InputPert::load (const std::string &filename)
 }
 
 /**
- *
+ * @brief Check that nu*sigma_f is consistent with nu and sigma_f for this
+ *        material, and warn if the file gave contradictory values.
  */
 void InputPert::check_nusigf (DXS_single &xs_) const
   {
@@ -174,7 +176,7 @@ void InputPert::check_nusigf (DXS_single &xs_) const
 }
 
 /**
- *
+ * document me
  */
 void InputPert::calc_nusigf (DXS_single &xs_)
 {
@@ -186,7 +188,7 @@ void InputPert::calc_nusigf (DXS_single &xs_)
 }
 
 /**
- *
+ * @todo document me
  */
 void InputPert::check_sigmat (DXS_single &xs_) const
   {

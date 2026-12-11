@@ -67,18 +67,18 @@ template <int dim, int n_fe_degree>
       std::vector<PETScWrappers::MPI::BlockVector> &phi_adj);
     void solve_slepc_2g (std::vector<double> &eigenvalues,
       std::vector<PETScWrappers::MPI::BlockVector> &phi);
-    void solve_slepc_7g (std::vector<double> &eigenvalues,
-      std::vector<PETScWrappers::MPI::BlockVector> &phi);
     void solve_power_it (std::vector<double> &eigenvalues,
       std::vector<PETScWrappers::MPI::BlockVector> &phi);
     void solve_gd (std::vector<double> &eigenvalues,
       std::vector<PETScWrappers::MPI::BlockVector> &phi);
-    void solve_ks (std::vector<double> &eigenvalues,
-      std::vector<PETScWrappers::MPI::BlockVector> &phi);
     void solve_bifpam (std::vector<double> &eigenvalues,
       std::vector<PETScWrappers::MPI::BlockVector> &phi,
       bool hybrid = false);
-    void solve_newton (std::vector<double> &eigenvalues,
+    /**
+     * @return false if, in hybrid mode, Newton stopped because its
+     *         eigenvectors collapsed (see SolverNewton::collapsed).
+     */
+    bool solve_newton (std::vector<double> &eigenvalues,
       std::vector<PETScWrappers::MPI::BlockVector> &phi,
       bool hybrid = false);
     void solve_hybrid (std::vector<double> &eigenvalues,
@@ -122,10 +122,16 @@ template <int dim, int n_fe_degree>
     // Parameters
     std::string input_file;
     double tol_eps;
+    /** Tolerance actually used by the linear solves of the chosen solver. */
+    double tol_ksp_used;
     double tol_ksp;
 
     MatrixFreeType matrixfree_type;
     std::string precond_type;
+
+    /** Hold the within-group tolerance fixed instead of tightening it with the
+     *  outer residual. Only the power iteration acts on it. */
+    bool static_ksp_tol;
     unsigned int n_subkry;
     bool adjoint;
 

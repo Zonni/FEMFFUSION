@@ -6,6 +6,7 @@
  */
 
 #include "../../include/matrix_operators/matrix_operators_spn_time.h"
+#include "../../include/time_scheme.h"
 #include "../../include/matrix_operators/matrix_operators_base.h"
 
 #include <deal.II/dofs/dof_handler.h>
@@ -13,6 +14,7 @@
 #include <deal.II/grid/tria_description.h>
 
 #include <deal.II/fe/fe_q.h>
+#include <deal.II/fe/mapping_q.h>
 #include <deal.II/fe/fe_dgq.h>
 
 #include <deal.II/lac/full_matrix.h>
@@ -38,7 +40,8 @@
 using namespace dealii;
 
 /**
- *
+ * @brief Constructor: keep references to the DoFHandler and constraints; no
+ *        storage is allocated until reinit().
  */
 template <int dim, int n_fe_degree>
   SystemMatrixTimeSPN<dim, n_fe_degree>::SystemMatrixTimeSPN (const MPI_Comm &comm,
@@ -56,7 +59,8 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Allocate and assemble the SPN time-step system matrix for this
+ *        @p materials, SPN order and boundary configuration.
  */
 template <int dim, int n_fe_degree>
   void SystemMatrixTimeSPN<dim, n_fe_degree>::reinit (const Materials &materials,
@@ -95,27 +99,34 @@ template <int dim, int n_fe_degree>
     }
     else if (this->matrixfree_type == full_allocated)
     {
-      // Resize matrix_blocks
-      this->matrix_blocks.resize(this->n_blocks,
-        std::vector<PETScWrappers::MPI::SparseMatrix*>(this->n_blocks));
-      this->locally_owned_dofs = dof_handler.locally_owned_dofs();
+      if (!this->geometry_ready)
+      {
+        this->matrix_blocks.resize(this->n_blocks,
+          std::vector<PETScWrappers::MPI::SparseMatrix*>(this->n_blocks));
+        this->locally_owned_dofs = dof_handler.locally_owned_dofs();
 
-      DynamicSparsityPattern dsp(dof_handler.n_dofs());
-      DoFTools::make_sparsity_pattern(dof_handler, dsp, constraints, true);
+        DynamicSparsityPattern dsp(dof_handler.n_dofs());
+        DoFTools::make_sparsity_pattern(dof_handler, dsp, constraints, true);
 
-      SparsityTools::distribute_sparsity_pattern(dsp,
-        this->locally_owned_dofs,
-        this->comm, this->locally_relevant_dofs);
-      this->sp.copy_from(dsp);
+        SparsityTools::distribute_sparsity_pattern(dsp,
+          this->locally_owned_dofs,
+          this->comm, this->locally_relevant_dofs);
+        this->sp.copy_from(dsp);
 
-      for (unsigned int b1 = 0; b1 < this->n_blocks; b1++)
-        for (unsigned int b2 = 0; b2 < this->n_blocks; b2++)
-        {
-          this->matrix_blocks[b1][b2] =
-                                        new PETScWrappers::MPI::SparseMatrix;
-          this->matrix_blocks[b1][b2]->reinit(this->locally_owned_dofs,
-            this->locally_owned_dofs, this->sp, this->comm);
-        }
+        for (unsigned int b1 = 0; b1 < this->n_blocks; b1++)
+          for (unsigned int b2 = 0; b2 < this->n_blocks; b2++)
+          {
+            this->matrix_blocks[b1][b2] =
+                                          new PETScWrappers::MPI::SparseMatrix;
+            this->matrix_blocks[b1][b2]->reinit(this->locally_owned_dofs,
+              this->locally_owned_dofs, this->sp, this->comm);
+          }
+        this->geometry_ready = true;
+      }
+      else
+        for (unsigned int b1 = 0; b1 < this->n_blocks; b1++)
+          for (unsigned int b2 = 0; b2 < this->n_blocks; b2++)
+            *(this->matrix_blocks[b1][b2]) = 0.0;
 
       assemble_full_matrices(materials, boundary_conditions, albedo_factors);
     }
@@ -125,7 +136,8 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief non_diagonal setup: assemble only the diagonal blocks, keep the
+ * coupling blocks matrix-free.
  */
 template <int dim, int n_fe_degree>
   void SystemMatrixTimeSPN<dim, n_fe_degree>::reinit_non_diagonal (
@@ -146,14 +158,16 @@ template <int dim, int n_fe_degree>
 
     std::vector<double> exp_value(materials.get_n_precursors());
 
-    if (this->type_scheme == "implicit-exponential")
+    if (is_implicit_precursor_scheme(this->type_scheme))
     {
+      // Delayed production folded into the matrix: beta_k * lambda_k *
+      // production factor, which is beta_k (1 - e^-x) or beta_k x/(1+x).
       for (unsigned int np = 0; np < materials.get_n_precursors(); np++)
         exp_value[np] = materials.get_delayed_fraction(0, np)
-                        * (1
-                           - exp(
-                             -materials.get_delayed_decay_constant(0, np)
-                             * this->delta_t));
+                        * materials.get_delayed_decay_constant(0, np)
+                        * precursor_production_factor(this->type_scheme,
+                          materials.get_delayed_decay_constant(0, np),
+                          this->delta_t);
     }
 
     for (unsigned int gi = 0; gi < n_groups; gi++)
@@ -173,8 +187,7 @@ template <int dim, int n_fe_degree>
                 for (unsigned int m3 = 1; m3 < this->n_moments; m3++)
                   coeffs_L[gi][gj][mi][mj][mat] +=
                       sp_coeff[m3][mi][mj]
-                      * (materials.get_sigma_r(gi, mat)
-                         + materials.get_sigma_s(gi, gi, mat));
+                      * materials.get_sigma_t(gi, mat);
                 // velocity
                 for (unsigned int m3 = 0; m3 < this->n_moments; m3++)
                   coeffs_L[gi][gj][mi][mj][mat] +=
@@ -219,13 +232,21 @@ template <int dim, int n_fe_degree>
     additional_data.mapping_update_flags_boundary_faces = (update_values
                                                            | update_JxW_values);
 
-    MappingQ1<dim> mapping;
-    matfree_data.reinit(mapping, dof_handler, constraints, QGauss<1>(n_fe_degree + 1),
-      additional_data);
+    if (!this->geometry_ready)
+    {
+      MappingQ<dim> mapping(this->mapping_degree);
+      matfree_data.reinit(mapping, dof_handler, constraints, QGauss<1>(n_fe_degree + 1),
+        additional_data);
 
-    this->mass_mf_blocks.resize(this->n_blocks,
-      std::vector<MassOperator<dim, n_fe_degree, double>*>(
-        this->n_blocks));
+      this->mass_mf_blocks.resize(this->n_blocks,
+        std::vector<MassOperator<dim, n_fe_degree, double>*>(
+          this->n_blocks));
+      for (unsigned int b1 = 0; b1 < this->n_blocks; b1++)
+        for (unsigned int b2 = 0; b2 < this->n_blocks; b2++)
+          if (b1 != b2)
+            this->mass_mf_blocks[b1][b2] = new MassOperator<dim,
+                n_fe_degree, double>(matfree_data);
+    }
     unsigned int bi, bj;
     for (unsigned int gi = 0; gi < n_groups; gi++)
       for (unsigned int mi = 0; mi < this->n_moments; mi++)
@@ -236,8 +257,6 @@ template <int dim, int n_fe_degree>
             bj = gm_to_b(gj, mj);
             if (bi != bj)
             {
-              this->mass_mf_blocks[bi][bj] = new MassOperator<dim,
-                  n_fe_degree, double>(matfree_data);
               if (gi == gj)
                 this->mass_mf_blocks[bi][bj]->reinit(constraints,
                   materials.get_materials_vector(),
@@ -254,30 +273,36 @@ template <int dim, int n_fe_degree>
           }
 
     //  --------- Diagonal Blocks  ---------
-
-    this->matrix_blocks.resize(this->n_blocks,
-      std::vector<PETScWrappers::MPI::SparseMatrix*>(this->n_blocks));
-
-    DynamicSparsityPattern dsp(this->locally_relevant_dofs);
-    DoFTools::make_sparsity_pattern(dof_handler, dsp, constraints, true);
-
-    SparsityTools::distribute_sparsity_pattern(dsp,
-      this->locally_owned_dofs, this->comm,
-      this->locally_relevant_dofs);
-    this->sp.copy_from(dsp);
-
-    for (unsigned int b = 0; b < this->n_blocks; b++)
+    if (!this->geometry_ready)
     {
-      this->matrix_blocks[b][b] = new PETScWrappers::MPI::SparseMatrix;
-      this->matrix_blocks[b][b]->reinit(this->locally_owned_dofs,
-        this->locally_owned_dofs, this->sp, this->comm);
+      this->matrix_blocks.resize(this->n_blocks,
+        std::vector<PETScWrappers::MPI::SparseMatrix*>(this->n_blocks));
+
+      DynamicSparsityPattern dsp(this->locally_relevant_dofs);
+      DoFTools::make_sparsity_pattern(dof_handler, dsp, constraints, true);
+
+      SparsityTools::distribute_sparsity_pattern(dsp,
+        this->locally_owned_dofs, this->comm,
+        this->locally_relevant_dofs);
+      this->sp.copy_from(dsp);
+
+      for (unsigned int b = 0; b < this->n_blocks; b++)
+      {
+        this->matrix_blocks[b][b] = new PETScWrappers::MPI::SparseMatrix;
+        this->matrix_blocks[b][b]->reinit(this->locally_owned_dofs,
+          this->locally_owned_dofs, this->sp, this->comm);
+      }
+      this->geometry_ready = true;
     }
+    else
+      for (unsigned int b = 0; b < this->n_blocks; b++)
+        *(this->matrix_blocks[b][b]) = 0.0;
 
     assemble_diagonal_matrices(materials, boundary_conditions, albedo_factors);
   }
 
 /**
- *
+ * @brief full_matrixfree setup: keep every block matrix-free.
  */
 template <int dim, int n_fe_degree>
   void SystemMatrixTimeSPN<dim, n_fe_degree>::reinit_full_matrixfree (
@@ -298,14 +323,16 @@ template <int dim, int n_fe_degree>
 
     std::vector<double> exp_value(materials.get_n_precursors());
 
-    if (this->type_scheme == "implicit-exponential")
+    if (is_implicit_precursor_scheme(this->type_scheme))
     {
+      // Delayed production folded into the matrix: beta_k * lambda_k *
+      // production factor, which is beta_k (1 - e^-x) or beta_k x/(1+x).
       for (unsigned int np = 0; np < materials.get_n_precursors(); np++)
         exp_value[np] = materials.get_delayed_fraction(0, np)
-                        * (1
-                           - exp(
-                             -materials.get_delayed_decay_constant(0, np)
-                             * this->delta_t));
+                        * materials.get_delayed_decay_constant(0, np)
+                        * precursor_production_factor(this->type_scheme,
+                          materials.get_delayed_decay_constant(0, np),
+                          this->delta_t);
     }
 
     for (unsigned int gi = 0; gi < n_groups; gi++)
@@ -325,8 +352,7 @@ template <int dim, int n_fe_degree>
                 for (unsigned int m3 = 1; m3 < this->n_moments; m3++)
                   coeffs_L[gi][gj][mi][mj][mat] +=
                       sp_coeff[m3][mi][mj]
-                      * (materials.get_sigma_r(gi, mat)
-                         + materials.get_sigma_s(gi, gi, mat));
+                      * materials.get_sigma_t(gi, mat);
                 // velocity
                 for (unsigned int m3 = 0; m3 < this->n_moments; m3++)
                   coeffs_L[gi][gj][mi][mj][mat] +=
@@ -371,13 +397,21 @@ template <int dim, int n_fe_degree>
     additional_data.mapping_update_flags_boundary_faces = (update_values
                                                            | update_JxW_values);
 
-    MappingQ1<dim> mapping;
-    matfree_data.reinit(mapping, dof_handler, constraints, QGauss<1>(n_fe_degree + 1),
-      additional_data);
+    if (!this->geometry_ready)
+    {
+      MappingQ<dim> mapping(this->mapping_degree);
+      matfree_data.reinit(mapping, dof_handler, constraints, QGauss<1>(n_fe_degree + 1),
+        additional_data);
 
-    this->mass_mf_blocks.resize(this->n_blocks,
-      std::vector<MassOperator<dim, n_fe_degree, double>*>(
-        this->n_blocks));
+      this->mass_mf_blocks.resize(this->n_blocks,
+        std::vector<MassOperator<dim, n_fe_degree, double>*>(
+          this->n_blocks));
+      for (unsigned int b1 = 0; b1 < this->n_blocks; b1++)
+        for (unsigned int b2 = 0; b2 < this->n_blocks; b2++)
+          if (b1 != b2)
+            this->mass_mf_blocks[b1][b2] = new MassOperator<dim,
+                n_fe_degree, double>(matfree_data);
+    }
     unsigned int bi, bj;
     for (unsigned int gi = 0; gi < n_groups; gi++)
       for (unsigned int mi = 0; mi < this->n_moments; mi++)
@@ -388,8 +422,6 @@ template <int dim, int n_fe_degree>
             bj = gm_to_b(gj, mj);
             if (bi != bj)
             {
-              this->mass_mf_blocks[bi][bj] = new MassOperator<dim,
-                  n_fe_degree, double>(matfree_data);
               if (gi == gj)
                 this->mass_mf_blocks[bi][bj]->reinit(constraints,
                   materials.get_materials_vector(),
@@ -427,15 +459,19 @@ template <int dim, int n_fe_degree>
         }
       }
 
-    this->poison_mf_blocks.resize(this->n_blocks);
+    if (!this->geometry_ready)
+    {
+      this->poison_mf_blocks.resize(this->n_blocks);
+      for (unsigned int b = 0; b < this->n_blocks; b++)
+        this->poison_mf_blocks[b] =
+                                    new PoissonOperator<dim, n_fe_degree, double>(
+                                      matfree_data);
+      this->geometry_ready = true;
+    }
 
     // Diagonal blocks
     for (unsigned int b = 0; b < this->n_blocks; b++)
     {
-      this->poison_mf_blocks[b] =
-                                  new PoissonOperator<dim, n_fe_degree, double>(
-                                    matfree_data);
-
       this->poison_mf_blocks[b]->reinit(b, this->constraints, materials,
         materials.get_materials_vector(), coeffs_val[b],
         coeffs_grad[b], boundary_conditions, albedo_factors, true,
@@ -444,7 +480,8 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Map an (energy group, SPN moment) pair to its block index,
+ * n_moments * group + moment.
  */
 template <int dim, int n_fe_degree>
   unsigned int SystemMatrixTimeSPN<dim, n_fe_degree>::gm_to_b (
@@ -455,7 +492,7 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Assemble only the diagonal blocks of the SPN time-step operator.
  */
 template <int dim, int n_fe_degree>
   void SystemMatrixTimeSPN<dim, n_fe_degree>::assemble_diagonal_matrices (
@@ -463,131 +500,119 @@ template <int dim, int n_fe_degree>
     const std::vector<unsigned int> &boundary_conditions,
     const std::vector<double> &albedo_factors)
   {
-    double val, grad;
-    double D, sigma, bc_coeff;
-    double factor = 0.0;
-    QGauss<dim> quadrature_formula(n_fe_degree + 1);
-    QGauss<dim - 1> face_quadrature_formula(n_fe_degree + 1);
-
-    FEValues<dim> fe_values(dof_handler.get_fe(), quadrature_formula,
-      update_values | update_gradients | update_quadrature_points
-      | update_JxW_values);
-    FEFaceValues<dim> fe_face_values(dof_handler.get_fe(),
-      face_quadrature_formula,
-      update_values | update_JxW_values | update_quadrature_points);
-
+    const unsigned int n_groups = materials.get_n_groups();
     const unsigned int dofs_per_cell = dof_handler.get_fe().dofs_per_cell;
-    const unsigned int n_q_points = quadrature_formula.size();
-    const unsigned int n_face_q_points = face_quadrature_formula.size();
 
-    FullMatrix<double> cell_val(dofs_per_cell, dofs_per_cell);
-    FullMatrix<double> cell_grad(dofs_per_cell, dofs_per_cell);
-    FullMatrix<double> cell_bound(dofs_per_cell, dofs_per_cell);
-    FullMatrix<double> cell_L(dofs_per_cell, dofs_per_cell);
-    std::vector<types::global_dof_index> local_dof_indices(dofs_per_cell);
+    // ---- First call: integrate the mesh-dependent cell matrices once ----
+    if (cell_cache.empty())
+    {
+      QGauss<dim> quadrature_formula(n_fe_degree + 1);
+      QGauss<dim - 1> face_quadrature_formula(n_fe_degree + 1);
 
-    bool show_materials = false;
-    bool show_boundary = false;
-    get_bool_from_options("-show_boundary", show_boundary);
-    get_bool_from_options("-show_materials", show_materials);
+      FEValues<dim> fe_values(*this->mapping_for_assembly, dof_handler.get_fe(),
+        quadrature_formula,
+        update_values | update_gradients | update_quadrature_points
+        | update_JxW_values);
+      FEFaceValues<dim> fe_face_values(*this->mapping_for_assembly,
+        dof_handler.get_fe(), face_quadrature_formula,
+        update_values | update_JxW_values | update_quadrature_points);
 
-    typename DoFHandler<dim>::active_cell_iterator cell =
-                                                          dof_handler.begin_active(),
-        endc = dof_handler.end();
-    for (; cell != endc; ++cell)
-      if (cell->is_locally_owned())
-      {
-        fe_values.reinit(cell);
+      const unsigned int n_q_points = quadrature_formula.size();
+      const unsigned int n_face_q_points = face_quadrature_formula.size();
 
-        const unsigned int mat = materials.get_material_id<dim>(cell);
+      bool show_boundary = false;
+      get_bool_from_options("-show_boundary", show_boundary);
 
-        cell_grad = 0;
-        cell_val = 0;
-        cell_bound = 0;
+      cell_cache.reserve(dof_handler.get_triangulation().n_active_cells());
 
-        //
-        for (unsigned int i = 0; i < dofs_per_cell; ++i)
-          for (unsigned int j = 0; j < dofs_per_cell; ++j)
-            for (unsigned int q_p = 0; q_p < n_q_points; ++q_p)
-            {
-              val = fe_values.shape_value(i, q_p)
-                    * fe_values.shape_value(j, q_p)
-                    * fe_values.JxW(q_p);
+      typename DoFHandler<dim>::active_cell_iterator cell =
+                                                            dof_handler.begin_active(),
+          endc = dof_handler.end();
+      for (; cell != endc; ++cell)
+        if (cell->is_locally_owned())
+        {
+          fe_values.reinit(cell);
+          cell_cache.emplace_back();
+          CellGeometry &cg = cell_cache.back();
+          cg.cell = cell;
+          cg.dofs.resize(dofs_per_cell);
+          cell->get_dof_indices(cg.dofs);
+          cg.val.reinit(dofs_per_cell, dofs_per_cell);
+          cg.grad.reinit(dofs_per_cell, dofs_per_cell);
+          cg.bound.reinit(dofs_per_cell, dofs_per_cell);
 
-              cell_val(i, j) += val;
-
-              grad = fe_values.shape_grad(i, q_p)
-                     * fe_values.shape_grad(j, q_p)
-                     * fe_values.JxW(q_p);
-
-              cell_grad(i, j) += grad;
-            }
-
-        // Take care of albedo Boundary Conditions: Boundary integral
-        for (unsigned int f = 0; f < GeometryInfo<dim>::faces_per_cell; ++f)
-          if (cell->face(f)->at_boundary())
-          {
-            types::boundary_id boundary_id =
-                                             cell->face(f)->boundary_id();
-            AssertIndexRange(boundary_id, boundary_conditions.size());
-
-            if (boundary_conditions[boundary_id] > 1)
-            {
-              fe_face_values.reinit(cell, f);
-              switch (boundary_conditions[boundary_id])
+          for (unsigned int i = 0; i < dofs_per_cell; ++i)
+            for (unsigned int j = 0; j < dofs_per_cell; ++j)
+              for (unsigned int q_p = 0; q_p < n_q_points; ++q_p)
               {
-                case 2: // Vacuum BC
-                  factor = 1.0;
-                  break;
-                default: // Custom Albedo BC
-                  factor =
-                           albedo_factors[boundary_conditions[boundary_id]
-                                          - 3];
-                  break;
+                cg.val(i, j) += fe_values.shape_value(i, q_p)
+                                * fe_values.shape_value(j, q_p)
+                                * fe_values.JxW(q_p);
+                cg.grad(i, j) += fe_values.shape_grad(i, q_p)
+                                 * fe_values.shape_grad(j, q_p)
+                                 * fe_values.JxW(q_p);
               }
 
+          for (unsigned int f = 0; f < GeometryInfo<dim>::faces_per_cell; ++f)
+            if (cell->face(f)->at_boundary())
+            {
+              types::boundary_id boundary_id = cell->face(f)->boundary_id();
+              AssertIndexRange(boundary_id, boundary_conditions.size());
+              if (show_boundary)
+                std::cout << " Cell " << cell->user_index() + 1 << " face " << f
+                          << " at boundary " << int(boundary_id)
+                          << " with bc conditions "
+                          << boundary_conditions[boundary_id] << std::endl;
+              if (boundary_conditions[boundary_id] <= 1)
+                continue;
+
+              cg.at_boundary = true;
+              const double factor =
+                  (boundary_conditions[boundary_id] == 2) ?
+                      1.0 : // Vacuum BC
+                      albedo_factors[boundary_conditions[boundary_id] - 3];
+              fe_face_values.reinit(cell, f);
               for (unsigned int q_p = 0; q_p < n_face_q_points; ++q_p)
                 for (unsigned int i = 0; i < dofs_per_cell; ++i)
-                  for (unsigned int j = 0; j < dofs_per_cell;
-                      ++j)
-                  {
-                    val = fe_face_values.shape_value(i, q_p)
-                          * fe_face_values.shape_value(j, q_p)
-                          * fe_face_values.JxW(q_p);
-
-                    cell_bound(i, j) += factor * val;
-                  }
+                  for (unsigned int j = 0; j < dofs_per_cell; ++j)
+                    cg.bound(i, j) += factor
+                                      * fe_face_values.shape_value(i, q_p)
+                                      * fe_face_values.shape_value(j, q_p)
+                                      * fe_face_values.JxW(q_p);
             }
-          }
+        }
+    }
 
-        // Distribute in the Sparse matrix
-
-        cell->get_dof_indices(local_dof_indices);
-        for (unsigned int gi = 0; gi < materials.get_n_groups(); ++gi)
-          for (unsigned int mi = 0; mi < this->n_moments; ++mi)
-          {
-            // Get the material coefficients:
-            D = diff_coeff[mi] / (materials.get_sigma_tr(gi, mat));
-            sigma = coeffs_L[gi][gi][mi][mi][mat];
-            bc_coeff = marshack_coeff[mi][mi];
-            cell_L.equ(D, cell_grad, sigma, cell_val, bc_coeff,
-              cell_bound);
-            constraints.distribute_local_to_global(cell_L,
-              local_dof_indices,
-              *(this->matrix_blocks[gm_to_b(gi, mi)][gm_to_b(gi,
-                mi)]));
-          }
-
-      }
+    // ---- Every call: combine the cached integrals with the cross sections ----
+    FullMatrix<double> cell_L(dofs_per_cell, dofs_per_cell);
+    for (CellGeometry &cg : cell_cache)
+    {
+      const unsigned int mat = materials.get_material_id<dim>(cg.cell);
+      for (unsigned int gi = 0; gi < n_groups; ++gi)
+        for (unsigned int mi = 0; mi < this->n_moments; ++mi)
+        {
+          const double D = diff_coeff[mi] / (materials.get_sigma_tr(gi, mat));
+          const double sigma = coeffs_L[gi][gi][mi][mi][mat];
+          if (cg.at_boundary)
+            cell_L.equ(D, cg.grad, sigma, cg.val, marshack_coeff[mi][mi],
+              cg.bound);
+          else
+            cell_L.equ(D, cg.grad, sigma, cg.val);
+          constraints.distribute_local_to_global(cell_L, cg.dofs,
+            *(this->matrix_blocks[gm_to_b(gi, mi)][gm_to_b(gi, mi)]));
+        }
+    }
 
     // Compress the matrices
     for (unsigned int bi = 0; bi < this->n_blocks; ++bi)
       this->matrix_blocks[bi][bi]->compress(VectorOperation::add);
-
   }
 
 /**
- *
+ * @brief Assemble the full implicit SPN time-step operator: the SPN transport
+ * and moment coupling, plus the time derivative 1 / (delta_t * v) and
+ * minus the prompt fission source on the zeroth moment. Depends on
+ * delta_t, so it must be rebuilt whenever the step changes.
  */
 template <int dim, int n_fe_degree>
   void SystemMatrixTimeSPN<dim, n_fe_degree>::assemble_full_matrices (
@@ -601,10 +626,10 @@ template <int dim, int n_fe_degree>
     QGauss<dim> quadrature_formula(n_fe_degree + 1);
     QGauss<dim - 1> face_quadrature_formula(n_fe_degree + 1);
 
-    FEValues<dim> fe_values(dof_handler.get_fe(), quadrature_formula,
+    FEValues<dim> fe_values(*this->mapping_for_assembly, dof_handler.get_fe(), quadrature_formula,
       update_values | update_gradients | update_quadrature_points
       | update_JxW_values);
-    FEFaceValues<dim> fe_face_values(dof_handler.get_fe(),
+    FEFaceValues<dim> fe_face_values(*this->mapping_for_assembly, dof_handler.get_fe(),
       face_quadrature_formula,
       update_values | update_JxW_values | update_quadrature_points);
 
@@ -689,15 +714,16 @@ template <int dim, int n_fe_degree>
 
       std::vector<double> exp_value(materials.get_n_precursors());
 
-      if (this->type_scheme == "implicit-exponential")
+      if (is_implicit_precursor_scheme(this->type_scheme))
       {
+        // Delayed production folded into the matrix: beta_k * lambda_k *
+        // production factor, which is beta_k (1 - e^-x) or beta_k x/(1+x).
         for (unsigned int np = 0; np < materials.get_n_precursors(); np++)
           exp_value[np] = materials.get_delayed_fraction(0, np)
-                          * (1
-                             - exp(
-                               -materials.get_delayed_decay_constant(0,
-                                 np)
-                               * this->delta_t));
+                          * materials.get_delayed_decay_constant(0, np)
+                          * precursor_production_factor(this->type_scheme,
+                            materials.get_delayed_decay_constant(0, np),
+                            this->delta_t);
       }
 
       // Distribute in the Sparse matrix
@@ -718,8 +744,7 @@ template <int dim, int n_fe_degree>
                           * materials.get_sigma_r(gi, mat);
                   for (unsigned int m3 = 1; m3 < this->n_moments; ++m3)
                     sigma += sp_coeff[m3][mi][mj]
-                             * (materials.get_sigma_r(gi, mat)
-                                + materials.get_sigma_s(gi, gi, mat));
+                             * materials.get_sigma_t(gi, mat);
 
                   for (unsigned int m3 = 0; m3 < this->n_moments; ++m3)
                     sigma += sp_coeff[m3][mi][mj] / this->delta_t
@@ -752,8 +777,7 @@ template <int dim, int n_fe_degree>
                   for (unsigned int m3 = 1; m3 < this->n_moments; ++m3)
                   {
                     sigma += sp_coeff[m3][mi][mj]
-                             * (materials.get_sigma_r(gi, mat)
-                                + materials.get_sigma_s(gi, gi, mat));
+                             * materials.get_sigma_t(gi, mat);
 
                   }
                   for (unsigned int m3 = 0; m3 < this->n_moments; ++m3)
@@ -812,7 +836,7 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Bytes held by this operator.
  */
 template <int dim, int n_fe_degree>
   std::size_t SystemMatrixTimeSPN<dim, n_fe_degree>::memory_consumption () const
@@ -909,21 +933,23 @@ template <int dim, int n_fe_degree>
           dealii::MatrixFree<dim, double>::AdditionalData::none;
       additional_data.mapping_update_flags = (update_values
                                               | update_JxW_values);
-      MappingQ1<dim> mapping;
-      matfree_data.reinit(mapping, dof_handler, constraints,
-        QGauss<1>(n_fe_degree + 1), additional_data);
+      if (!this->geometry_ready)
+      {
+        MappingQ<dim> mapping(this->mapping_degree);
+        matfree_data.reinit(mapping, dof_handler, constraints,
+          QGauss<1>(n_fe_degree + 1), additional_data);
+        for (unsigned int b1 = 0; b1 < this->n_blocks; b1++)
+          for (unsigned int b2 = 0; b2 < this->n_blocks; b2++)
+            this->mass_mf_blocks[b1][b2] = new MassOperator<dim, n_fe_degree,
+                double>(matfree_data);
+        this->geometry_ready = true;
+      }
 
       for (unsigned int gi = 0; gi < n_groups; gi++)
         for (unsigned int gj = 0; gj < n_groups; gj++)
           for (unsigned int mi = 0; mi < n_moments; mi++)
             for (unsigned int mj = 0; mj < n_moments; mj++)
             {
-              this->mass_mf_blocks[gm_to_b(gi, mi)][gm_to_b(gj, mj)] =
-                                                                       new MassOperator<
-                                                                           dim,
-                                                                           n_fe_degree,
-                                                                           double>(
-                                                                         matfree_data);
               this->mass_mf_blocks[gm_to_b(gi, mi)][gm_to_b(gj, mj)]->reinit(
                 constraints, materials.get_materials_vector(),
                 coeffs_M[gi][gj][mi][mj],
@@ -932,27 +958,33 @@ template <int dim, int n_fe_degree>
     }
     else if (this->matrixfree_type == full_allocated)
     {
-      // Resize matrix_blocks
-      this->matrix_blocks.resize(this->n_blocks,
-        std::vector<PETScWrappers::MPI::SparseMatrix*>(this->n_blocks));
+      if (!this->geometry_ready)
+      {
+        this->matrix_blocks.resize(this->n_blocks,
+          std::vector<PETScWrappers::MPI::SparseMatrix*>(this->n_blocks));
+        this->locally_owned_dofs = dof_handler.locally_owned_dofs();
+        DynamicSparsityPattern dsp(this->locally_relevant_dofs);
+        DoFTools::make_sparsity_pattern(dof_handler, dsp, constraints, true);
 
-      this->locally_owned_dofs = dof_handler.locally_owned_dofs();
-      DynamicSparsityPattern dsp(this->locally_relevant_dofs);
-      DoFTools::make_sparsity_pattern(dof_handler, dsp, constraints, true);
+        SparsityTools::distribute_sparsity_pattern(dsp,
+          this->locally_owned_dofs,
+          this->comm, this->locally_relevant_dofs);
+        this->sp.copy_from(dsp);
 
-      SparsityTools::distribute_sparsity_pattern(dsp,
-        this->locally_owned_dofs,
-        this->comm, this->locally_relevant_dofs);
-      this->sp.copy_from(dsp);
-
-      for (unsigned int bi = 0; bi < this->n_blocks; bi++)
-        for (unsigned int bj = 0; bj < this->n_blocks; bj++)
-        {
-          this->matrix_blocks[bi][bj] =
-                                        new PETScWrappers::MPI::SparseMatrix;
-          this->matrix_blocks[bi][bj]->reinit(this->locally_owned_dofs,
-            this->locally_owned_dofs, this->sp, this->comm);
-        }
+        for (unsigned int bi = 0; bi < this->n_blocks; bi++)
+          for (unsigned int bj = 0; bj < this->n_blocks; bj++)
+          {
+            this->matrix_blocks[bi][bj] =
+                                          new PETScWrappers::MPI::SparseMatrix;
+            this->matrix_blocks[bi][bj]->reinit(this->locally_owned_dofs,
+              this->locally_owned_dofs, this->sp, this->comm);
+          }
+        this->geometry_ready = true;
+      }
+      else
+        for (unsigned int bi = 0; bi < this->n_blocks; bi++)
+          for (unsigned int bj = 0; bj < this->n_blocks; bj++)
+            *(this->matrix_blocks[bi][bj]) = 0.0;
 
       assemble_full_matrices(materials);
     }
@@ -975,7 +1007,7 @@ template <int dim, int n_fe_degree>
       dof_handler.get_fe().dofs_per_cell);
     QGauss<dim> quadrature_formula(n_fe_degree + 1);
 
-    FEValues<dim> fe_values(dof_handler.get_fe(), quadrature_formula,
+    FEValues<dim> fe_values(*this->mapping_for_assembly, dof_handler.get_fe(), quadrature_formula,
       update_values | update_quadrature_points | update_JxW_values);
 
     const unsigned int dofs_per_cell = dof_handler.get_fe().dofs_per_cell;
@@ -1028,7 +1060,8 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Map an (energy group, moment) pair to its block index,
+ *        n_moments * group + moment.
  */
 template <int dim, int n_fe_degree>
   unsigned int FisionMatrixTimeSPN<dim, n_fe_degree>::gm_to_b (
@@ -1039,7 +1072,7 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief
  */
 template <int dim, int n_fe_degree>
   std::size_t FisionMatrixTimeSPN<dim, n_fe_degree>::memory_consumption () const
@@ -1145,21 +1178,23 @@ template <int dim, int n_fe_degree>
       additional_data.mapping_update_flags = (update_values
                                               | update_JxW_values);
 
-      MappingQ1<dim> mapping;
-      matfree_data.reinit(mapping, dof_handler, constraints,
-        QGauss<1>(n_fe_degree + 1), additional_data);
+      if (!this->geometry_ready)
+      {
+        MappingQ<dim> mapping(this->mapping_degree);
+        matfree_data.reinit(mapping, dof_handler, constraints,
+          QGauss<1>(n_fe_degree + 1), additional_data);
+        for (unsigned int b1 = 0; b1 < this->n_blocks; b1++)
+          for (unsigned int b2 = 0; b2 < this->n_blocks; b2++)
+            this->mass_mf_blocks[b1][b2] = new MassOperator<dim, n_fe_degree,
+                double>(matfree_data);
+        this->geometry_ready = true;
+      }
 
       for (unsigned int gi = 0; gi < n_groups; gi++)
         for (unsigned int gj = 0; gj < n_groups; gj++)
           for (unsigned int mi = 0; mi < n_moments; mi++)
             for (unsigned int mj = 0; mj < n_moments; mj++)
             {
-              this->mass_mf_blocks[gm_to_b(gi, mi)][gm_to_b(gj, mj)] =
-                                                                       new MassOperator<
-                                                                           dim,
-                                                                           n_fe_degree,
-                                                                           double>(
-                                                                         matfree_data);
               this->mass_mf_blocks[gm_to_b(gi, mi)][gm_to_b(gj, mj)]->reinit(
                 constraints, materials.get_materials_vector(),
                 coeffs_M[gi][gj][mi][mj],
@@ -1168,29 +1203,33 @@ template <int dim, int n_fe_degree>
     }
     else if (this->matrixfree_type == full_allocated)
     {
-      // Resize matrix_blocks
-      this->matrix_blocks.resize(this->n_blocks,
-        std::vector<PETScWrappers::MPI::SparseMatrix*>(this->n_blocks));
+      if (!this->geometry_ready)
+      {
+        this->matrix_blocks.resize(this->n_blocks,
+          std::vector<PETScWrappers::MPI::SparseMatrix*>(this->n_blocks));
+        this->locally_owned_dofs = dof_handler.locally_owned_dofs();
+        DynamicSparsityPattern dsp(dof_handler.n_dofs());
+        DoFTools::make_sparsity_pattern(dof_handler, dsp, constraints, true);
 
-      this->locally_owned_dofs = dof_handler.locally_owned_dofs();
+        SparsityTools::distribute_sparsity_pattern(dsp,
+          this->locally_owned_dofs,
+          this->comm, this->locally_relevant_dofs);
+        this->sp.copy_from(dsp);
 
-      DynamicSparsityPattern dsp(dof_handler.n_dofs());
-
-      DoFTools::make_sparsity_pattern(dof_handler, dsp, constraints, true);
-
-      SparsityTools::distribute_sparsity_pattern(dsp,
-        this->locally_owned_dofs,
-        this->comm, this->locally_relevant_dofs);
-      this->sp.copy_from(dsp);
-
-      for (unsigned int bi = 0; bi < this->n_blocks; bi++)
-        for (unsigned int bj = 0; bj < this->n_blocks; bj++)
-        {
-          this->matrix_blocks[bi][bj] =
-                                        new PETScWrappers::MPI::SparseMatrix;
-          this->matrix_blocks[bi][bj]->reinit(this->locally_owned_dofs,
-            this->locally_owned_dofs, this->sp, this->comm);
-        }
+        for (unsigned int bi = 0; bi < this->n_blocks; bi++)
+          for (unsigned int bj = 0; bj < this->n_blocks; bj++)
+          {
+            this->matrix_blocks[bi][bj] =
+                                          new PETScWrappers::MPI::SparseMatrix;
+            this->matrix_blocks[bi][bj]->reinit(this->locally_owned_dofs,
+              this->locally_owned_dofs, this->sp, this->comm);
+          }
+        this->geometry_ready = true;
+      }
+      else
+        for (unsigned int bi = 0; bi < this->n_blocks; bi++)
+          for (unsigned int bj = 0; bj < this->n_blocks; bj++)
+            *(this->matrix_blocks[bi][bj]) = 0.0;
 
       assemble_full_matrices(materials);
     }
@@ -1212,7 +1251,7 @@ template <int dim, int n_fe_degree>
       dof_handler.get_fe().dofs_per_cell);
     QGauss<dim> quadrature_formula(n_fe_degree + 1);
 
-    FEValues<dim> fe_values(dof_handler.get_fe(), quadrature_formula,
+    FEValues<dim> fe_values(*this->mapping_for_assembly, dof_handler.get_fe(), quadrature_formula,
       update_values | update_quadrature_points | update_JxW_values);
 
     const unsigned int dofs_per_cell = dof_handler.get_fe().dofs_per_cell;
@@ -1273,7 +1312,8 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Map an (energy group, moment) pair to its block index,
+ *        n_moments * group + moment.
  */
 template <int dim, int n_fe_degree>
   unsigned int MassMatrixTimeSPN<dim, n_fe_degree>::gm_to_b (
@@ -1284,7 +1324,7 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief
  */
 template <int dim, int n_fe_degree>
   std::size_t MassMatrixTimeSPN<dim, n_fe_degree>::memory_consumption () const

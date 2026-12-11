@@ -79,6 +79,12 @@ template <int dim, int n_fe_degree>
 
     void setup_preconditioner ();
 
+    /**
+     * @brief Relax the within-group solve tolerance to match how converged the
+     *        eigenvector currently is.
+     */
+    void update_inner_tolerance (double residual_norm);
+
     ~SolverBIFPAM ();
 
     void initial_rho (std::vector<PETScWrappers::MPI::BlockVector>& phi_initial,
@@ -177,7 +183,6 @@ template <int dim, int n_fe_degree>
     unsigned int max_iterations_ksp_oneblock;
     unsigned int n_iterations;
 
-    std::vector<PetscInt*> indx;
 
     int n_vec = 0;
     std::vector<PETScWrappers::MPI::BlockVector> big_Z;

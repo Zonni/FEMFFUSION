@@ -124,29 +124,29 @@ template <int dim, int n_fe_degree>
       if (errest[0] == 0.0){
         EPSobject->cout << "      Iteration " << its << " ->  norm: " << 1.0
         << " time: "
-        << EPSobject->timer.cpu_time()
+        << EPSobject->timer.wall_time()
         << " s"
         << std::endl;
-        EPSobject->times_gd.push_back(EPSobject->timer.cpu_time());
+        EPSobject->times_gd.push_back(EPSobject->timer.wall_time());
         EPSobject->res_gd.push_back(1.0);
       }
       else{
         EPSobject->cout << "      Iteration " << its << " ->  norm: " << errest[0]
         << " time: "
-        << EPSobject->timer.cpu_time()
+        << EPSobject->timer.wall_time()
         << " s"
         << std::endl;
-        EPSobject->times_gd.push_back(EPSobject->timer.cpu_time());
+        EPSobject->times_gd.push_back(EPSobject->timer.wall_time());
         EPSobject->res_gd.push_back(errest[0]);
       }
     }
     else{
       EPSobject->cout << "      Iteration " << its << " ->  norm: " << "       "
       << " time: "
-      << EPSobject->timer.cpu_time()
+      << EPSobject->timer.wall_time()
       << " s"
       << std::endl;
-      EPSobject->times_gd.push_back(EPSobject->timer.cpu_time());
+      EPSobject->times_gd.push_back(EPSobject->timer.wall_time());
       EPSobject->res_gd.push_back(errest[0]);
     }
 
@@ -219,7 +219,7 @@ template <int dim, int n_fe_degree>
     validate(phi_inital[0], 1.0, norm);
     cout << "      Iteration " << 0 << " ->  norm: " << norm
          << " time: "
-         << timer.cpu_time()
+         << timer.wall_time()
          << " s"
          << std::endl;
     VecDuplicateVecs(inter_, n_eigenvalues, &initial_vecs);
@@ -235,36 +235,6 @@ template <int dim, int n_fe_degree>
     }
     EPSSetInitialSpace(eps, n_eigenvalues, initial_vecs);
     EPSSetTarget(eps, eigenvalues[0]);
-  }
-
-/**
- * @brief Set the initial guess.
- */
-template <int dim, int n_fe_degree>
-  void EPSGeneralizedDavidson<dim, n_fe_degree>::set_ones_guess ()
-  {
-    double norm;
-    PETScWrappers::MPI::BlockVector ones(n_blocks, comm, n_size_per_block,
-      n_size_per_block_local);
-    ones = 1.0;
-    validate(ones, 1.0, norm);
-    cout << "      Iteration " << 0 << " ->  norm: " << norm
-         << " time: "
-         << timer.cpu_time()
-         << " s"
-         << std::endl;
-
-    VecDuplicateVecs(inter_, n_eigenvalues, &initial_vecs);
-
-    PetscMPIInt rank;
-    MPI_Comm_rank(comm, &rank);
-    Vec v0;
-    VecCreateMPI(comm, n_size_local, n_size, &v0);
-    VecSet(v0, 1.0);
-    VecAssemblyBegin(v0);
-    VecAssemblyEnd(v0);
-    EPSSetInitialSpace(eps, 1, &(initial_vecs[0]));
-
   }
 
 /**
@@ -432,16 +402,8 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- * @brief Get the number of times the Gauss Seidel preconditioner is applied.
- */
-template <int dim, int n_fe_degree>
-  unsigned int EPSGeneralizedDavidson<dim, n_fe_degree>::get_gs_applied () const
-  {
-    return n_gs_apply;
-  }
-
-/*
- *
+ * @brief Compute the relative residual norms ||M*phi - eig*L*phi|| / eig of
+ *        the current eigenpairs.
  */
 template <int dim, int n_fe_degree>
   void EPSGeneralizedDavidson<dim, n_fe_degree>::validate (

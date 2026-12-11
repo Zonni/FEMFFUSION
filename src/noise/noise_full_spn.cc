@@ -86,7 +86,7 @@ template <int dim, int n_fe_degree>
     n_out_ref = static_problem.n_out_ref;
     out_file = static_problem.out_file;
     out_flag = static_problem.out_flag;
-    tol_ksp_noise = 1e-12;
+    tol_ksp_noise = prm.get_double("KSP_Noise_Tolerance");
 
     // Copy phi critic and normalize it
     phi_crit.reinit(PETSC_COMM_WORLD, // @suppress("Invalid arguments")
@@ -131,32 +131,8 @@ template <int dim, int n_fe_degree>
       prm_dyn.parse_input(dyn_file); // @suppress("Ambiguous problem")
       const double freq = prm_dyn.get_double("Frequency");
       AssertRelease(freq > 0.0, "frequency must be >0");
-      double _beta, _lambda;
       if (materials.get_n_precursors() == 0)
-      {
-        _beta = prm_dyn.get_double("Beta_eff");
-        AssertRelease(_beta > 0.0, "beta must be >0");
-        _lambda = prm_dyn.get_double("Lambda_eff");
-        AssertRelease(_lambda > 0.0, "lambda must be >0");
-
-        materials.set_n_precursors(1);
-        materials.set_beta_prec(0, _beta);
-        materials.set_lambda_prec(0, _lambda);
-        materials.set_default_spectra();
-
-        // Neutron Velocities
-        std::vector<double> velocities;
-        parse_vector(prm_dyn.get("Neutron_Velocities"), velocities,
-          n_groups);
-        AssertRelease(velocities.size() == n_groups,
-          "Not correct number of Neutron_Velocities entries");
-        for (unsigned int g = 0; g < n_groups; g++)
-        {
-          AssertRelease(velocities[g] > 0.0,
-            "Each Velocity must be greater than 0");
-          materials.set_velocity(g, velocities[g]);
-        }
-      }
+        set_kinetics_from_dyn(prm_dyn, materials, n_groups);
 
       omega = 2 * M_PI * freq;
     }
@@ -1563,14 +1539,14 @@ template <int dim, int n_fe_degree>
 
     cout << "      Number of DoFs per block: " << n_dofs << std::endl;
     cout << "      Number of Total DoFs: " << dof_handler.n_dofs() << std::endl;
-    cout << "   Matrices assembled. " << " Time = " << timer.cpu_time() << " s."
+    cout << "   Matrices assembled. " << " Time = " << timer.wall_time() << " s."
          << std::endl;
 
     verbose_cout << "  solve... " << std::flush;
     solve();
     verbose_cout << "  Done! " << std::endl;
 
-    cout << "   Complex system solved. " << " Time = " << timer.cpu_time()
+    cout << "   Complex system solved. " << " Time = " << timer.wall_time()
          << " s."
          << std::endl;
     PetscMemoryGetMaximumUsage(&memory);

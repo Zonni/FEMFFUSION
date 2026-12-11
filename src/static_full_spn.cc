@@ -20,7 +20,6 @@
 #include "../include/io/printing.h"
 #include "../include/matrix_operators/matrix_operators_petsc.h"
 
-
 #include <filesystem>
 
 using namespace dealii;
@@ -72,11 +71,30 @@ template <int dim, int n_fe_degree>
     // Solver
     show_eps_convergence = not silent;
     solver_type = prm.get("Solver_Type");
-    renumbering = prm.get("Renumbering");
     tol_eps = prm.get_double("EPS_Tolerance");
     tol_ksp = prm.get_double("KSP_Tolerance");
     residual_norm = true;
+    // These are read by the diffusion solver only. Refusing beats accepting
+    // them and quietly solving something else.
+    AssertRelease(prm.get_bool("Adjoint") == false,
+      "Adjoint = true is implemented for Transport_Appr = Diffusion only");
+    AssertRelease(prm.get("Spatial_Modes") == "lambda",
+      "Spatial_Modes = " + prm.get("Spatial_Modes")
+      + " is implemented for Transport_Appr = Diffusion only; this solver"
+        " computes lambda modes");
+    AssertRelease(prm.get_bool("Output_To_Noise") == false,
+      "Output_To_Noise is implemented for Diffusion, SPN and SDPN, not Full_SPN");
     static_ksp_tol = prm.get_bool("Static_KSP_Tolerance");
+    // Precond_Type used to be read by the diffusion solver alone, so an SPN
+    // input asking for one of the others was quietly given gs-cgilu.
+    precond_type = prm.get("Precond_Type");
+    // Full_SPN drives SLEPc's EPS itself, with its own Generalized Davidson and
+    // ILU, so neither of these reaches anything here.
+    AssertRelease(precond_type == "default",
+      "Precond_Type is not used by Transport_Appr = Full_SPN, which runs its"
+      " own SLEPc eigenvalue solver");
+    AssertRelease(static_ksp_tol == false,
+      "Static_KSP_Tolerance is not used by Transport_Appr = Full_SPN");
     matrixfree_type = string_to_enum(prm.get("Matrix_Free_Type"));
     std::string refinement_model = prm.get("Refinement_Model");
     p_init = prm.get_bool("P_Init");
@@ -185,9 +203,6 @@ template <int dim, int n_fe_degree>
       n_refinements_radial = prm.get_integer("N_Refs_Radial");
       n_refinements_axial = prm.get_integer("N_Refs_Axial");
 
-      std::string tria_file = prm.get("Triangulation_Filename");
-      std::string vec_file = tria_file + ".vec";
-
       AssertRelease(xs_type == "XML",
         "Composed geo_type needs XML xs_type ");
       std::string geom_file = prm.get("Geometry_Filename");
@@ -219,42 +234,17 @@ template <int dim, int n_fe_degree>
         geo_ps,
         precursors_file);
 
-      // Load Triangulation
-      if (fexists(tria_file))
-      {
-        verbose_cout << "load_triangualtion... " << std::flush;
-        GridIn<dim> gridin;
-        std::ifstream f(tria_file.c_str());
-        gridin.attach_triangulation(tria);
-        gridin.read_ucd(f);
+      cout << " N_Refs_Radial " << n_refinements_radial << std::endl;
+      AssertRelease(n_refinements == 0,
+        "Not valid n_refinements for geo_type == Composed");
 
-        std::vector<unsigned int> user_indices;
-        parse_vector_in_file(vec_file, "User_indices", user_indices,
-          tria.n_active_cells(),
-          tria.n_active_cells());
-
-        unsigned int i = 0;
-        typename Triangulation<dim>::active_cell_iterator cell = tria.begin_active();
-        for (; cell != tria.end(); ++cell, ++i)
-        {
-          cell->set_user_index(user_indices[i]);
-        }
-
-        verbose_cout << "Done!" << std::endl;
-      }
-      else
-      {
-        cout << " N_Refs_Radial " << n_refinements_radial << std::endl;
-        AssertRelease(n_refinements == 0,
-          "Not valid n_refinements for geo_type == Composed");
-
-        verbose_cout << "make_composed_geometry... " << std::flush;
-        make_composed_geometry(input_geometry, tria,
-          n_refinements_radial,
-          n_refinements_axial,
-          refinement_model);
-        verbose_cout << "Done!" << std::endl;
-      }
+      verbose_cout << "make_composed_geometry... " << std::flush;
+      make_composed_geometry(input_geometry, tria,
+        n_refinements_radial,
+        n_refinements_axial,
+        refinement_model);
+      verbose_cout << "Done!" << std::endl;
+    
       // Set Geometry Matrix
       verbose_cout << "reading geometry_matrix... make" << std::endl;
       std::vector<unsigned int> geo_ps = default_geometry_points(assem_per_dim);
@@ -262,42 +252,21 @@ template <int dim, int n_fe_degree>
       verbose_cout << " Done!" << std::endl;
 
       // Copy Boundary Conditions
+      // One pair of faces per axis: X-, X+, Y-, Y+, Z-, Z+
+      AssertRelease(input_geometry.core.boundary.size() == static_cast<unsigned int>(dim),
+        "The geometry file gives boundary conditions for "
+        + num_to_str<unsigned int>(input_geometry.core.boundary.size()) + " dimensions, not "
+        + num_to_str(dim));
       boundary_conditions = input_geometry.core.boundary[0];
       for (unsigned int d = 1; d < dim; ++d)
         boundary_conditions.insert(boundary_conditions.end(),
-          input_geometry.core.boundary[0].begin(),
-          input_geometry.core.boundary[0].end());
+          input_geometry.core.boundary[d].begin(),
+          input_geometry.core.boundary[d].end());
 
       AssertRelease(
         prm.get("Boundary_Conditions") == "",
         "In Composed Geometry_Type is the boundary condition must be set in the geo.xml file");
 
-      // Save Triangulation
-      if (not tria_file.empty() and not fexists(tria_file))
-      {
-        verbose_cout << "save_triangualtion... " << std::flush;
-        AssertRelease(tria.has_hanging_nodes() == false,
-          "The triangulation must not have hanging nodes \n"
-            "and this triangulation has them");
-        std::ofstream tria_file_stream(tria_file.c_str(), std::ios::out);
-        GridOut grid_out;
-        GridOutFlags::Ucd gridout_flags(true, true, true);
-        grid_out.set_flags(gridout_flags);
-        grid_out.write_ucd<dim>(tria, tria_file_stream);
-
-        std::vector<unsigned int> user_indices;
-        user_indices.reserve(tria.n_active_cells());
-        unsigned int i = 0;
-        typename Triangulation<dim>::active_cell_iterator cell = tria.begin_active();
-        for (; cell != tria.end(); ++cell, ++i)
-        {
-          user_indices.push_back(cell->user_index());
-        }
-
-        std::ofstream vec_file_stream(vec_file.c_str(), std::ios::out);
-        print_vector_in_file(user_indices, vec_file_stream, "User_indices\n", false, 1);
-        verbose_cout << " Done!" << std::endl;
-      }
     }
     else if (geo_type == "Rectangular")
     {
@@ -683,13 +652,14 @@ template <int dim, int n_fe_degree>
 
     // String
     get_string_from_options("-solver_type", solver_type);
-    get_string_from_options("-renumbering", renumbering);
+    // -out_file was honoured by the diffusion solver only.
+    get_string_from_options("-out_file", out_file);
+    get_string_from_options("-precond_type", precond_type);
     get_string_from_options("-init_type", init_type);
 
     // Enums
     get_enum_from_options("-matrixfree_type", matrixfree_type);
 
-    lower_case(renumbering);
     lower_case(solver_type);
     lower_case(init_type);
 
@@ -1106,7 +1076,7 @@ template <int dim, int n_fe_degree>
     for (unsigned int eig = 0; eig < n_eigenvalues; ++eig)
     {
       EPSGetEigenpair(eps, eig, &eigenvalues[eig], NULL,
-        phi_sol[eig], PETSC_NULLPTR);
+        phi_sol[eig], NULL);
 
       separate_vectors(dof_handler, dof_handler_system, phi_sol[eig], phi_sep[eig]);
     }
@@ -1189,7 +1159,7 @@ template <int dim, int n_fe_degree>
     for (unsigned int eig = 0; eig < n_eigenvalues; ++eig)
     {
       EPSGetEigenpair(eps, eig, &eigenvalues[eig], NULL,
-        phi_sol[eig], PETSC_NULLPTR);
+        phi_sol[eig], NULL);
 
       separate_vectors(dof_handler, dof_handler_system, phi_sol[eig], phi_sep[eig]);
     }
@@ -1234,7 +1204,7 @@ template <int dim, int n_fe_degree>
     print_logo(out);
     print_vector_in_file(eigenvalues, out, "The Eigenvalues are: \n", false, 6);
     out << "Problem File: " << input_file << "\n";
-    print_in_file(timer.cpu_time(), out, "CPU Time: ", 4);
+    print_in_file(timer.wall_time(), out, "Wall Time: ", 4);
     if (geo_type == "Composed")
     {
       print_in_file(n_refinements_radial, out, "Radial Refinements: "); // @suppress("Invalid arguments")
@@ -1618,7 +1588,8 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief The Full-SPN counterpart of output_to_noise() is not implemented; the
+ *        declaration below is kept commented out.
  */
 //template <int dim, int n_fe_degree>
 //  void
@@ -1670,7 +1641,7 @@ template <int dim, int n_fe_degree>
     move_bars();
     verbose_cout << "  Done! " << std::endl;
 
-    cout << "   Grid Done." << " Time = " << timer.cpu_time() << " s." << std::endl;
+    cout << "   Grid Done." << " Time = " << timer.wall_time() << " s." << std::endl;
     cout << "      Equations:  P" << n_moments - 1 << std::endl;
     cout << "      Number of active cells:  " << tria.n_active_cells() << std::endl;
     cout << "      Number of DoFs per block: " << dof_handler.n_dofs() << std::endl;
@@ -1697,7 +1668,7 @@ template <int dim, int n_fe_degree>
     {
       cout << "   Matrices assembled and sent to solve_eps_B solver"
            << " Time = "
-           << timer.cpu_time() << " s." << std::endl;
+           << timer.wall_time() << " s." << std::endl;
 
       verbose_cout << "  solve_eps_B problem... " << std::endl;
       solve_eps_B();
@@ -1707,7 +1678,7 @@ template <int dim, int n_fe_degree>
     {
       cout << "   Matrices assembled and sent to solve_eps solver"
            << " Time = "
-           << timer.cpu_time() << " s." << std::endl;
+           << timer.wall_time() << " s." << std::endl;
 
       verbose_cout << "  solve eps problem... " << std::endl;
       solve_eps();
@@ -1725,7 +1696,7 @@ template <int dim, int n_fe_degree>
          << " MB." << std::endl;
     cout << std::setprecision(6);
     // Print the Eigenvalues calculated
-    cout << "   The eigenvalues are:" << "     Time = " << timer.cpu_time() << " s."
+    cout << "   The eigenvalues are:" << "     Time = " << timer.wall_time() << " s."
          << std::endl;
     for (unsigned int i = 0; i < eigenvalues.size(); ++i)
     {
@@ -1743,7 +1714,7 @@ template <int dim, int n_fe_degree>
       verbose_cout << "Done!" << std::endl;
     }
 
-    cout << "                           Time: " << timer.cpu_time() << " s." << std::endl;
+    cout << "                           Time: " << timer.wall_time() << " s." << std::endl;
 
   }
 

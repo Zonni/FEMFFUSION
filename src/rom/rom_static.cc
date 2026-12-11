@@ -100,6 +100,11 @@ template <int dim, int n_fe_degree>
       Tred(comm, dof_handler, _static_problem.constraints),
       Fred(comm, dof_handler, _static_problem.constraints)
   {
+    // Only meaningful once run() has compared the two models.
+    mean_delta_keff_pcm = 0.0;
+    max_delta_keff_pcm = 0.0;
+    mean_rms_phi_percent = 0.0;
+    max_rms_phi_percent = 0.0;
 
     cout << std::endl << std::endl;
     cout << "---------------------------" << std::endl;
@@ -168,7 +173,8 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Collect the snapshots the reduced basis is built from, dispatching on
+ *        ROM_Type_Snapshots to one of the get_snapshots_* variants below.
  */
 template <int dim, int n_fe_degree>
   void ROMStatic<dim, n_fe_degree>::get_snapshots (
@@ -189,7 +195,7 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Snapshots taken as the first eigenmodes of the static problem.
  */
 template <int dim, int n_fe_degree>
   void ROMStatic<dim, n_fe_degree>::get_snapshots_modes (
@@ -210,7 +216,7 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Snapshots taken at a set of control-rod (bar) positions.
  */
 template <int dim, int n_fe_degree>
   void ROMStatic<dim, n_fe_degree>::get_snapshots_bar (
@@ -263,7 +269,9 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Snapshots taken at cross-section samples drawn by improved hypercube
+ *        sampling, so the parameter space is covered more evenly than with a
+ *        uniform sweep.
  */
 template <int dim, int n_fe_degree>
   void ROMStatic<dim, n_fe_degree>::get_snapshots_IHS_XS (
@@ -352,7 +360,9 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Draw @p n_test random cross-section samples, perturbing seven cross
+ *        sections per material (sigma_r1, sigma_r2, sigma_s12, sigma_f1,
+ *        sigma_f2, sigma_tr1, sigma_tr2) by up to XS_Perturbation_Fraction.
  */
 template <int dim, int n_fe_degree>
   void ROMStatic<dim, n_fe_degree>::get_pertubation_random_XS (
@@ -392,7 +402,8 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Snapshots taken at control-rod positions chosen by improved hypercube
+ *        sampling.
  */
 template <int dim, int n_fe_degree>
   void ROMStatic<dim, n_fe_degree>::get_snapshots_bar_ihs (
@@ -710,20 +721,23 @@ template <int dim, int n_fe_degree>
 
     if (rom_group_wise == "Monolithic")
     {
-      if (LUPOD_type == "LUPOD")
-      {
-        cout << "   LUPOD ----- MONOLITHIC" << std::endl;
-        compute_LUPOD_basis_monolithic(snapshots, epsilon_M, epsilon_N,
-          points_per_block, dim_rom, snap_basis_full, snap_basis_red);
-      }
-      else if (LUPOD_type == "LUPOD_ext")
-      {
-        cout << "   LUPOD EXTENDED  ----- MONOLITHIC" << std::endl;
-        cout << "   N_LUPOD_POINTS: " << n_LUPOD_points << std::endl;
-        compute_LUPODext_basis_monolithic(snapshots, epsilon_M, M_req, n_LUPOD_points,
-          points_per_block, dim_rom, snap_basis_full, snap_basis_red);
-      }
-      else if (LUPOD_type == "POD")
+      // The collocation techniques do not have a monolithic form here. The
+      // reduced operator is assembled per block and reduced into an
+      // auxT(n_groups, n_LUPOD_points), so it wants exactly n_LUPOD_points
+      // entries from every block, while a monolithic selection picks its points
+      // from the whole vector and leaves the blocks with whatever share falls
+      // to them. The result is not a small error: monolithic LUPOD_ext lands
+      // 1.8e4 pcm from the full order solve and gets worse as N_Snapshots grows,
+      // and monolithic LUPOD ends in a singular reduced matrix. Use
+      // ROM_Group_Wise = Group_Wise, which selects per block and reproduces the
+      // full order solve to about 1e-10 pcm.
+      AssertRelease(LUPOD_type != "LUPOD" and LUPOD_type != "LUPOD_ext",
+        "LUPOD_Type = " + LUPOD_type
+        + " has no monolithic form: its collocation points must be chosen per"
+          " block to match the reduced operator. Use ROM_Group_Wise ="
+          " Group_Wise, or ROM_Group_Wise = Monolithic with LUPOD_Type = POD.");
+
+      if (LUPOD_type == "POD")
       {
         cout << "   POD ----- MONOLITHIC" << std::endl;
         compute_POD_basis_monolithic(snapshots, epsilon_M, M_req, dim_rom,
@@ -875,11 +889,16 @@ template <int dim, int n_fe_degree>
         rms_phi[t] += (phi_rom[t][i] - phi_fom[t][i]) * (phi_rom[t][i] - phi_fom[t][i]);
       rms_phi[t] = 100 * sqrt(rms_phi[t] / n_dofs * n_groups);
     }
+    mean_delta_keff_pcm = delta_keff.mean_value();
+    max_delta_keff_pcm = delta_keff.linfty_norm();
+    mean_rms_phi_percent = rms_phi.mean_value();
+    max_rms_phi_percent = rms_phi.linfty_norm();
+
     cout << std::scientific;
-    cout << "   Mean Delta Keff = " << delta_keff.mean_value() << " pcm." << std::endl;
-    cout << "   Max  Delta Keff = " << delta_keff.linfty_norm() << " pcm." << std::endl;
-    cout << "   Mean RMS Phi = " << rms_phi.mean_value() << " %." << std::endl;
-    cout << "   Max  RMS Phi = " << rms_phi.linfty_norm() << " %." << std::endl;
+    cout << "   Mean Delta Keff = " << mean_delta_keff_pcm << " pcm." << std::endl;
+    cout << "   Max  Delta Keff = " << max_delta_keff_pcm << " pcm." << std::endl;
+    cout << "   Mean RMS Phi = " << mean_rms_phi_percent << " %." << std::endl;
+    cout << "   Max  RMS Phi = " << max_rms_phi_percent << " %." << std::endl;
     cout << std::fixed << setprecision(2);
     cout << "   Speed Up = " << time_fom / time_rom << "\n";
     cout << "   Speed Up Solver = " << time_fom_eig / time_eig << "\n";
@@ -917,9 +936,9 @@ template <int dim, int n_fe_degree>
     out << "Max  RMS Phi (%): " << rms_phi.linfty_norm() << std::endl;
 
     // Times
-    out << "CPU Time Snapshots (s): " << time_get_snap << "\n";
-    out << "CPU Time FOM (s): " << time_fom << "\n";
-    out << "CPU Time ROM (s): " << time_rom << "\n";
+    out << "Wall Time Snapshots (s): " << time_get_snap << "\n";
+    out << "Wall Time FOM (s): " << time_fom << "\n";
+    out << "Wall Time ROM (s): " << time_rom << "\n";
     out << "Speed Up: " << time_fom / time_rom << "\n";
     out << "Speed Up Solver: " << time_fom_eig / time_eig << "\n";
     out << "\n";

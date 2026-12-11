@@ -10,7 +10,9 @@ using namespace dealii;
 //template struct VectorUpdater<double> ;
 
 /**
- *
+ * @brief Set the smoother parameters: polynomial @p degree, the
+ *        @p smoothing_range that fixes the lower end of the smoothed spectrum,
+ *        and the CG iterations used to estimate the largest eigenvalue.
  */
 template <class MatrixType>
   SmootherChebyshev<MatrixType>::AdditionalData::AdditionalData (
@@ -34,7 +36,8 @@ template <class MatrixType>
   }
 
 /**
- *
+ * @brief Default constructor. The smoother is unusable until initialize()
+ *        has attached a matrix.
  */
 template <class MatrixType>
   SmootherChebyshev<MatrixType>::SmootherChebyshev () :
@@ -47,7 +50,8 @@ template <class MatrixType>
   }
 
 /**
- *
+ * @brief Attach @p matrix and prepare the Chebyshev polynomial: estimate the
+ *        spectrum bounds by CG and derive the coefficients from them.
  */
 template <class MatrixType>
   void SmootherChebyshev<MatrixType>::initialize (MatrixType *matrix,
@@ -62,7 +66,7 @@ template <class MatrixType>
   }
 
 /**
- *
+ * Resets the preconditioner.
  */
 template <class MatrixType>
   void SmootherChebyshev<MatrixType>::clear ()
@@ -80,7 +84,10 @@ template <class MatrixType>
   }
 
 /**
- *
+ * Initializes the factors theta and delta based on an eigenvalue
+ * computation. If the user set provided values for the largest eigenvalue
+ * in AdditionalData, no computation is performed and the information given
+ * by the user is used.
  */
 template <class MatrixType>
   void SmootherChebyshev<MatrixType>::estimate_eigenvalues (
@@ -181,7 +188,8 @@ template <class MatrixType>
   }
 
 /**
- *
+ * @brief Run the Chebyshev iteration itself, the inner loop shared by vmult()
+ *        and step().
  */
 template <class MatrixType>
   void SmootherChebyshev<MatrixType>::do_chebyshev_loop (
@@ -206,7 +214,10 @@ template <class MatrixType>
   }
 
 /**
- *
+ * Runs the inner loop of the Chebyshev preconditioner that is the same for
+ * vmult() and step() methods. Uses a separate function to not force users
+ * to provide both vmult() and Tvmult() in case only one variant is
+ * requested in subsequent calls.
  */
 template <class MatrixType>
   void SmootherChebyshev<MatrixType>::do_transpose_chebyshev_loop (
@@ -226,7 +237,8 @@ template <class MatrixType>
   }
 
 /**
- *
+ * @brief Fill @p vector with the starting guess this level hands to its
+ * smoother.
  */
 template <class MatrixType>
   void SmootherChebyshev<MatrixType>::set_initial_guess (
@@ -266,7 +278,7 @@ template <class MatrixType>
   }
 
 /**
- *
+ * Perform one step of the preconditioned Richardson iteration.
  */
 template <class MatrixType>
   void SmootherChebyshev<MatrixType>::step (PETScWrappers::MPI::Vector &dst,
@@ -284,7 +296,7 @@ template <class MatrixType>
   }
 
 /**
- *
+ * Perform one transposed step of the preconditioned Richardson iteration.
  */
 template <class MatrixType>
   void SmootherChebyshev<MatrixType>::Tstep (PETScWrappers::MPI::Vector &dst,
@@ -302,7 +314,8 @@ template <class MatrixType>
   }
 
 /**
- *
+ * Return the dimension of the codomain (or range) space. Note that the
+ * matrix is of dimension $m \times n$.
  */
 template <class MatrixType>
   typename SmootherChebyshev<MatrixType>::size_type SmootherChebyshev<MatrixType>::m () const
@@ -312,7 +325,8 @@ template <class MatrixType>
   }
 
 /**
- *
+ * Return the dimension of the domain space. Note that the matrix is of
+ * dimension $m \times n$.
  */
 template <class MatrixType>
   typename SmootherChebyshev<MatrixType>::size_type SmootherChebyshev<MatrixType>::n () const
@@ -341,7 +355,8 @@ template class SmootherChebyshev<PoissonOperator<3, 4, double> > ;
 template class SmootherChebyshev<PoissonOperator<3, 5, double> > ;
 
 /**
- *
+ * @brief Set the parameters of the block Chebyshev smoother
+ *        (see SmootherChebyshev::AdditionalData::AdditionalData()).
  */
 template <class MatrixType>
   FullSmootherChebyshev<MatrixType>::AdditionalData::AdditionalData (
@@ -365,7 +380,8 @@ template <class MatrixType>
   }
 
 /**
- *
+ * @brief Default constructor. The smoother is unusable until initialize()
+ *        has attached a matrix.
  */
 template <class MatrixType>
   FullSmootherChebyshev<MatrixType>::FullSmootherChebyshev () :
@@ -378,7 +394,8 @@ template <class MatrixType>
   }
 
 /**
- *
+ * @brief Attach @p matrix and prepare the Chebyshev polynomial for the
+ *        block-vector case.
  */
 template <class MatrixType>
   void FullSmootherChebyshev<MatrixType>::initialize (MatrixType *matrix,
@@ -393,7 +410,7 @@ template <class MatrixType>
   }
 
 /**
- *
+ * Resets the preconditioner.
  */
 template <class MatrixType>
   void FullSmootherChebyshev<MatrixType>::clear ()
@@ -411,7 +428,10 @@ template <class MatrixType>
   }
 
 /**
- *
+ * Initializes the factors theta and delta based on an eigenvalue
+ * computation. If the user set provided values for the largest eigenvalue
+ * in AdditionalData, no computation is performed and the information given
+ * by the user is used.
  */
 template <class MatrixType>
   void FullSmootherChebyshev<MatrixType>::estimate_eigenvalues (
@@ -515,7 +535,8 @@ template <class MatrixType>
   }
 
 /**
- *
+ * @brief Run the block Chebyshev iteration, the inner loop shared by vmult()
+ *        and step().
  */
 template <class MatrixType>
   void FullSmootherChebyshev<MatrixType>::do_chebyshev_loop (
@@ -540,7 +561,10 @@ template <class MatrixType>
   }
 
 /**
- *
+ * Runs the inner loop of the Chebyshev preconditioner that is the same for
+ * vmult() and step() methods. Uses a separate function to not force users
+ * to provide both vmult() and Tvmult() in case only one variant is
+ * requested in subsequent calls.
  */
 template <class MatrixType>
   void FullSmootherChebyshev<MatrixType>::do_transpose_chebyshev_loop (
@@ -560,7 +584,8 @@ template <class MatrixType>
   }
 
 /**
- *
+ * @brief Fill @p vector with the starting guess this level hands to its
+ * smoother, block-vector version.
  */
 template <class MatrixType>
   void FullSmootherChebyshev<MatrixType>::set_initial_guess (
@@ -607,7 +632,7 @@ template <class MatrixType>
   }
 
 /**
- *
+ * Perform one step of the preconditioned Richardson iteration.
  */
 template <class MatrixType>
   void FullSmootherChebyshev<MatrixType>::step (
@@ -626,7 +651,7 @@ template <class MatrixType>
   }
 
 /**
- *
+ * Perform one transposed step of the preconditioned Richardson iteration.
  */
 template <class MatrixType>
   void FullSmootherChebyshev<MatrixType>::Tstep (
@@ -645,7 +670,8 @@ template <class MatrixType>
   }
 
 /**
- *
+ * Return the dimension of the codomain (or range) space. Note that the
+ * matrix is of dimension $m \times n$.
  */
 template <class MatrixType>
   typename FullSmootherChebyshev<MatrixType>::size_type FullSmootherChebyshev<
@@ -656,7 +682,8 @@ template <class MatrixType>
   }
 
 /**
- *
+ * Return the dimension of the domain space. Note that the matrix is of
+ * dimension $m \times n$.
  */
 template <class MatrixType>
   typename FullSmootherChebyshev<MatrixType>::size_type FullSmootherChebyshev<
@@ -707,7 +734,8 @@ template class FullSmootherChebyshev<TransportMatrixComplexBase<3, 5> > ;
 /*---------------------------------------------------------------------------*/
 
 /**
- *
+ * @brief Build the diagonal preconditioner the Chebyshev smoother needs, by
+ *        extracting the inverse diagonal of @p matrix.
  */
 template <class MatrixType>
   void initialize_preconditioner (const MatrixType &matrix,
@@ -810,7 +838,8 @@ template void initialize_preconditioner (
   PETScWrappers::MPI::Vector &diagonal_inverse);
 
 /**
- *
+ * @brief Overload for matrices that expose no diagonal: the preconditioner is
+ *        left as the identity.
  */
 template <class MatrixType>
   void initialize_preconditioner (const MatrixType&,
@@ -882,7 +911,11 @@ template void initialize_preconditioner (const SystemMatrixTime<3, 5> &matrix,
 // ------------------------------------------------------------------------------------------------- //
 
 /**
+ * @brief Construct the multilevel preconditioner for the eigenvalue solvers.
  *
+ * The coarse level is the same mesh discretised with degree @p p_coarse
+ * elements, so the hierarchy is in polynomial degree (p-multigrid) rather than
+ * in mesh size.
  */
 template <int dim, int n_fe_degree>
   PC_MLFE<dim, n_fe_degree>::PC_MLFE (const Triangulation<dim> &_tria,
@@ -911,7 +944,9 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Build the coarse DoFHandler, the restriction and prolongation
+ *        operators between the fine and coarse elements, and one KSP per block
+ *        plus one for the whole coarse system.
  */
 template <int dim, int n_fe_degree>
   void PC_MLFE<dim, n_fe_degree>::reinit ()
@@ -946,7 +981,7 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Destroy the coarse KSP objects and the shell matrix.
  */
 template <int dim, int n_fe_degree>
   void PC_MLFE<dim, n_fe_degree>::clear ()
@@ -960,7 +995,9 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Apply one coarse-grid correction for the eigenvalue @p rho:
+ *        restrict @p in to the coarse space, solve there, and prolongate the
+ *        result back into @p out.
  */
 template <int dim, int n_fe_degree>
   void PC_MLFE<dim, n_fe_degree>::apply_gmg (double rho,
@@ -993,7 +1030,8 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Single-block version of apply_gmg(): the coarse correction is applied
+ *        to block @p ngr only, which must equal @p ngc.
  */
 template <int dim, int n_fe_degree>
   void PC_MLFE<dim, n_fe_degree>::apply_gmg (unsigned int ngr,
@@ -1034,7 +1072,8 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Set up the KSP that solves the whole coarse system through the shell
+ *        matrix.
  */
 template <int dim, int n_fe_degree>
   void PC_MLFE<dim, n_fe_degree>::ksp_setup (KSP &ksp)
@@ -1051,7 +1090,7 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Set up the KSP that solves coarse block @p nb.
  */
 template <int dim, int n_fe_degree>
   void PC_MLFE<dim, n_fe_degree>::ksp_block_setup (KSP &ksp,
@@ -1129,7 +1168,12 @@ template <int dim, int n_fe_degree>
   }
 
 /**
+ * @brief Construct the multilevel preconditioner used by the time-dependent
+ *        solvers.
  *
+ * Besides coarsening in polynomial degree, this variant can also coarsen in
+ * transport order (-transport_coarse), so the coarse problem may be diffusion
+ * while the fine one is SPN.
  */
 template <int dim, int n_fe_degree>
   PC_MLFE_Time<dim, n_fe_degree>::PC_MLFE_Time (const MPI_Comm &_comm,
@@ -1177,7 +1221,8 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Build the coarse space, the transfer operators and the coarse KSP for
+ *        the time-dependent hierarchy.
  */
 template <int dim, int n_fe_degree>
   void PC_MLFE_Time<dim, n_fe_degree>::reinit ()
@@ -1295,7 +1340,8 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Apply one coarse-grid correction to the time-step system: restrict,
+ *        solve on the coarse level, prolongate.
  */
 template <int dim, int n_fe_degree>
   void PC_MLFE_Time<dim, n_fe_degree>::apply_gmg (
@@ -1329,7 +1375,6 @@ template <int dim, int n_fe_degree>
     KSPGetIterationNumber(ksp, &its);
     total_its += its;
     n_applications++;
-    std::cout << "its" << its << std::endl;
     copy_to_BlockVector(out_coarse, outcoarse_vec);
 
     // Extend the solution
@@ -1348,7 +1393,12 @@ template <int dim, int n_fe_degree>
   }
 
 /**
+ * @brief Move @p in from the fine space to the coarse one.
  *
+ * Three cases: same transport order, so only the polynomial degree changes and
+ * the transfer matrix is used; same degree but a lower transport order, so only
+ * the even (scalar-flux) moments are kept; or both differing, which needs the
+ * two steps in sequence.
  */
 template <int dim, int n_fe_degree>
   void PC_MLFE_Time<dim, n_fe_degree>::restrict_solution (
@@ -1390,7 +1440,8 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Inverse of restrict_solution(): move a coarse solution back to the
+ *        fine space.
  */
 template <int dim, int n_fe_degree>
   void PC_MLFE_Time<dim, n_fe_degree>::prolongate_solution (
@@ -1431,7 +1482,7 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Set up the KSP that solves the coarse time-step system.
  */
 template <int dim, int n_fe_degree>
   void PC_MLFE_Time<dim, n_fe_degree>::ksp_setup ()
@@ -1453,7 +1504,7 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Attach the preconditioner selected for the coarse solve to its KSP.
  */
 template <int dim, int n_fe_degree>
   void PC_MLFE_Time<dim, n_fe_degree>::pc_setup ()
@@ -1486,7 +1537,8 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Set up the Gauss-Seidel + CG-ILU preconditioner on the coarse level,
+ *        one inner KSP per block.
  */
 template <int dim, int n_fe_degree>
   void PC_MLFE_Time<dim, n_fe_degree>::pc_gs_cgilu_setup ()
@@ -1739,7 +1791,9 @@ template <int dim, int n_fe_degree>
 //----------------------------------------------------------------------------------
 // FIXME
 /**
- *
+ * @brief Construct the multilevel preconditioner used by the frequency-domain
+ *        noise solvers, working on the equivalent real form of the complex
+ *        system.
  */
 template <int dim, int n_fe_degree>
   PC_MLFE_Complex<dim, n_fe_degree>::PC_MLFE_Complex (const MPI_Comm &_comm,
@@ -1786,7 +1840,8 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Build the coarse space, the transfer operators and the coarse KSP for
+ *        the complex hierarchy.
  */
 template <int dim, int n_fe_degree>
   void PC_MLFE_Complex<dim, n_fe_degree>::reinit ()
@@ -1902,7 +1957,8 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Apply one coarse-grid correction to the complex system: restrict,
+ *        solve on the coarse level, prolongate.
  */
 template <int dim, int n_fe_degree>
   void PC_MLFE_Complex<dim, n_fe_degree>::apply_gmg (
@@ -1963,7 +2019,8 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Move @p in from the fine space to the coarse one, keeping the real and
+ *        imaginary components paired.
  */
 template <int dim, int n_fe_degree>
   void PC_MLFE_Complex<dim, n_fe_degree>::restrict_solution (
@@ -2006,7 +2063,7 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Inverse of restrict_solution() for the complex system.
  */
 template <int dim, int n_fe_degree>
   void PC_MLFE_Complex<dim, n_fe_degree>::prolongate_solution (
@@ -2047,7 +2104,7 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Set up the KSP that solves the coarse complex system.
  */
 template <int dim, int n_fe_degree>
   void PC_MLFE_Complex<dim, n_fe_degree>::ksp_setup ()
@@ -2069,7 +2126,7 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Attach the preconditioner selected for the coarse complex solve.
  */
 template <int dim, int n_fe_degree>
   void PC_MLFE_Complex<dim, n_fe_degree>::pc_setup ()
@@ -2102,7 +2159,8 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Set up the Gauss-Seidel + CG-ILU preconditioner on the coarse complex
+ *        level, one inner KSP per block.
  */
 template <int dim, int n_fe_degree>
   void PC_MLFE_Complex<dim, n_fe_degree>::pc_gs_cgilu_setup ()

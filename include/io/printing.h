@@ -134,16 +134,17 @@ template <int dim>
     int precision = 6);
 
 /**
- *
+ * @brief Write a dense matrix to @p filename as whitespace-separated rows,
+ *        preceded by @p introduction.
  */
 void print_matrix_in_file (const std::vector<std::vector<double> > &mat,
   std::string filename,
   std::string introduction = "\n \n",
   int precision = 6);
 
-/**als) :
- comm(_comm), T(_T), mate
- *
+/**
+ * @brief Write a dense matrix to an already open stream, so that several
+ *        matrices can be appended to the same file.
  */
 void print_matrix_in_file (const std::vector<std::vector<double> > &mat,
   std::ofstream& out,

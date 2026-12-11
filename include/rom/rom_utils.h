@@ -50,7 +50,8 @@
 using namespace dealii;
 
 /**
- *
+ * @brief QR factorisation A = Q * R via LAPACK Householder reflectors.
+ *        Used when building the reduced basis and the LUPOD point selection.
  */
 void compute_qr (
   const LAPACKFullMatrix<double> &A,
@@ -152,6 +153,7 @@ void petsc_svd_group_wise (
 void compute_LUPOD_basis_monolithic (
   std::vector<PETScWrappers::MPI::BlockVector> &snapshots,
   const double epsilon_M,
+  const unsigned int M_req,
   const double epsilon_N,
   std::vector<std::vector<unsigned int> > &points,
   unsigned int &dim_rom,
@@ -227,7 +229,9 @@ void get_unique_random_integers (
   std::vector<int> &points);
 
 /**
- *
+ * @brief Pick @p n_points degrees of freedom at random per block (LUPOD_Type =
+ *        Random) and build the corresponding reduced snapshot basis. Serves as
+ *        the baseline the LUPOD and SOPT point selections are compared against.
  */
 void compute_random_points_group_wise (
   std::vector<PETScWrappers::MPI::BlockVector> &snapshots,
@@ -238,7 +242,8 @@ void compute_random_points_group_wise (
   std::vector<BlockVector<double> > &snap_basis_red);
 
 /**
- *
+ * @brief Pick the reduced points as the degree-1 FEM nodes of @p dof_handler
+ *        (LUPOD_Type = FEM1) and build the corresponding reduced basis.
  */
 template <int dim>
   void compute_points_FEM1 (

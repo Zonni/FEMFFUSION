@@ -63,5 +63,5 @@ set Perturbation_Function = Sinus
 set XS_Name              = all
 set Group_Changing       = 0
 set Material_Changing    = 1
-set Amplitudes           = 0 0 0 0 0 0 0 0
+set Amplitudes           = 0 0 0 0 0 0 0
 set Frequency            = 1.0

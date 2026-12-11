@@ -143,7 +143,8 @@ template <int dim, int n_fe_degree>
       const AffineConstraints<double> &constraints);
 
     /**
-     *
+     * @brief Allocate and assemble the SPN transport operator for this
+     *        @p materials, SPN order @p spn and boundary configuration.
      */
     void reinit (
       const Materials &materials,
@@ -154,7 +155,8 @@ template <int dim, int n_fe_degree>
       bool listen_to_material_id = false);
 
     /**
-     *
+     * @brief non_diagonal setup: assemble only the diagonal (within group and
+     *        moment) blocks, keep the coupling blocks matrix-free.
      */
     void reinit_non_diagonal (
       const Materials &materials,
@@ -163,7 +165,7 @@ template <int dim, int n_fe_degree>
       const std::vector<double> &albedo_factors);
 
     /**
-     *
+     * @brief full_matrixfree setup: keep every block matrix-free.
      */
     void reinit_full_matrixfree (
       const Materials &materials,
@@ -172,7 +174,7 @@ template <int dim, int n_fe_degree>
       const std::vector<double> &albedo_factors);
 
     /**
-     *
+     * @brief Bytes held by this operator (see TransportMatrix::memory_consumption()).
      */
     std::size_t memory_consumption () const;
 
@@ -183,7 +185,12 @@ template <int dim, int n_fe_degree>
     protected:
 
     /**
+     * @brief Assemble every block of the SPN operator as a PETSc sparse matrix.
      *
+     * The unknowns are the SPN angular moments of every energy group, so the block
+     * index runs over (group, moment) pairs as given by gm_to_b(); the blocks carry
+     * both the within-moment transport terms and the moment-to-moment coupling of
+     * the SPN system.
      */
     void assemble_full_matrices (
       const Materials &materials,
@@ -191,7 +198,7 @@ template <int dim, int n_fe_degree>
       const std::vector<double> &albedo_factors);
 
     /**
-     *
+     * @brief Assemble only the diagonal blocks of the SPN operator.
      */
     void assemble_diagonal_matrices (
       const Materials &materials,
@@ -199,14 +206,8 @@ template <int dim, int n_fe_degree>
       const std::vector<double> &albedo_factors);
 
     /**
-     *
-     */
-    void make_boundary_sp (
-      const DoFHandler<dim> &dof_handler,
-      DynamicSparsityPattern &sparsity);
-
-    /**
-     *
+     * @brief Map an (energy group, SPN moment) pair to its block index,
+     *        n_moments * group + moment.
      */
     unsigned int gm_to_b (const unsigned int group,
       const unsigned int moment) const;
@@ -228,7 +229,10 @@ template <int dim, int n_fe_degree>
 // -------------------------------------------------------------------------------------------------------//
 
 /**
+ * @brief Fission operator of the SPN eigenproblem.
  *
+ * As FisionMatrix, but indexed over (group, moment) blocks: fission only feeds
+ * the zeroth moment, so most blocks are empty.
  */
 template <int dim, int n_fe_degree>
   class FisionMatrixSPN : public FisionMatrixBase<dim, n_fe_degree>
@@ -254,8 +258,7 @@ template <int dim, int n_fe_degree>
       bool listen_to_material_id = false);
 
     /**
-     *
-     *
+     * @brief Bytes held by this operator.
      */
     std::size_t memory_consumption () const;
 
@@ -266,7 +269,7 @@ template <int dim, int n_fe_degree>
     private:
 
     /**
-     *
+     * @brief Assemble every block of the SPN fission operator.
      */
     void assemble_full_matrices (const Materials &materials);
 

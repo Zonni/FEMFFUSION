@@ -1,0 +1,26 @@
+# SP3 transient on XS2G cross sections with no perturbation: the power must
+# stay at 1. XS2G gives sigma_t = sigma_tr, which is not sigma_r + sigma_s(g->g)
+# as it is for XSEC, so a time operator that used the latter for the higher
+# moments solved a different problem from the static one and drifted.
+set Dimension                = 1
+set Transport_Appr           = SPN
+set N_SPN                    = 3
+set N_Eigenvalues            = 1
+set Energy_Groups            = 2
+set Geometry_Type            = Rectangular
+set FE_Degree                = 2
+set N_Refinements            = 0
+set Mesh_Size                = 5
+set Cell_Pitch_x             = 5* 2.0
+set Boundary_Conditions      = 2 2
+set Output_Flag              = false
+set Print_Grid_Flag          = false
+set XSEC_Type                = XS2G
+set XSECS_Filename           = test/1D_time_spn_xs2g/het.xs2g
+set Output_Filename          = test/1D_time_spn_xs2g/1D_time_sp3_xs2g.out
+set EPS_Tolerance            = 1e-12
+set KSP_Tolerance            = 1e-12
+set Transient                = true
+set Time_Delta               = 0.01
+set Time_End                 = 0.0225
+set Type_Perturbation        = None

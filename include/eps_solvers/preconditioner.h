@@ -55,8 +55,8 @@ class Preconditioner {
   void reinit();
 
   // Setup the initial preconditioners
+  void allocate_work_vectors();
   void pc_gs_setup();
-  void pc_gsilu_setup();
   void pc_diagonal_setup();
 
   // Setup the updated preconditioners
@@ -81,9 +81,6 @@ class Preconditioner {
   void apply_fixed_preconditioner(Vec src, Vec dst);
   void apply_good_broyden(Vec src, Vec dst);
   void apply_bad_broyden(Vec src, Vec dst);
-  void apply_multilevel_preconditioner(Vec src, Vec dst);
-
-
   void apply_P0(
       PETScWrappers::MPI::BlockVector &out,
       PETScWrappers::MPI::BlockVector &in);
@@ -96,9 +93,6 @@ class Preconditioner {
       PETScWrappers::MPI::BlockVector &out,
       PETScWrappers::MPI::BlockVector &in);
 
-  void apply_pc_gs_ilu(
-      PETScWrappers::MPI::BlockVector &out,
-      PETScWrappers::MPI::BlockVector &in);
 
   void apply_pc_diagonal(
       PETScWrappers::MPI::BlockVector &out,
@@ -129,10 +123,17 @@ class Preconditioner {
     PC_MLFE_Time<dim, n_fe_degree> pc_multilevel;
 
   std::vector<KSP> ksp_blocks;
+  // Work vectors of the shell preconditioner apply, allocated once by
+  // allocate_work_vectors() from whichever setup runs first.
+  PETScWrappers::MPI::BlockVector pc_src, pc_dst;
+  PETScWrappers::MPI::Vector pc_inter, pc_acc;
   std::vector<PC> pc_blocks;
 
   double tol_ksp_block;
   unsigned int max_its_block;
+  // Preconditioner of the one-block solves inside the block Gauss-Seidel:
+  // ilu (default), lu, amg. Set with -time_block_pc.
+  std::string block_pc;
 
   std::string initial_preconditioner;
 
@@ -146,7 +147,6 @@ class Preconditioner {
   PETScWrappers::FullMatrix mat_subspace_vectors;
   PETScWrappers::FullMatrix mat_vecs_AS;
 
-  std::vector<PC> pc_ilu_blocks;
 
   // Diagonal precondtiioner
   DiagonalMatrix<PETScWrappers::MPI::BlockVector> prec_diag;

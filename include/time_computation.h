@@ -55,7 +55,9 @@
 using namespace dealii;
 
 /**
- *
+ * @brief PETSc MatShell callback: apply the implicit time-step operator
+ *        SystemMatrixTime to a vector. The shell context is the
+ *        TimeNeutronDiffusion object.
  */
 template <int dim, int n_fe_degree>
   void shell_time_matrix (Mat shell_mat,
@@ -63,7 +65,8 @@ template <int dim, int n_fe_degree>
     Vec dst_);
 
 /**
- *
+ * @brief PETSc PCShell callback: apply the preconditioner selected by
+ *        Type_Time_Preconditioner to the time-step system.
  */
 template <int dim, int n_fe_degree>
   PetscErrorCode apply_preconditioner (PC pc,
@@ -71,7 +74,11 @@ template <int dim, int n_fe_degree>
     Vec dst_);
 
 /**
+ * @brief Time-domain neutron diffusion solver.
  *
+ * Takes a completed StaticDiffusion as its steady state and marches the
+ * multigroup diffusion equations plus the delayed-neutron precursor equations
+ * in time, following the Distributed_Time_Scheme selected in the .prm file.
  */
 template <int dim, int n_fe_degree>
   class TimeNeutronDiffusion
@@ -174,6 +181,8 @@ template <int dim, int n_fe_degree>
     PC pc;
 
     PETScWrappers::MPI::BlockVector phi, E, phi_critic;
+    // Work vectors of the shell matrix-vector product, allocated once.
+    PETScWrappers::MPI::BlockVector shell_src, shell_dst;
     PETScWrappers::MPI::BlockVector phi_norm;
     std::vector<PETScWrappers::MPI::Vector> PCk;
     std::vector<PETScWrappers::MPI::Vector> Ck;
@@ -202,6 +211,8 @@ template <int dim, int n_fe_degree>
     std::vector<double> error_estimated;
     std::vector<double> solver_its;
     std::vector<double> cpu_time;
+    // Wall time of the assembly and of the linear solve, per step.
+    std::vector<double> time_assembly, time_solve;
     double t_end;
     double power_total;
     double phiMphi;
@@ -209,7 +220,6 @@ template <int dim, int n_fe_degree>
 
     // Solver Options
     double tol_ksp;
-    std::string renumbering;
     std::string time_scheme;
     std::string type_preconditioner;
     std::string initial_preconditioner;

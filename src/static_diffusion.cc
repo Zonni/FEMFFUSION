@@ -9,6 +9,7 @@
 #include <deal.II/grid/grid_in.h>
 #include <deal.II/dofs/dof_accessor.h>
 #include <deal.II/fe/fe_tools.h>
+#include <deal.II/fe/mapping_q.h>
 #include <deal.II/grid/tria_description.h>
 #include <filesystem>
 
@@ -68,6 +69,9 @@ template <int dim, int n_fe_degree>
     // General Options
     n_eigenvalues = prm.get_integer("N_Eigenvalues");
     n_refinements = prm.get_integer("N_Refinements");
+    precond_type = prm.get("Precond_Type");
+    mapping_degree = prm.get_integer("Mapping_Degree");
+
     refine_y = false;
 
     materials.transient = prm.get_bool("Transient");
@@ -86,7 +90,7 @@ template <int dim, int n_fe_degree>
     tol_ksp = prm.get_double("KSP_Tolerance");
     adjoint = prm.get_bool("Adjoint");
     static_ksp_tol = prm.get_bool("Static_KSP_Tolerance");
-    spectral_index = prm.get_bool("Spectral_index");
+    out_to_noise = prm.get_bool("Output_To_Noise");
     matrixfree_type = string_to_enum(prm.get("Matrix_Free_Type"));
     p_init = prm.get_bool("P_Init");
     init_type = "sp1";
@@ -101,10 +105,21 @@ template <int dim, int n_fe_degree>
 
     // Get changes in the parameters through the command line
     get_parameters_from_command_line();
+    // The transient, noise and reduced-order operators still build their own
+    // straight-edged mapping, so a curved geometry there would be silently
+    // inconsistent with the static solve that feeds them.
+    AssertRelease(
+      mapping_degree == 1
+      or not (prm.get_bool("Transient") or prm.get_bool("Noise_Calculation")
+              or prm.get_bool("ROM_Static") or prm.get_bool("ROM_Transient")
+              or prm.get_bool("ROM_Noise")),
+      "Mapping_Degree > 1 is implemented for the static solve only, not for"
+      " Transient, Noise_Calculation or the ROM modes.");
 
-    if (to_init == false)
-      adjoint = true;
-
+    // Adjoint had a pair of leftovers around it: this one forced it on for
+    // every run that was not the FE degree 1 initialisation, and another below
+    // forced it back off. Together they made the input parameter inert. Both
+    // are gone, so Adjoint now means what it says.
     init_adjoint_from_direct = true;
 
     if (modes != "none")
@@ -202,9 +217,6 @@ template <int dim, int n_fe_degree>
       n_refinements_radial = prm.get_integer("N_Refs_Radial");
       n_refinements_axial = prm.get_integer("N_Refs_Axial");
 
-      std::string tria_file = prm.get("Triangulation_Filename");
-      std::string vec_file = tria_file + ".vec";
-
       AssertRelease(xs_type == "XML", "Composed geo_type needs XML xs_type ");
       std::string geom_file = prm.get("Geometry_Filename");
       verbose_cout << "geom_file " << geom_file << std::endl;
@@ -228,39 +240,14 @@ template <int dim, int n_fe_degree>
       materials.reinit(xs_file, xs_type, n_groups, assem_per_dim,
         n_assemblies, listen_to_material_id, geo_ps, precursors_file);
 
-      // Load Triangulation
-      if (fexists(tria_file))
-      {
-        verbose_cout << "load_triangualtion... " << std::flush;
-        GridIn<dim> gridin;
-        std::ifstream f(tria_file.c_str());
-        gridin.attach_triangulation(tria);
-        gridin.read_ucd(f);
+      AssertRelease(n_refinements == 0,
+        "Not valid n_refinements for geo_type == Composed");
 
-        std::vector<unsigned int> user_indices;
-        parse_vector_in_file(vec_file, "User_indices", user_indices,
-          tria.n_active_cells(), tria.n_active_cells());
-
-        unsigned int i = 0;
-        typename Triangulation<dim>::active_cell_iterator cell =
-                                                                 tria.begin_active();
-        for (; cell != tria.end(); ++cell, ++i)
-        {
-          cell->set_user_index(user_indices[i]);
-        }
-
-        verbose_cout << "Done!" << std::endl;
-      }
-      else
-      {
-        AssertRelease(n_refinements == 0,
-          "Not valid n_refinements for geo_type == Composed");
-
-        verbose_cout << "make_composed_geometry... " << std::flush;
-        make_composed_geometry(input_geometry, tria, n_refinements_radial,
-          n_refinements_axial, refinement_model);
-        verbose_cout << "Done!" << std::endl;
-      }
+      verbose_cout << "make_composed_geometry... " << std::flush;
+      make_composed_geometry(input_geometry, tria, n_refinements_radial,
+        n_refinements_axial, refinement_model, mapping_degree);
+      verbose_cout << "Done!" << std::endl;
+    
       // Set Geometry Matrix
       verbose_cout << "  reading geometry_matrix... " << std::flush;
       std::vector<unsigned int> geo_ps = default_geometry_points(
@@ -269,42 +256,19 @@ template <int dim, int n_fe_degree>
       verbose_cout << " Done!" << std::endl;
 
       // Copy Boundary Conditions
+      // One pair of faces per axis: X-, X+, Y-, Y+, Z-, Z+
+      AssertRelease(input_geometry.core.boundary.size() == static_cast<unsigned int>(dim),
+        "The geometry file gives boundary conditions for "
+        + num_to_str<unsigned int>(input_geometry.core.boundary.size()) + " dimensions, not "
+        + num_to_str(dim));
       boundary_conditions = input_geometry.core.boundary[0];
       for (unsigned int d = 1; d < dim; ++d)
         boundary_conditions.insert(boundary_conditions.end(),
-          input_geometry.core.boundary[0].begin(),
-          input_geometry.core.boundary[0].end());
+          input_geometry.core.boundary[d].begin(),
+          input_geometry.core.boundary[d].end());
       AssertRelease(prm.get("Boundary_Conditions") == "",
         "In Composed Geometry_Type is the boundary condition must be set in the geo.xml file");
 
-      // Save Triangulation
-      if (not tria_file.empty() and not fexists(tria_file))
-      {
-        verbose_cout << "save_triangualtion... " << std::flush;
-        AssertRelease(tria.has_hanging_nodes() == false,
-          "The triangulation must not have hanging nodes \n"
-            "and this triangulation has them");
-        std::ofstream tria_file_stream(tria_file.c_str(), std::ios::out);
-        GridOut grid_out;
-        GridOutFlags::Ucd gridout_flags(true, true, true);
-        grid_out.set_flags(gridout_flags);
-        grid_out.write_ucd<dim>(tria, tria_file_stream);
-
-        std::vector<unsigned int> user_indices;
-        user_indices.reserve(tria.n_active_cells());
-        unsigned int i = 0;
-        typename Triangulation<dim>::active_cell_iterator cell =
-                                                                 tria.begin_active();
-        for (; cell != tria.end(); ++cell, ++i)
-        {
-          user_indices.push_back(cell->user_index());
-        }
-
-        std::ofstream vec_file_stream(vec_file.c_str(), std::ios::out);
-        print_vector_in_file(user_indices, vec_file_stream,
-          "User_indices\n", false);
-        verbose_cout << " Done!" << std::endl;
-      }
     }
     else if (geo_type == "Rectangular")
     {
@@ -366,9 +330,9 @@ template <int dim, int n_fe_degree>
     }
 
     // ---------------------------------------------------------------------------------
-
-    adjoint = false;
-
+    // Adjoint used to be forced back to false here, after being read from the
+    // input and after the command line had had its say, so the parameter never
+    // reached the solver.
     // ---------------------------------------------------------------------------------
     type_perturbation = prm.get("Type_Perturbation");
 
@@ -397,6 +361,15 @@ template <int dim, int n_fe_degree>
 
       if (save_static == true)
         save_static_calculation(static_file);
+
+      // Output_To_Noise was read by the SPN and SDPN solvers only, so a
+      // diffusion input asking for it got nothing. The file it wants holds
+      // exactly what save_static_calculation() writes, keff and the flux.
+      if (out_to_noise)
+      {
+        std::string noise_file = out_file + ".sta";
+        save_static_calculation(noise_file);
+      }
     }
 
   }
@@ -580,19 +553,20 @@ template <int dim, int n_fe_degree>
   void StaticDiffusion<dim, n_fe_degree>::get_parameters_from_command_line ()
   {
     // Booleans
+    get_bool_from_options("-out_to_noise", out_to_noise);
     get_bool_from_options("-adjoint", adjoint);
     get_bool_from_options("-mk", adjoint);
     get_bool_from_options("-out_flag", out_flag);
     get_bool_from_options("-print_grid", print_grid_flag);
     get_bool_from_options("-show_eps_convergence", show_eps_convergence);
     get_bool_from_options("-residual_norm", residual_norm);
-    get_bool_from_options("-spectral_index", spectral_index);
     get_bool_from_options("-static_ksp_tol", static_ksp_tol);
     get_bool_from_options("-p_init", p_init);
     get_bool_from_options("-refine_y", refine_y);
 
     // Integers
     get_uint_from_options("-n_refinements", n_refinements);
+    get_uint_from_options("-mapping_degree", mapping_degree);
     get_uint_from_options("-n_eigenvalues", n_eigenvalues);
     get_uint_from_options("-n_out_ref", n_out_ref);
 
@@ -712,7 +686,9 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Load a steady-state solution previously written by
+ *        save_static_calculation(), so a transient or noise run can skip the
+ *        eigenvalue solve.
  */
 template <int dim, int n_fe_degree>
   void StaticDiffusion<dim, n_fe_degree>::load_static_calculation (
@@ -772,7 +748,8 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Write the converged steady state (fluxes, eigenvalues and the
+ *        triangulation) to @p file, as requested by Save_Static.
  */
 template <int dim, int n_fe_degree>
   void StaticDiffusion<dim, n_fe_degree>::save_static_calculation (
@@ -797,6 +774,8 @@ template <int dim, int n_fe_degree>
   void StaticDiffusion<dim, n_fe_degree>::assemble_system_lambda ()
   {
     // Allocate and assemble block matrices
+    T.set_mapping_degree(mapping_degree);
+    F.set_mapping_degree(mapping_degree);
     T.reinit(materials, boundary_conditions, albedo_factors, matrixfree_type);
     F.reinit(materials, matrixfree_type);
 
@@ -819,6 +798,8 @@ template <int dim, int n_fe_degree>
   {
     // Allocate and assemble block matrices
     // CHANGE
+    L.set_mapping_degree(mapping_degree);
+    G.set_mapping_degree(mapping_degree);
     L.reinit(materials, boundary_conditions, albedo_factors, matrixfree_type);
     G.reinit(materials, matrixfree_type);
 
@@ -941,6 +922,8 @@ template <int dim, int n_fe_degree>
     solver->equations = "diffusion";
     solver->out_file = out_file;
     solver->adjoint = adjoint;
+    solver->precond_type = precond_type;
+    solver->static_ksp_tol = static_ksp_tol;
 
     solver->solve(eigenvalues, phi);
 
@@ -957,7 +940,7 @@ template <int dim, int n_fe_degree>
 
     // Print the Eigenvalues calculated
     cout << std::setprecision(6) << "   The eigenvalues are:" << "     Time = "
-         << timer.cpu_time()
+         << timer.wall_time()
          << " s." << std::endl;
     for (unsigned int i = 0; i < eigenvalues.size(); ++i)
       cout << "      K" << i << " : " << eigenvalues[i] << std::endl;
@@ -985,7 +968,7 @@ template <int dim, int n_fe_degree>
     {
       phi_serial[eig].reinit(n_groups, n_dofs);
       for (unsigned int g = 0; g < n_groups; g++)
-        phi_serial[eig].block(g) = phi[eig].block(g);
+        copy_to_Vector_all(phi_serial[eig].block(g), phi[eig].block(g));
     }
 
     if (this_mpi_process == 0)
@@ -1002,7 +985,7 @@ template <int dim, int n_fe_degree>
       print_logo(out);
       print_vector_in_file(eigenvalues, out, "The Eigenvalues are: \n");
       out << "Problem File: " << input_file << "\n";
-      print_in_file(timer.cpu_time(), out, "CPU Time: ", 4);
+      print_in_file(timer.wall_time(), out, "Wall Time: ", 4);
       out << "Equations: " << "DIFFUSION" << "\n";
       if (geo_type == "Composed")
       {
@@ -1030,9 +1013,9 @@ template <int dim, int n_fe_degree>
       // Initialize all that  is needed to iterate over dofs and cells
       QGauss<dim> quadrature_formula(n_fe_degree + 1);
 
-      FEValues<dim> fe_values(fe, quadrature_formula,
+      const MappingQ<dim> mapping(mapping_degree);
+      FEValues<dim> fe_values(mapping, fe, quadrature_formula,
         update_values | update_quadrature_points
-        | update_volume_elements
         | update_JxW_values);
 
       unsigned int n_q_points = quadrature_formula.size();
@@ -1088,7 +1071,12 @@ template <int dim, int n_fe_degree>
             phi_per_assembly[eig][g][index] += phi_cell;
           }
 
-          vol = cell->measure();
+          // Not cell->measure(): that is computed from the vertices and ignores
+          // the mapping, so on a curved cell it would not match the JxW-based
+          // integrals above that it normalises.
+          vol = 0.0;
+          for (unsigned int q = 0; q < n_q_points; q++)
+            vol += fe_values.JxW(q);
           volume += vol;
           norm[eig] += std::abs(power_cell);
           power_per_assembly[eig][index] += power_cell;
@@ -1192,6 +1180,16 @@ template <int dim, int n_fe_degree>
               + "  axial flux distribution:\n");
         }
 
+        // The adjoint flux goes out as a degree of freedom vector rather than
+        // per assembly: the averaging above is inlined over the direct flux
+        // only. Without this, Adjoint = true computed an adjoint and discarded
+        // it.
+        if (adjoint and eig < phi_adj.size())
+          for (unsigned int g = 0; g < n_groups; ++g)
+            print_vector_in_file(phi_adj[eig].block(g), out_stream,
+              "Group " + num_to_str(g + 1) + " adjoint flux (per dof)\n", true,
+              presicion);
+
         out_stream << "\n\n";
         out_stream.close();
 
@@ -1201,7 +1199,8 @@ template <int dim, int n_fe_degree>
       }
     }
 
-    MPI_Bcast(&norm, n_eigenvalues, MPIU_REAL, 0, comm);
+    // Broadcast the vector contents, not the std::vector object itself.
+    MPI_Bcast(norm.data(), n_eigenvalues, MPIU_REAL, 0, comm);
 
     for (unsigned int eig = 0; eig < n_eigenvalues; eig++)
       for (unsigned int g = 0; g < n_groups; g++)
@@ -1300,17 +1299,6 @@ template <int dim, int n_fe_degree>
  * everything. It also prints some results and time-line.
  */
 template <int dim, int n_fe_degree>
-  void StaticDiffusion<dim, n_fe_degree>::clear_vectors ()
-  {
-    constraints.clear();
-    dof_handler.clear();
-    tria.clear();
-  }
-/**
- * @brief This is the function which has the top-level control over
- * everything. It also prints some results and time-line.
- */
-template <int dim, int n_fe_degree>
   void StaticDiffusion<dim, n_fe_degree>::run (ParameterHandler &prm)
   {
     verbose_cout << "   Input files read" << std::endl;
@@ -1344,7 +1332,7 @@ template <int dim, int n_fe_degree>
       perturbation.mechanical_vibration_static();
     }
 
-    cout << "   Grid Done." << " Time = " << timer.cpu_time() << " s."
+    cout << "   Grid Done." << " Time = " << timer.wall_time() << " s."
          << std::endl;
     cout << "      Equations:  DIFFUSION" << std::endl;
     cout << "      Number of Energy Groups:  " << n_groups << std::endl;
@@ -1383,7 +1371,17 @@ template <int dim, int n_fe_degree>
     verbose_cout << "   assembling system " + t_modes + " modes..."
                  << std::flush;
     if (t_modes == "alpha")
+    {
+      // The alpha eigenproblem weighs the flux by 1/v, so it needs neutron
+      // velocities; a cross section file without a Velocity block has none and
+      // this used to walk off the end of an empty table.
+      AssertRelease(materials.has_velocities(),
+        "Spatial_Modes = alpha needs neutron velocities, and none are defined "
+        "in " + xs_file
+        + ". Add a Velocity block to it, the way test/3D_Langenbuch does, or "
+          "use Spatial_Modes = lambda or gamma.");
       assemble_system_alpha();
+    }
     else if (t_modes == "gamma")
       assemble_system_gamma();
     else if (t_modes == "lambda")
@@ -1392,7 +1390,7 @@ template <int dim, int n_fe_degree>
 
     cout << "   Matrices assembled and sent to " + solver_type + " solver"
          << " Time = "
-         << timer.cpu_time() << " s." << std::endl;
+         << timer.wall_time() << " s." << std::endl;
 
     verbose_cout << "  solve eps problem... " << std::endl;
     solve_eps();

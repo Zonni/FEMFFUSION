@@ -1,5 +1,8 @@
-/*
- *
+/**
+ * @file   eps_solver.cc
+ * @brief  Dispatch layer for the eigenvalue solvers: picks the algorithm named
+ *         by Solver_Type, runs it on the L and M operators and reports the
+ *         eigenvalues, timings and memory use.
  */
 
 #include <deal.II/lac/slepc_solver.h>
@@ -23,6 +26,7 @@
 #include <petscksp.h>
 #include <petscdm.h>
 
+#include <algorithm>
 #include <stdlib.h>
 #include <stdio.h>
 
@@ -69,10 +73,12 @@ template <int dim, int n_fe_degree>
     // Parameters
     tol_eps = 1e-7;
     tol_ksp = 1e-8;
+    tol_ksp_used = tol_ksp;
     p_init = true;
     init_type = "multilevel-sp1";
     n_groups = L.n_blocks_cols();
     adjoint = false;
+    static_ksp_tol = false;
     to_init = false;
     equations = "diffusion";
     matrixfree_type = L.matrixfree_type;
@@ -101,6 +107,34 @@ template <int dim, int n_fe_degree>
 
   }
 
+
+/**
+ * @brief Tolerance for the within-group solves of bifpam, gd and newton.
+ *
+ * Those solves are a preconditioner inside the outer iteration, not the
+ * operator: the convergence test uses exact L and M products, so the inner
+ * tolerance changes how fast the outer iteration converges but not what it
+ * converges to. Measured on 2D C5G7 with EPS_Tolerance = 1e-7, k-effective is
+ * 1.183340 whether the inner solves stop at 1e-3 or at 1e-14, while the run
+ * costs 36.8 s at 1e-3 and 58.8 s at 1e-14. Tightening past the point where
+ * the preconditioner is good enough buys nothing.
+ *
+ * So when the user has not asked for a particular value, derive one suited to
+ * that role. When the user has asked, give them exactly what they asked for,
+ * tighter or looser: this function only decides the default.
+ */
+static double inner_ksp_tolerance (const double tol_ksp, const double tol_eps)
+{
+  // The value declared for KSP_Tolerance in prm_declare_entries(). Still
+  // sitting at it means nothing was requested.
+  const double declared_default = 1e-9;
+
+  if (tol_ksp == declared_default)
+    return tol_eps * 50;
+
+  return tol_ksp;
+}
+
 template <int dim, int n_fe_degree>
   void EPSSolver<dim, n_fe_degree>::solve (std::vector<double> &eigenvalues,
                                            std::vector<PETScWrappers::MPI::BlockVector> &phi)
@@ -113,8 +147,24 @@ template <int dim, int n_fe_degree>
     /*
      *  Initialization
      */
+    // newton cannot start from nothing: without a guess it either fails inside
+    // its own Gram-Schmidt or converges to something that is not the dominant
+    // eigenvalue and reports success for it. It is the one solver here that
+    // needs the FE degree 1 initialisation rather than merely benefiting from
+    // it, so ask for it whatever the input said.
+    if (solver_type == "newton" and not p_init and n_fe_degree > 1)
+    {
+      cout << "   newton needs an initial guess; running the FE degree 1"
+              " initialization even though P_Init is false." << std::endl;
+      p_init = true;
+    }
+
     if (p_init and !to_init and n_fe_degree > 1)
+    {
+      // The transfer runs on serial vectors over the replicated mesh, so every
+      // rank does the same work and needs no communication.
       p_initialization(eigenvalues, phi_initial);
+    }
 
     /*
      *  Solve the eigenvalue problem
@@ -165,7 +215,7 @@ template <int dim, int n_fe_degree>
     {
       AssertRelease(false,
           "Invalid solver_type: " + solver_type + " \n"
-          + "   Valid types: power_it, slepc_2g, bifpam, newton");
+          + "   Valid types: power_it, slepc_2g, gd, bifpam, newton, hybrid");
     }
 
     PetscMemoryGetMaximumUsage(&memory);
@@ -229,6 +279,9 @@ template <int dim, int n_fe_degree>
 
     solver.tol_eps = tol_eps;
     solver.tol_ksp = tol_ksp;
+    // Static_KSP_Tolerance was read by every static solver and passed to none.
+    solver.static_ksp_tol = static_ksp_tol;
+    tol_ksp_used = tol_ksp;
 
     solver.solve(eigenvalues, phi);
 
@@ -259,6 +312,7 @@ template <int dim, int n_fe_degree>
     // Select some solver options
     solver.tol_eps = tol_eps;
     solver.tol_ksp = tol_ksp;
+    tol_ksp_used = tol_ksp;
     solver.adjoint = adjoint;
 
     solver.solve(eigenvalues, phi);
@@ -291,7 +345,8 @@ template <int dim, int n_fe_degree>
     solver.tol_eps = tol_eps;
     if (hybrid)
       solver.tol_eps = 1e-3;
-    solver.tol_ksp_oneblock = solver.tol_eps * 50;
+    solver.tol_ksp_oneblock = inner_ksp_tolerance(tol_ksp, solver.tol_eps);
+    tol_ksp_used = solver.tol_ksp_oneblock;
     solver.hybrid = hybrid;
 
     // dimension per eigenvalue
@@ -307,10 +362,17 @@ template <int dim, int n_fe_degree>
     // precond_type: 'gmresnone' or 'gs-preconly' or 'gs-cgilu' or 'gs-cgcheb'
     solver.precond = true;
 
-    if (matrixfree_type == full_matrixfree)
-      precond_type = "gs-cgcheb";
+    // Precond_Type from the .prm wins when it is set; "default" means pick
+    // the historical choice. The command line still overrides both.
+    if (this->precond_type.empty() or this->precond_type == "default")
+    {
+      if (matrixfree_type == full_matrixfree)
+        precond_type = "gs-cgcheb";
+      else
+        precond_type = "gs-cgilu"; // Default preconditioner
+    }
     else
-      precond_type = "gs-cgilu"; // Default preconditioner
+      precond_type = this->precond_type;
     get_string_from_options("-precond_type", precond_type);
     solver.precond_type = precond_type;
 
@@ -336,7 +398,7 @@ template <int dim, int n_fe_degree>
  *  groups.
  */
 template <int dim, int n_fe_degree>
-  void EPSSolver<dim, n_fe_degree>::solve_newton (std::vector<double> &eigenvalues,
+  bool EPSSolver<dim, n_fe_degree>::solve_newton (std::vector<double> &eigenvalues,
                                                   std::vector<
                                                       PETScWrappers::MPI::BlockVector> &phi,
                                                   bool hybrid)
@@ -347,7 +409,8 @@ template <int dim, int n_fe_degree>
 
     // Select some solver options
     solver.tol_eps = tol_eps;
-    solver.tol_ksp_oneblock = tol_eps * 50;
+    solver.tol_ksp_oneblock = inner_ksp_tolerance(tol_ksp, tol_eps);
+    tol_ksp_used = solver.tol_ksp_oneblock;
 
     // init_type: 'multilevel' or 'random' or 'krylov'
     if (phi_initial.size() > 0)
@@ -357,10 +420,17 @@ template <int dim, int n_fe_degree>
 
     // Precond_type: gmresnone' or 'gs-preconly' or 'gs-cgilu' or 'gs-cgcheb'
     std::string precond_type;
-    if (matrixfree_type == full_matrixfree)
-      precond_type = "gs-cgcheb";
+    // Precond_Type from the .prm wins when it is set; "default" means pick
+    // the historical choice. The command line still overrides both.
+    if (this->precond_type.empty() or this->precond_type == "default")
+    {
+      if (matrixfree_type == full_matrixfree)
+        precond_type = "gs-cgcheb";
+      else
+        precond_type = "gs-cgilu"; // Default preconditioner
+    }
     else
-      precond_type = "gs-cgilu"; // Default preconditioner
+      precond_type = this->precond_type;
     get_string_from_options("-precond_type", precond_type);
     solver.precond_type = precond_type;
 
@@ -379,7 +449,7 @@ template <int dim, int n_fe_degree>
         solver.vec_time.end());
     vec_res.insert(vec_res.end(), solver.vec_res.begin(), solver.vec_res.end());
 
-    return;
+    return not solver.collapsed;
   }
 
 /**
@@ -397,7 +467,8 @@ template <int dim, int n_fe_degree>
 
     // Specific Solver options
     solver.tol_eps = tol_eps;
-    solver.tol_ksp_oneblock = tol_eps * 50;
+    solver.tol_ksp_oneblock = inner_ksp_tolerance(tol_ksp, tol_eps);
+    tol_ksp_used = solver.tol_ksp_oneblock;
     solver.max_iterations_ksp_oneblock = 200;
 
     solver.solve(eigenvalues, phi);
@@ -435,7 +506,15 @@ template <int dim, int n_fe_degree>
     phi_initial = phi_aux;
 
     // Apply the MGBNM solver
-    solve_newton(eigenvalues, phi, hybrid);
+    if (not solve_newton(eigenvalues, phi, hybrid))
+    {
+      // Newton cannot separate a degenerate cluster (see SolverNewton::solve).
+      // Finish with BIFPAM to the requested tolerance, from Newton's last
+      // orthonormal iterate.
+      cout << "   Hybrid: finishing with BIFPAM" << std::endl;
+      phi_initial = phi;
+      solve_bifpam(eigenvalues, phi);
+    }
 
   }
 
@@ -475,8 +554,14 @@ template <int dim, int n_fe_degree>
       StaticDiffusion<dim, 1> problem(prm, input_file,
           verbose_cout.is_active(), !verbose_cout.is_active(), true);
       problem.tol_eps = 1e-4;
-      problem.tol_ksp = 1e-5;
-      problem.solver_type = "gd";
+      // This solve only has to produce a starting guess, so ask for a loose
+      // within-group tolerance explicitly rather than inheriting whatever
+      // KSP_Tolerance the input file wanted for the fine solve.
+      problem.tol_ksp = problem.tol_eps * 50;
+      // gd is the fastest choice for this small coarse solve but does not
+      // work on more than one rank.
+      problem.solver_type =
+          (Utilities::MPI::n_mpi_processes(comm) > 1) ? "bifpam" : "gd";
       problem.matrixfree_type = non_diagonal;
       problem.run(prm);
       eigenvalues = problem.eigenvalues;
@@ -492,7 +577,8 @@ template <int dim, int n_fe_degree>
       {
         phi_coarse[eig].reinit(n_groups, problem.n_dofs);
         for (unsigned int g = 0; g < n_groups; g++)
-          phi_coarse[eig].block(g) = problem.phi[eig].block(g);
+          copy_to_Vector_all(phi_coarse[eig].block(g),
+            problem.phi[eig].block(g));
       }
 
       solution_transfer_dof(tria, 1, dof_handler, fe, phi_coarse, phi_fine);
@@ -509,8 +595,10 @@ template <int dim, int n_fe_degree>
             phi_fine[eig].compress(VectorOperation::insert);
             phi_initial[eig].block(g) = phi_fine[eig].block(g);
           }
-          phi_fine[eig].~BlockVector();
-          phi_coarse[eig].~BlockVector();
+          // Release the storage early. Calling the destructor explicitly
+          // here would destroy these a second time at scope exit.
+          phi_fine[eig].reinit(0);
+          phi_coarse[eig].reinit(0);
         }
 
       }
@@ -527,8 +615,10 @@ template <int dim, int n_fe_degree>
             phi_initial[eig].block(n_blocks / n_groups * g) =
                                                               phi_fine[eig].block(g);
           }
-          phi_fine[eig].~BlockVector();
-          phi_coarse[eig].~BlockVector();
+          // Release the storage early. Calling the destructor explicitly
+          // here would destroy these a second time at scope exit.
+          phi_fine[eig].reinit(0);
+          phi_coarse[eig].reinit(0);
         }
 
       }
@@ -549,7 +639,10 @@ template <int dim, int n_fe_degree>
       prm.parse_input(input_file);
       StaticSPN<dim, 1> problem(prm, input_file, false, true, true);
       problem.tol_eps = 1e-4;
-      problem.tol_ksp = 1e-5;
+      // This solve only has to produce a starting guess, so ask for a loose
+      // within-group tolerance explicitly rather than inheriting whatever
+      // KSP_Tolerance the input file wanted for the fine solve.
+      problem.tol_ksp = problem.tol_eps * 50;
       //problem.static_ksp_tol = true;
       problem.solver_type = "gd";
       problem.matrixfree_type = non_diagonal;
@@ -587,7 +680,8 @@ template <int dim, int n_fe_degree>
     log << " Matrix-free type: " << matrixfree_type << "\n";
     log << " Solver_Type: " << solver_type << "\n";
     log << " EPS_Tolerance: " << tol_eps << "\n";
-    log << " KSP_Tolerance: " << tol_ksp << "\n";
+    log << " KSP_Tolerance: " << tol_ksp << " (requested)" << "\n";
+    log << " KSP tolerance used: " << tol_ksp_used << "\n";
     log << "\n";
 
     // Specific Solver options
@@ -612,7 +706,7 @@ template <int dim, int n_fe_degree>
     print_vector_in_file(vec_time, log, "Vector Time: ", true);
     print_vector_in_file(vec_res, log, "Vector Residual: ", true);
 
-    print_in_file(timer.cpu_time(), log, "CPU Time: ", 3);
+    print_in_file(timer.wall_time(), log, "Wall Time: ", 3);
 
     log.close();
 

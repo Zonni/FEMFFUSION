@@ -82,7 +82,8 @@ public:
 	  const AffineConstraints<double> &constraints);
 
 	/**
-	 *
+	 * @brief Allocate and assemble the SPN time-step system matrix for this
+	 *        @p materials, SPN order @p spn and boundary configuration.
 	 */
 	void reinit (
 	  const Materials &materials,
@@ -95,7 +96,8 @@ public:
 	  bool listen_to_material_id = false);
 
 	/**
-	 *
+	 * @brief non_diagonal setup: assemble only the diagonal blocks, keep the
+	 *        coupling blocks matrix-free.
 	 */
 	void reinit_non_diagonal (
 	  const Materials &materials,
@@ -104,7 +106,7 @@ public:
 	  const std::vector<double>& albedo_factors);
 
 	/**
-	 *
+	 * @brief full_matrixfree setup: keep every block matrix-free.
 	 */
 	void reinit_full_matrixfree (
 	  const Materials &materials,
@@ -113,12 +115,13 @@ public:
 	  const std::vector<double>& albedo_factors);
 
 	/**
-	 *
+	 * @brief Bytes held by this operator.
 	 */
 	std::size_t memory_consumption () const;
 
 	/**
-	 *
+	 * @brief Map an (energy group, SPN moment) pair to its block index,
+	 *        n_moments * group + moment.
 	 */
 	unsigned int gm_to_b (const unsigned int group,
 	  const unsigned int moment) const;
@@ -132,7 +135,10 @@ public:
 	protected:
 
 	/**
-	 *
+	 * @brief Assemble the full implicit SPN time-step operator: the SPN transport
+	 *        and moment coupling, plus the time derivative 1 / (delta_t * v) and
+	 *        minus the prompt fission source on the zeroth moment. Depends on
+	 *        delta_t, so it must be rebuilt whenever the step changes.
 	 */
 	void assemble_full_matrices (
 	  const Materials & materials,
@@ -140,20 +146,12 @@ public:
 	  const std::vector<double>& albedo_factors);
 
 	/**
-	 *
+	 * @brief Assemble only the diagonal blocks of the SPN time-step operator.
 	 */
 	void assemble_diagonal_matrices (
 	  const Materials & materials,
 	  const std::vector<unsigned int>& boundary_conditions,
 	  const std::vector<double>& albedo_factors);
-
-	/**
-	 *
-	 */
-	void make_boundary_sp (
-	  const DoFHandler<dim> &dof_handler,
-	  DynamicSparsityPattern &sparsity);
-
 
 	unsigned int n_groups;
 
@@ -161,6 +159,22 @@ public:
 	const DoFHandler<dim> &dof_handler;
 	const AffineConstraints<double> &constraints;
 
+
+	/**
+	 * @brief Per-cell integrals of the diagonal blocks that depend only on the
+	 * mesh: mass, stiffness and, on an albedo boundary, the face term. Filled
+	 * by the first assemble_diagonal_matrices() and recombined with the cross
+	 * sections on every later call. The Marshak coefficient of each moment is
+	 * a scalar, so one boundary matrix per cell serves every block.
+	 */
+	struct CellGeometry
+	{
+		typename DoFHandler<dim>::active_cell_iterator cell;
+		std::vector<types::global_dof_index> dofs;
+		FullMatrix<double> val, grad, bound;
+		bool at_boundary = false;
+	};
+	std::vector<CellGeometry> cell_cache;
 
 	// Matrix Free Structures
 	std::vector<std::vector<std::vector<std::vector<Vector<double> > > > > coeffs_L;
@@ -176,7 +190,8 @@ public:
 // -------------------------------------------------------------------------------------------------------//
 
 /**
- *
+ * @brief Fission operator used by the SPN time-dependent solver, indexed over
+ *        (group, moment) blocks.
  */
 template<int dim, int n_fe_degree>
 class FisionMatrixTimeSPN: public FisionMatrixBase<dim, n_fe_degree> {
@@ -229,7 +244,8 @@ private:
 // -------------------------------------------------------------------------------------------------------//
 
 /**
- *
+ * @brief Inverse-velocity mass matrix used by the SPN time-dependent solver,
+ *        indexed over (group, moment) blocks.
  */
 template<int dim, int n_fe_degree>
 class MassMatrixTimeSPN: public FisionMatrixBase<dim, n_fe_degree> {

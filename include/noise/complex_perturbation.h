@@ -6,6 +6,7 @@
 #define COMPLEX_PERTURBATION_H_
 
 #include <deal.II/base/conditional_ostream.h>
+#include <deal.II/base/parameter_handler.h>
 #include <deal.II/base/table.h>
 #include <deal.II/lac/vector.h>
 #include <deal.II/base/exceptions.h>
@@ -60,7 +61,10 @@ class ComplexPerturbation
     const bool verbose = false);
 
   /**
-   *
+   * @brief Read the complex cross-section perturbations from @p dxs_file.
+   *        @p xsec_type selects the file layout (XS2G, XSEC, ...) and
+   *        @p pert_type how the entries are indexed (for instance "Cell_Wise"
+   *        versus per material).
    */
   void reinit (const std::string &dxs_file,
     const std::string &xsec_type,
@@ -79,12 +83,14 @@ class ComplexPerturbation
   unsigned int get_n_mats () const;
 
   /**
-   *
+   * @brief Set the perturbation frequency in Hz. The noise solvers use it for
+   *        the i*omega/v term, so it must be set before the operators are
+   *        assembled.
    */
   void set_frequency (const double freq);
 
   /**
-   *
+   * @brief Get the perturbation frequency in Hz.
    */
   double get_frequency () const;
 
@@ -133,7 +139,8 @@ class ComplexPerturbation
     const unsigned int mat) const;
 
   /**
-   *
+   * @brief Get the complex perturbation of the @p groupi -> @p groupj scattering
+   *        cross section in material @p mat.
    */
   std::complex<double> get_delta_sigma_s (const unsigned int groupi,
     const unsigned int groupj,
@@ -190,5 +197,16 @@ class ComplexPerturbation
                                              { 1, 3 },
                                              { 5, 4 } };
 };
+
+/**
+ * @brief Set the precursor data and the neutron velocities of @p materials
+ *        from a parsed .dyn.prm file. Only used when the cross-section input
+ *        brought no precursors of its own. Beta_eff and Lambda_eff are lists
+ *        with one entry per precursor family, the same in every material,
+ *        and every family emits into the first group.
+ */
+void set_kinetics_from_dyn (const ParameterHandler &prm_dyn,
+  Materials &materials,
+  const unsigned int n_groups);
 
 #endif /* COMPLEX_PERTURBATION_H_ */

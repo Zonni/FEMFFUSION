@@ -509,15 +509,25 @@ def get_fe_degree(filename):
     assert(len(out) == 1)
     return int(out[0])
 
-def get_cpu_time(filename):
-    """ Get the fe degree from a .out file
+def get_wall_time(filename):
+    """ Get the run time from a .out file
+
+    FEMFFUSION labelled this "CPU Time" until the timings were switched to
+    wall clock, so both labels are accepted.
+
     >>> filename = 'tests/test1.out.test'
-    >>> get_cpu_time(filename)
+    >>> get_wall_time(filename)
     0.000907
     """
-    out = parse_file_same_line(filename, 'CPU Time:')
+    out = parse_file_same_line(filename, 'Wall Time:')
+    if len(out) == 0:
+        out = parse_file_same_line(filename, 'CPU Time:')
     assert(len(out) == 1)
     return out[0]
+
+
+# Kept for scripts written against the old name.
+get_cpu_time = get_wall_time
 
 def get_n_cells(filename):
     """ Get the number of cells form a .out file

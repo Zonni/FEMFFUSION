@@ -60,7 +60,8 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Allocate and assemble one matrix per precursor group for this
+ * @p materials, in the given MatrixFreeType.
  */
 template <int dim, int n_fe_degree>
   void SmallDelayedFissionMatrices<dim, n_fe_degree>::reinit (
@@ -175,7 +176,7 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief full_matrixfree setup: keep every block matrix-free.
  */
 template <int dim, int n_fe_degree>
   void SmallDelayedFissionMatrices<dim, n_fe_degree>::reinit_full_matrixfree (
@@ -201,23 +202,27 @@ template <int dim, int n_fe_degree>
       }
 
     //  --------- Matrix-Free Blocks  ---------
-    //  Initialize Matrix free data
-    typename dealii::MatrixFree<dim, double>::AdditionalData additional_data;
-    additional_data.tasks_parallel_scheme =
-        dealii::MatrixFree<dim, double>::AdditionalData::none;
-    additional_data.mapping_update_flags = (update_values | update_JxW_values);
-    MappingQ1<dim> mapping;
-    matfree_data.reinit(mapping, dof_handler, constraints, QGauss<1>(n_fe_degree + 1),
-      additional_data);
+    if (!geometry_ready)
+    {
+      typename dealii::MatrixFree<dim, double>::AdditionalData additional_data;
+      additional_data.tasks_parallel_scheme =
+          dealii::MatrixFree<dim, double>::AdditionalData::none;
+      additional_data.mapping_update_flags = (update_values | update_JxW_values);
+      MappingQ1<dim> mapping;
+      matfree_data.reinit(mapping, dof_handler, constraints, QGauss<1>(n_fe_degree + 1),
+        additional_data);
+
+      for (unsigned ng = 0; ng < n_energy_groups; ng++)
+        for (unsigned np = 0; np < n_prec_groups; np++)
+          mass_mf[ng][np] = new MassOperator<dim, n_fe_degree, double>(
+            matfree_data);
+      geometry_ready = true;
+    }
 
     for (unsigned ng = 0; ng < n_energy_groups; ng++)
       for (unsigned np = 0; np < n_prec_groups; np++)
-      {
-        mass_mf[ng][np] = new MassOperator<dim, n_fe_degree, double>(
-          matfree_data);
         mass_mf[ng][np]->reinit(constraints,
           materials.get_materials_vector(), coeffs[ng][np], listen_to_material_id);
-      }
 
   }
 
@@ -230,6 +235,7 @@ template <int dim, int n_fe_degree>
 
     matfree_data.clear();
     coeffs.clear();
+    geometry_ready = false;
 
     if (matrixfree_type == full_matrixfree)
       for (unsigned int g = 0; g < n_energy_groups; ++g)
@@ -345,7 +351,8 @@ template <int dim, int n_fe_degree>
 // ------------------ PETScWrappers::MPI::Vector ------------------- //
 // ----------------------------------------------------------------- //
 /**
- *
+ * @brief Single-block product for precursor block (row, col):
+ * dst = C(row, col) * src.
  */
 template <int dim, int n_fe_degree>
   void SmallDelayedFissionMatrices<dim, n_fe_degree>::vmult (const unsigned int row,
@@ -364,7 +371,8 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Single-block accumulation for precursor block (row, col):
+ * dst += C(row, col) * src.
  */
 template <int dim, int n_fe_degree>
   void SmallDelayedFissionMatrices<dim, n_fe_degree>::vmult_add (const unsigned int row,
@@ -411,7 +419,8 @@ template <int dim, int n_fe_degree>
 // ------------------------ ParallelVector ------------------------- //
 // ----------------------------------------------------------------- //
 /**
- *
+ * @brief Single-block accumulation on deal.II distributed vectors:
+ * dst += C(row, col) * src.
  */
 template <int dim, int n_fe_degree>
   void SmallDelayedFissionMatrices<dim, n_fe_degree>::vmult_add (const unsigned int row,
@@ -440,7 +449,8 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Single-block product for precursor block (row, col):
+ *        dst = C(row, col) * src.
  */
 template <int dim, int n_fe_degree>
   void SmallDelayedFissionMatrices<dim, n_fe_degree>::vmult (const unsigned int row,

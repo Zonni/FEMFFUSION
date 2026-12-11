@@ -6,7 +6,11 @@
 #include "../../include/io/printing.h"
 
 /**
+ * @brief Write a per-cell scalar distribution to @p out as a dim-dimensional
+ *        map, laid out the way the reactor geometry reads on the page.
  *
+ * @p fill_with_zeros decides whether cells outside the core are printed as 0 or
+ * left blank.
  */
 void print_cell_distribution_in_file (
   const unsigned int dim,
@@ -72,7 +76,8 @@ void print_cell_distribution_in_file (
 }
 
 /**
- *
+ * @brief As above, but opening @p filename instead of writing to an open
+ *        stream.
  */
 void print_cell_distribution_in_file (
   const unsigned int dim,
@@ -98,7 +103,7 @@ void print_cell_distribution_in_file (
 }
 
 /**
- *
+ * @brief Complex version: writes the modulus and phase of each cell value.
  */
 void print_cell_distribution_in_file (
   const unsigned int dim,
@@ -156,7 +161,7 @@ void print_cell_distribution_in_file (
 }
 
 /**
- *
+ * @brief Complex version writing to @p filename instead of an open stream.
  */
 void print_cell_distribution_in_file (
   const unsigned int dim,
@@ -375,7 +380,8 @@ template void print_vector_in_file (const std::vector<Point<3> > &vect,
   int precision);
 
 /**
- *
+ * @brief Write a dense matrix to @p filename as whitespace-separated rows,
+ * preceded by @p introduction.
  */
 void print_matrix_in_file (const std::vector<std::vector<double> > &mat,
   std::string filename,
@@ -388,7 +394,8 @@ void print_matrix_in_file (const std::vector<std::vector<double> > &mat,
 }
 
 /**
- *
+ * @brief Write a dense matrix to an already open stream, so that several
+ * matrices can be appended to the same file.
  */
 void print_matrix_in_file (const std::vector<std::vector<double> > &mat,
   std::ofstream &out,
@@ -458,7 +465,8 @@ template void print_in_file (const char *numb,
   unsigned int precision = 8);
 
 /**
- *
+ * @brief Write a single number to @p out with the requested precision, used by
+ *        the printing helpers above.
  */
 template <class num>
   void print_in_file (num numb,
@@ -493,7 +501,7 @@ template void print_in_file (const char *numb,
   unsigned int precision = 8);
 
 /**
- *
+ * @brief Print a list of points in a file
  */
 template <int dim>
   void print_points_in_file (const std::vector<Point<dim> > &vect,

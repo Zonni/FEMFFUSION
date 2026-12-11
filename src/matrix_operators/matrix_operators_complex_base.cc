@@ -36,7 +36,8 @@
 using namespace dealii;
 
 /**
- *
+ * @brief Constructor: keep references to the DoFHandler and constraints; no
+ *         storage is allocated until reinit().
  */
 template <int dim, int n_fe_degree>
   TransportMatrixComplexBase<dim, n_fe_degree>::TransportMatrixComplexBase (
@@ -56,58 +57,45 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Free every allocated block and matrix-free operator, real and
+ * imaginary alike.
  */
 template <int dim, int n_fe_degree>
   void TransportMatrixComplexBase<dim, n_fe_degree>::clear ()
   {
-
-    if (matrixfree_type == non_diagonal)
+    // Delete whatever the reinit that ran allocated, whichever pattern it
+    // used: the setups differ in which blocks they fill, and anything left
+    // behind leaks when the operator is rebuilt (once per frequency in a
+    // frequency sweep).
+    for (auto &row : matrix_blocks_real)
+      for (auto &block : row)
+      {
+        delete block;
+        block = nullptr;
+      }
+    for (auto &row : matrix_blocks_imag)
+      for (auto &block : row)
+      {
+        delete block;
+        block = nullptr;
+      }
+    for (auto &row : mass_mf_blocks_real)
+      for (auto &block : row)
+      {
+        delete block;
+        block = nullptr;
+      }
+    for (auto &row : mass_mf_blocks_imag)
+      for (auto &block : row)
+      {
+        delete block;
+        block = nullptr;
+      }
+    for (auto &block : poison_mf_blocks_real)
     {
-      for (unsigned int row = 0; row < n_blocks_real; ++row)
-        for (unsigned int col = 0; col < n_blocks_real; ++col)
-        {
-          if (row == col)
-          {
-            matrix_blocks_real[row][col]->clear();
-            delete matrix_blocks_real[row][col];
-          }
-          else
-          {
-            mass_mf_blocks_real[row][col]->clear();
-            delete mass_mf_blocks_real[row][col];
-
-            mass_mf_blocks_imag[row][col]->clear();
-            delete mass_mf_blocks_imag[row][col];
-          }
-        }
+      delete block;
+      block = nullptr;
     }
-    else if (matrixfree_type == full_matrixfree)
-    {
-      for (unsigned int row = 0; row < n_blocks_real; ++row)
-        for (unsigned int col = 0; col < n_blocks_real; ++col)
-          if (row != col)
-          {
-            mass_mf_blocks_real[row][col]->clear();
-            delete mass_mf_blocks_real[row][col];
-
-            mass_mf_blocks_imag[row][col]->clear();
-            delete mass_mf_blocks_imag[row][col];
-          }
-          else
-          {
-            poison_mf_blocks_real[row]->clear();
-            delete poison_mf_blocks_real[row];
-          }
-    }
-    else
-      // full allocated
-      for (unsigned int row = 0; row < n_blocks_real; ++row)
-        for (unsigned int col = 0; col < n_blocks_real; ++col)
-        {
-          matrix_blocks_real[row][col]->clear();
-          matrix_blocks_imag[row][col]->clear();
-        }
 
     n_blocks = 0;
     n_blocks_real = 0;
@@ -171,7 +159,9 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Direct access to the assembled (i, j) block of the equivalent real
+ * system. Only valid where the block is really allocated (see
+ * TransportMatrixBase::block()).
  */
 template <int dim, int n_fe_degree>
   PETScWrappers::MPI::SparseMatrix&
@@ -200,7 +190,8 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Get the inverse of the diagonal of the (group, group) block, used by
+ * the complex preconditioners.
  */
 template <int dim, int n_fe_degree>
   void TransportMatrixComplexBase<dim, n_fe_degree>::get_inv_diagonal (
@@ -246,7 +237,7 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Get the inverse of the diagonal of every diagonal block at once.
  */
 template <int dim, int n_fe_degree>
   void TransportMatrixComplexBase<dim, n_fe_degree>::get_inv_diagonal (
@@ -263,7 +254,8 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief As the other get_inv_diagonal() overloads, but wrapped in a deal.II
+ * DiagonalMatrix so it can be used directly as a preconditioner.
  */
 template <int dim, int n_fe_degree>
   void TransportMatrixComplexBase<dim, n_fe_degree>::get_inv_diagonal (
@@ -328,23 +320,6 @@ template <int dim, int n_fe_degree>
       {
         this->vmult_add(i, j, dst.block(i), src.block(j));
       }
-  }
-
-/**
- * @brief Complete matrix-vector multiplication.
- * dst = TransportMatrixComplexBase * src
- */
-template <int dim, int n_fe_degree>
-  void TransportMatrixComplexBase<dim, n_fe_degree>::vmult_k3 (
-    PETScWrappers::MPI::BlockVector &dst,
-    const PETScWrappers::MPI::BlockVector &src) const
-  {
-    AssertDimension(dst.n_blocks(), n_blocks);
-
-    for (unsigned int i = 0; i < n_blocks; i++)
-      dst.block(i) = 0.0;
-
-    this->vmult_add_k3(dst, src);
   }
 
 /**
@@ -452,7 +427,7 @@ template <int dim, int n_fe_degree>
 // ------------------ PETScWrappers::MPI::Vector ------------------- //
 // ----------------------------------------------------------------- //
 /**
- *
+ * @brief Single-block product with the real part: dst = A_re(row, col) * src.
  */
 template <int dim, int n_fe_degree>
   void TransportMatrixComplexBase<dim, n_fe_degree>::vmult_real (const unsigned int row,
@@ -477,7 +452,8 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Single-block accumulation with the real part:
+ * dst += A_re(row, col) * src.
  */
 template <int dim, int n_fe_degree>
   void TransportMatrixComplexBase<dim, n_fe_degree>::vmult_add_real (const unsigned int row,
@@ -500,7 +476,8 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Single-block product with the imaginary part:
+ * dst = A_im(row, col) * src.
  */
 template <int dim, int n_fe_degree>
   void TransportMatrixComplexBase<dim, n_fe_degree>::vmult_imag (
@@ -523,7 +500,8 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Single-block accumulation with the imaginary part:
+ * dst += A_im(row, col) * src.
  */
 template <int dim, int n_fe_degree>
   void TransportMatrixComplexBase<dim, n_fe_degree>::vmult_add_imag (const unsigned int row,
@@ -558,65 +536,36 @@ template <int dim, int n_fe_degree>
     PETScWrappers::MPI::Vector inter = src.block(1);
     inter *= -1;
 
-    if (matrixfree_type == full_matrixfree or
-        (matrixfree_type == non_diagonal and g1 != g2))
-    {
-      mass_mf_blocks_real[g1][g2]->vmult(dst.block(0), src.block(0));
-      mass_mf_blocks_imag[g1][g2]->vmult_add(dst.block(0), inter);
-      mass_mf_blocks_imag[g1][g2]->vmult(dst.block(1), src.block(0));
-      mass_mf_blocks_real[g1][g2]->vmult_add(dst.block(1), src.block(1));
-    }
-    else if (matrixfree_type == full_matrixfree and g1 == g2)
+    if (matrixfree_type == full_matrixfree and g1 == g2)
     {
       poison_mf_blocks_real[g1]->vmult(dst.block(0), src.block(0));
       mass_mf_blocks_imag[g1][g2]->vmult_add(dst.block(0), inter);
       mass_mf_blocks_imag[g1][g2]->vmult(dst.block(1), src.block(0));
       poison_mf_blocks_real[g1]->vmult_add(dst.block(1), src.block(1));
     }
+    else if (matrixfree_type == non_diagonal and g1 == g2)
+    {
+      // In this mode only the real diagonal blocks are assembled; the
+      // imaginary ones are applied matrix-free like every off-diagonal block.
+      // Falling through to the full_allocated branch here used to index
+      // matrix_blocks_imag, which is never allocated in this mode.
+      matrix_blocks_real[g1][g2]->vmult(dst.block(0), src.block(0));
+      mass_mf_blocks_imag[g1][g2]->vmult_add(dst.block(0), inter);
+      mass_mf_blocks_imag[g1][g2]->vmult(dst.block(1), src.block(0));
+      matrix_blocks_real[g1][g2]->vmult_add(dst.block(1), src.block(1));
+    }
+    else if (matrixfree_type == full_matrixfree or matrixfree_type == non_diagonal)
+    {
+      mass_mf_blocks_real[g1][g2]->vmult(dst.block(0), src.block(0));
+      mass_mf_blocks_imag[g1][g2]->vmult_add(dst.block(0), inter);
+      mass_mf_blocks_imag[g1][g2]->vmult(dst.block(1), src.block(0));
+      mass_mf_blocks_real[g1][g2]->vmult_add(dst.block(1), src.block(1));
+    }
     else // full_allocated
     {
       matrix_blocks_real[g1][g2]->vmult(dst.block(0), src.block(0));
       matrix_blocks_imag[g1][g2]->vmult_add(dst.block(0), inter);
       matrix_blocks_imag[g1][g2]->vmult(dst.block(1), src.block(0));
-      matrix_blocks_real[g1][g2]->vmult_add(dst.block(1), src.block(1));
-    }
-  }
-
-/**
- *
- */
-template <int dim, int n_fe_degree>
-  void TransportMatrixComplexBase<dim, n_fe_degree>::vmult_add_group (
-    const unsigned int g1,
-    const unsigned int g2,
-    PETScWrappers::MPI::BlockVector &dst,
-    const PETScWrappers::MPI::BlockVector &src) const
-  {
-    AssertIndexRange(g1, n_blocks);
-    AssertIndexRange(g2, n_blocks);
-    PETScWrappers::MPI::Vector inter = src.block(1);
-    inter *= -1;
-
-    if (matrixfree_type == full_matrixfree or
-        (matrixfree_type == non_diagonal and g1 != g2))
-    {
-      mass_mf_blocks_real[g1][g2]->vmult_add(dst.block(0), src.block(0));
-      mass_mf_blocks_imag[g1][g2]->vmult_add(dst.block(0), inter);
-      mass_mf_blocks_imag[g1][g2]->vmult_add(dst.block(1), src.block(0));
-      mass_mf_blocks_real[g1][g2]->vmult_add(dst.block(1), src.block(1));
-    }
-    else if (matrixfree_type == full_matrixfree and g1 == g2)
-    {
-      poison_mf_blocks_real[g1]->vmult_add(dst.block(0), src.block(0));
-      mass_mf_blocks_imag[g1][g2]->vmult_add(dst.block(0), inter);
-      mass_mf_blocks_imag[g1][g2]->vmult_add(dst.block(1), src.block(0));
-      poison_mf_blocks_real[g1]->vmult_add(dst.block(1), src.block(1));
-    }
-    else // full_allocated
-    {
-      matrix_blocks_real[g1][g2]->vmult_add(dst.block(0), src.block(0));
-      matrix_blocks_imag[g1][g2]->vmult_add(dst.block(0), inter);
-      matrix_blocks_imag[g1][g2]->vmult_add(dst.block(1), src.block(0));
       matrix_blocks_real[g1][g2]->vmult_add(dst.block(1), src.block(1));
     }
   }
@@ -805,7 +754,8 @@ template <int dim, int n_fe_degree>
 // ------------------ PETScWrappers::MPI::Vector ------------------- //
 // ----------------------------------------------------------------- //
 /**
- *
+ * @brief Single-block product of the equivalent real system:
+ * dst = A(row, col) * src.
  */
 template <int dim, int n_fe_degree>
   void TransportMatrixComplexBase<dim, n_fe_degree>::vmult (const unsigned int row,
@@ -854,7 +804,8 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Single-block accumulation of the equivalent real system:
+ * dst += A(row, col) * src.
  */
 template <int dim, int n_fe_degree>
   void TransportMatrixComplexBase<dim, n_fe_degree>::vmult_add (const unsigned int row,
@@ -905,7 +856,8 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Complete matrix-vector multiplication. k3 real formulation.
+ * dst = dst + TransportMatrix * src
  */
 template <int dim, int n_fe_degree>
   void TransportMatrixComplexBase<dim, n_fe_degree>::vmult_add_k3 (const unsigned int row,
@@ -961,7 +913,7 @@ template <int dim, int n_fe_degree>
 // ------------------------------ Vec ------------------------------ //
 // ----------------------------------------------------------------- //
 /**
- *
+ * @brief Single-block product on raw PETSc vectors: dst = A(row, col) * src.
  */
 template <int dim, int n_fe_degree>
   void TransportMatrixComplexBase<dim, n_fe_degree>::vmult (const unsigned int row,
@@ -1011,7 +963,8 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Single-block accumulation on raw PETSc vectors:
+ * dst += A(row, col) * src.
  */
 template <int dim, int n_fe_degree>
   void TransportMatrixComplexBase<dim, n_fe_degree>::vmult_add (const unsigned int row,
@@ -1069,7 +1022,8 @@ template <int dim, int n_fe_degree>
 // ------------------------ Vector<double> ------------------------- //
 // ----------------------------------------------------------------- //
 /**
- *
+ * @brief Single-block accumulation on deal.II distributed vectors:
+ * dst += A(row, col) * src.
  */
 template <int dim, int n_fe_degree>
   void TransportMatrixComplexBase<dim, n_fe_degree>::vmult_add (const unsigned int row,
@@ -1121,13 +1075,14 @@ template <int dim, int n_fe_degree>
       }
       // dst = dst_vec;
       LinearAlgebra::ReadWriteVector<double> rwv(dst_vec.locally_owned_elements());
-      rwv.import(dst_vec, VectorOperation::insert);
-      dst.import(rwv, VectorOperation::insert);
+      rwv.import_elements(dst_vec, VectorOperation::insert);
+      dst.import_elements(rwv, VectorOperation::insert);
     }
   }
 
 /**
- *
+ * @brief Single-block product on deal.II distributed vectors:
+ *         dst = A(row, col) * src.
  */
 template <int dim, int n_fe_degree>
   void TransportMatrixComplexBase<dim, n_fe_degree>::vmult (const unsigned int row,
@@ -1182,8 +1137,8 @@ template <int dim, int n_fe_degree>
       //dst = dst_vec;
 
       LinearAlgebra::ReadWriteVector<double> rwv(dst_vec.locally_owned_elements());
-      rwv.import(dst_vec, VectorOperation::insert);
-      dst.import(rwv, VectorOperation::insert);
+      rwv.import_elements(dst_vec, VectorOperation::insert);
+      dst.import_elements(rwv, VectorOperation::insert);
     }
   }
 
@@ -1379,27 +1334,30 @@ template <int dim, int n_fe_degree>
 template <int dim, int n_fe_degree>
   void MassMatrixComplexBase<dim, n_fe_degree>::clear ()
   {
-    if (matrixfree_type == full_matrixfree)
-    {
-      for (unsigned int row = 0; row < n_blocks_real; ++row)
-        for (unsigned int col = 0; col < n_blocks_real; ++col)
-        {
-          mass_mf_blocks_real[row][col]->clear();
-          delete mass_mf_blocks_real[row][col];
-
-          mass_mf_blocks_imag[row][col]->clear();
-          delete mass_mf_blocks_imag[row][col];
-        }
-    }
-    else
-    {
-      for (unsigned int row = 0; row < n_blocks_real; ++row)
-        for (unsigned int col = 0; col < n_blocks_real; ++col)
-        {
-          matrix_blocks_real[row][col]->clear();
-          matrix_blocks_imag[row][col]->clear();
-        }
-    }
+    for (auto &row : matrix_blocks_real)
+      for (auto &block : row)
+      {
+        delete block;
+        block = nullptr;
+      }
+    for (auto &row : matrix_blocks_imag)
+      for (auto &block : row)
+      {
+        delete block;
+        block = nullptr;
+      }
+    for (auto &row : mass_mf_blocks_real)
+      for (auto &block : row)
+      {
+        delete block;
+        block = nullptr;
+      }
+    for (auto &row : mass_mf_blocks_imag)
+      for (auto &block : row)
+      {
+        delete block;
+        block = nullptr;
+      }
   }
 
 /**
@@ -1627,7 +1585,7 @@ template <int dim, int n_fe_degree>
 // ------------------ PETScWrappers::MPI::Vector ------------------- //
 // ----------------------------------------------------------------- //
 /**
- *
+ * @brief Single-block product: dst = M(row, col) * src.
  */
 template <int dim, int n_fe_degree>
   void MassMatrixComplexBase<dim, n_fe_degree>::vmult (const unsigned int row,
@@ -1698,7 +1656,7 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Single-block accumulation: dst += M(row, col) * src.
  */
 template <int dim, int n_fe_degree>
   void MassMatrixComplexBase<dim, n_fe_degree>::vmult_add (const unsigned int row,
@@ -1801,7 +1759,8 @@ template <int dim, int n_fe_degree>
 // ------------------------ ParallelVector ------------------------- //
 // ----------------------------------------------------------------- //
 /**
- *
+ * @brief Single-block accumulation on raw PETSc vectors:
+ * dst += M(row, col) * src.
  */
 template <int dim, int n_fe_degree>
   void MassMatrixComplexBase<dim, n_fe_degree>::vmult_add (
@@ -1851,14 +1810,14 @@ template <int dim, int n_fe_degree>
       }
       //      dst = dst_vec;
       LinearAlgebra::ReadWriteVector<double> rwv(dst.locally_owned_elements());
-      rwv.import(dst_vec, VectorOperation::insert);
-      dst.import(rwv, VectorOperation::insert);
+      rwv.import_elements(dst_vec, VectorOperation::insert);
+      dst.import_elements(rwv, VectorOperation::insert);
 
     }
   }
 
 /**
- *
+ * @brief Single-block product on raw PETSc vectors: dst = M(row, col) * src.
  */
 template <int dim, int n_fe_degree>
   void MassMatrixComplexBase<dim, n_fe_degree>::vmult (const unsigned int row,
@@ -1908,8 +1867,8 @@ template <int dim, int n_fe_degree>
       }
       //dst = dst_vec;
       LinearAlgebra::ReadWriteVector<double> rwv(dst_vec.locally_owned_elements());
-      rwv.import(dst_vec, VectorOperation::insert);
-      dst.import(rwv, VectorOperation::insert);
+      rwv.import_elements(dst_vec, VectorOperation::insert);
+      dst.import_elements(rwv, VectorOperation::insert);
     }
 
   }

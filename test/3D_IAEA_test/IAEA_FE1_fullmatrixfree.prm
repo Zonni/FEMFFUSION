@@ -59,6 +59,6 @@ set Output_Filename     = test/3D_IAEA_test/IAEA_FE1_fullmatrixfree.out
 
 #
 # Solver Type (power_it | slepc_2g | slepc_7g)
-set Solver_Type         = slepc_2g
+set Solver_Type         = bifpam
 
 

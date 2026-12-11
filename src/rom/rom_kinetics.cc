@@ -150,6 +150,13 @@ template <int dim, int n_fe_degree>
     t_end = prm.get_double("Time_End");
     get_double_from_options("-t_end", t_end);
     time_init_upd = 0.0;
+    // The run() loop advances time_init_upd by the previous interval before it
+    // computes the current one, so the first iteration reads this. It used to
+    // read whatever the memory held: zero on a fresh process, so a run on its
+    // own started at t = 0, and the leftovers of an earlier problem when the
+    // test suite reached this one in the same process, which shifted the whole
+    // trajectory and with it every time the perturbation was evaluated at.
+    delta_t = 0.0;
 
     // Solver parameters
     init_delta_t = prm.get_double("Time_Delta");
@@ -190,7 +197,6 @@ template <int dim, int n_fe_degree>
 
     // For static_bank_swept bars
     parse_matrix(prm.get("ROM_Banks"), banks_per_set, 0, 0);
-    std::cout<<"hola"<<std::endl;
     if (!banks_per_set.empty()){
     unsigned int max_bank = 0;
         for (const auto &grupo : banks_per_set)
@@ -249,7 +255,10 @@ template <int dim, int n_fe_degree>
       this->run();
   }
 
-
+/**
+ * @brief Collect the snapshots the reduced basis is built from, dispatching on
+ *        ROM_Type_Snapshots to one of the get_snapshots_* variants below.
+ */
 template <int dim, int n_fe_degree>
   void ROMKinetics<dim, n_fe_degree>::get_snapshots (
     ParameterHandler &prm,
@@ -490,7 +499,11 @@ template <int dim, int n_fe_degree>
     for (unsigned int ns = min_s; ns < min_s + init_n_snap; ns++)
     {
       const double sample_time = (t_end - 0.0) / (init_n_snap - 1) * ns;  // ns global, igual que el original
-      perturbation.apply_function_to_perturb(sample_time);
+      // update_xsec(), not apply_function_to_perturb(): the latter only
+      // handles the material perturbations and leaves Rods alone, so every
+      // snapshot of a rod transient was the same unperturbed core and the
+      // POD basis carried a null direction.
+      perturbation.update_xsec(sample_time);
 //      static_problem.verbose_cout.set_condition(false);   //
       solve_and_store_snapshot(static_problem, _snapshots, ns);
     }
@@ -553,7 +566,8 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Snapshots taken along a ramp perturbation, using ROM_Slope_Up,
+ *        ROM_Slope_Down and ROM_Cut_Time.
  */
 template <int dim, int n_fe_degree>
   void ROMKinetics<dim, n_fe_degree>::get_snapshots_ramp (
@@ -629,9 +643,8 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
- *
- *
+ * @brief Snapshots taken along a ramp that also changes the cross sections of
+ *        the perturbed materials.
  */
 template <int dim, int n_fe_degree>
   void ROMKinetics<dim, n_fe_degree>::get_snapshots_ramp_change (ParameterHandler &prm,
@@ -1072,6 +1085,11 @@ template <int dim, int n_fe_degree>
 //    V.reinit(materials, matrixfree_type_time);
     L.reinit(materials, boundary_conditions, albedo_factors, full_allocated);
 	if (rom_group_wise == "Monolithic"){
+		// Group_Wise builds V once in precompute_rominvV_groupwise(); the
+		// monolithic projection uses it here and clears it afterwards, so it
+		// has to be built here. Without it V.vmult() did nothing, romV came out
+		// singular and the time integration stopped at a zero pivot.
+		V.reinit(materials, matrixfree_type_time);
 		BF.reinit(materials, matrixfree_type_time);
 	}
 	else if (rom_group_wise == "Group_Wise")
@@ -1634,7 +1652,7 @@ void ROMKinetics<dim, n_fe_degree>::solve_system_petsc() {
 
 	// Postprocess
 	if (std::abs(time_vect.back() - (time_init_upd + delta_t)) > 1e-12) {
-		std::cout << "time  " << time_init_upd + delta_t << std::endl;
+		verbose_cout << "time  " << time_init_upd + delta_t << std::endl;
 		postprocess_time_step();
 		cout << std::setprecision(4) << "   Time:   " << time_init_upd + delta_t
 				<< " ---> Power:  " << power_total << std::endl;
@@ -1644,10 +1662,6 @@ void ROMKinetics<dim, n_fe_degree>::solve_system_petsc() {
 	aux_power = power_total;
 	if (out_flag)
 		output_results();
-
-	PetscLogDouble mem;
-	PetscMemoryGetCurrentUsage(&mem);
-	PetscPrintf(PETSC_COMM_WORLD, ">>> RAM tras intervalo: %.1f MB\n", mem/1e6);
 }
 
 /*
@@ -2066,18 +2080,18 @@ template <int dim, int n_fe_degree>
     cout << "Type of perturbation: " << type_perturbation  << std::endl;
     cout << "Type of group treatment: " << rom_group_wise << std::endl
              << std::endl;
-    double time_get_snap = timer.cpu_time();
+    double time_get_snap = timer.wall_time();
 
     // Do for each time interval where the time domain has been divided
     // if there is restarting
     for (unsigned int rom = 0; rom < n_sets_snap; rom++)
     {
 
-    	double t0 = timer.cpu_time();
+    	double t0 = timer.wall_time();
       step_rom = rom;
       cout << std::fixed
            << "   Compute POD basis...                CPU Time = "
-           << timer.cpu_time() << " s." << std::endl;
+           << timer.wall_time() << " s." << std::endl;
 
       if (rom > 0) // Remove the old snap_basis
       {
@@ -2111,7 +2125,7 @@ template <int dim, int n_fe_degree>
       else
         AssertRelease(false, "rom_group_wise must be Monolithic or Group_Wise");
 
-      double t1 = timer.cpu_time();
+      double t1 = timer.wall_time();
           cout << "   Basis rom=" << rom << ": " << t1-t0 << " s" << std::endl;
 
 
@@ -2136,13 +2150,11 @@ template <int dim, int n_fe_degree>
 			}
 
 			cout << std::fixed  << "   Init time computation...                CPU Time = "
-           << timer.cpu_time() << " s." << std::endl;
+           << timer.wall_time() << " s." << std::endl;
       if (rom_group_wise == "Monolithic")
       init_time_computation_monolithic();
       else if (rom_group_wise == "Group_Wise")
     	  init_time_computation_group_wise();
-
-      std::cout<<"dim_rom: "<<dim_rom<<std::endl;
 
       if (rom == 0)
       {
@@ -2171,12 +2183,12 @@ template <int dim, int n_fe_degree>
       //std::cout << "Delta_t: " << delta_t << std::endl;
       //std::cout << "time_init_upd: " << time_init_upd << std::endl;
 
-      double t2 = timer.cpu_time();
+      double t2 = timer.wall_time();
           cout << "   Init rom=" << rom << ": " << t2-t1 << " s" << std::endl;
 
 
       verbose_cout << "   Solve the ROM system...                 CPU Time = "
-                   << timer.cpu_time()
+                   << timer.wall_time()
                    << " s." << std::endl;
 
       solve_system_petsc();
@@ -2184,14 +2196,14 @@ template <int dim, int n_fe_degree>
       MPI_Barrier(comm);
       verbose_cout << "   Post-processing time_step...   " << std::flush;
       postprocess_time_step();
-      verbose_cout << "         CPU Time = " << timer.cpu_time() << " s"
+      verbose_cout << "         CPU Time = " << timer.wall_time() << " s"
                    << std::endl;
 
       //verbose_cout << "   Postprocess_noise..." << std::flush;
       //postprocess_noise();
       //verbose_cout << " Done!" << std::endl;
 
-      double t3 = timer.cpu_time();
+      double t3 = timer.wall_time();
       cout << "   Solve rom=" << rom << ": " << t3-t2 << " s" << std::endl;
 
     }
@@ -2206,11 +2218,11 @@ template <int dim, int n_fe_degree>
     }
     cout << "            total_its_ts_solver: " << total_its_solver << std::endl;
     cout << "            time_get_snap: " << time_get_snap << " s." << std::endl;
-    cout << "            time_ROM: " << timer.cpu_time() - time_get_snap << " s."
+    cout << "            time_ROM: " << timer.wall_time() - time_get_snap << " s."
          << std::endl;
     cout << "            Number of mat-vec product " << n_matsvecs << "\n" << std::endl;
 
-    cout << "            Finished in " << timer.cpu_time() << " s." << std::endl;
+    cout << "            Finished in " << timer.wall_time() << " s." << std::endl;
 
   }
 

@@ -49,9 +49,17 @@ template <int dim, int n_fe_degree>
       pc_multilevel(comm, T, _materials)
   {
 
-    tol_ksp_block = 1e-7;
+    // The block solves are only a preconditioner and the outer solver is
+    // FGMRES: 1e-3 costs no extra outer iterations on 3D Langenbuch and
+    // makes the apply 2.5x cheaper than the 1e-7 used before.
+    tol_ksp_block = 1e-3;
     max_its_block = 50;
+    block_pc = "ilu";
+    get_double_from_options("-time_block_tol", tol_ksp_block);
+    get_uint_from_options("-time_block_max_its", max_its_block);
+    get_string_from_options("-time_block_pc", block_pc);
     dim_subs = 5;
+    get_uint_from_options("-time_pc_dim_subs", dim_subs);
     initial_preconditioner = "gs-cgilu";
     n_blocks = 0;
     n_size = 0;
@@ -128,7 +136,7 @@ template <int dim, int n_fe_degree>
   void Preconditioner<dim, n_fe_degree>::bad_broyden_destroy ()
   {
 
-    for (unsigned int ns = 0; ns < vecs_P0ASS.size(); ns++)
+    for (unsigned int ns = 0; ns < vecs_AS.size(); ns++)
       for (unsigned int b = 0; b < n_blocks; b++)
         vecs_AS[ns].block(b).clear();
 
@@ -142,6 +150,24 @@ template <int dim, int n_fe_degree>
   }
 
 /**
+ * @brief Allocate the work vectors shared by every apply. They depend only on
+ * the block structure, so they are built once and reused; every
+ * initial_preconditioner needs them, not just the Gauss-Seidel one.
+ */
+template <int dim, int n_fe_degree>
+  void Preconditioner<dim, n_fe_degree>::allocate_work_vectors ()
+  {
+    if (pc_src.n_blocks() == n_blocks
+        and pc_src.block(0).size() == n_size_per_block)
+      return;
+
+    pc_src.reinit(n_blocks, comm, n_size_per_block, n_size_per_block_local);
+    pc_dst.reinit(n_blocks, comm, n_size_per_block, n_size_per_block_local);
+    pc_inter.reinit(comm, n_size_per_block, n_size_per_block_local);
+    pc_acc.reinit(comm, n_size_per_block, n_size_per_block_local);
+  }
+
+/**
  * @brief Setup Gauss Seidel Preconditioner
  */
 template <int dim, int n_fe_degree>
@@ -150,7 +176,7 @@ template <int dim, int n_fe_degree>
 
     ksp_blocks.resize(n_blocks);
     pc_blocks.resize(n_blocks);
-//	double tol_ksp_block = 100 * tol_ksp;
+    allocate_work_vectors();
     KSP *subksp;
     PC subpc;
     PetscInt n_local, p;
@@ -159,28 +185,69 @@ template <int dim, int n_fe_degree>
     for (unsigned int i = 0; i < n_blocks; ++i)
     {
       KSPCreate(comm, &(ksp_blocks[i]));
-      KSPSetType(ksp_blocks[i], KSPCG);
-      KSPSetTolerances(ksp_blocks[i], tol_ksp_block, tol_ksp_block,
-      PETSC_DEFAULT, max_its_block);
-      KSPSetOperators(ksp_blocks[i], T.block(i, i), T.block(i, i));
+      if (block_pc == "lu")
+      {
+        // Factorise a frozen copy of the step-0 block: the operator drifts
+        // slowly under a moving rod, and refactorising every step would cost
+        // far more than the few extra outer iterations the drift causes.
+        Mat frozen;
+        MatDuplicate(T.block(i, i), MAT_COPY_VALUES, &frozen);
+        KSPSetOperators(ksp_blocks[i], frozen, frozen);
+        MatDestroy(&frozen); // the KSP keeps its own reference
+      }
+      else
+        KSPSetOperators(ksp_blocks[i], T.block(i, i), T.block(i, i));
       KSPGetPC(ksp_blocks[i], &pc_blocks[i]);
-      PCSetType(pc_blocks[i], PCBJACOBI);
-
-      PCFactorSetShiftType(pc_blocks[i], MAT_SHIFT_NONZERO);
-      PCFactorSetMatOrderingType(pc_blocks[i], MATORDERINGRCM);
-      KSPSetInitialGuessNonzero(ksp_blocks[i], PETSC_TRUE);
-//		KSPSetFromOptions(ksp_blocks[i]);
-      KSPSetNormType(ksp_blocks[i], KSP_NORM_UNPRECONDITIONED);
+      KSPSetOptionsPrefix(ksp_blocks[i], "time_block_");
+      if (block_pc == "lu")
+      {
+        // Exact block solves: the Gauss-Seidel sweep becomes an exact block
+        // triangular solve, so the outer Krylov loop needs few iterations.
+        KSPSetType(ksp_blocks[i], KSPPREONLY);
+        PCSetType(pc_blocks[i], PCLU);
+        PCFactorSetMatOrderingType(pc_blocks[i], MATORDERINGRCM);
+      }
+      else if (block_pc == "amg")
+      {
+        KSPSetType(ksp_blocks[i], KSPCG);
+      // Relative only. An absolute tolerance equal to the relative one made
+      // the block solve return its zero initial guess for any right hand side
+      // smaller than that, which silently turned the preconditioner into the
+      // zero operator whenever it was handed a small vector.
+        KSPSetTolerances(ksp_blocks[i], tol_ksp_block, 0.0,
+        PETSC_DEFAULT, max_its_block);
+        PCSetType(pc_blocks[i], PCHYPRE);
+        PCHYPRESetType(pc_blocks[i], "boomeramg");
+        KSPSetInitialGuessNonzero(ksp_blocks[i], PETSC_TRUE);
+        KSPSetNormType(ksp_blocks[i], KSP_NORM_UNPRECONDITIONED);
+      }
+      else
+      {
+        AssertRelease(block_pc == "ilu",
+          "Invalid -time_block_pc " + block_pc + ": use ilu, lu or amg");
+        KSPSetType(ksp_blocks[i], KSPCG);
+        KSPSetTolerances(ksp_blocks[i], tol_ksp_block, 0.0,
+        PETSC_DEFAULT, max_its_block);
+        PCSetType(pc_blocks[i], PCBJACOBI);
+        PCFactorSetShiftType(pc_blocks[i], MAT_SHIFT_NONZERO);
+        PCFactorSetMatOrderingType(pc_blocks[i], MATORDERINGRCM);
+        KSPSetInitialGuessNonzero(ksp_blocks[i], PETSC_TRUE);
+        KSPSetNormType(ksp_blocks[i], KSP_NORM_UNPRECONDITIONED);
+      }
+      KSPSetFromOptions(ksp_blocks[i]);
       KSPSetUp(ksp_blocks[i]);
 
-      PCBJacobiGetSubKSP(pc_blocks[i], &n_local, NULL, &subksp);
-      for (p = 0; p < n_local; p++)
+      if (block_pc == "ilu")
       {
-        KSPSetType(subksp[p], KSPPREONLY);
-        KSPGetPC(subksp[p], &subpc);
-        PCSetType(subpc, PCILU);
-        PCFactorSetShiftType(subpc, MAT_SHIFT_NONZERO);
-        PCFactorSetMatOrderingType(subpc, MATORDERINGRCM);
+        PCBJacobiGetSubKSP(pc_blocks[i], &n_local, NULL, &subksp);
+        for (p = 0; p < n_local; p++)
+        {
+          KSPSetType(subksp[p], KSPPREONLY);
+          KSPGetPC(subksp[p], &subpc);
+          PCSetType(subpc, PCILU);
+          PCFactorSetShiftType(subpc, MAT_SHIFT_NONZERO);
+          PCFactorSetMatOrderingType(subpc, MATORDERINGRCM);
+        }
       }
     }
 //	PCDestroy(&subpc);
@@ -193,46 +260,9 @@ template <int dim, int n_fe_degree>
  * @brief Setup Gauss Seidel Preconditioner
  */
 template <int dim, int n_fe_degree>
-  void Preconditioner<dim, n_fe_degree>::pc_gsilu_setup ()
-  {
-
-    KSP *subksp;
-    PC subpc;
-    PetscInt n_local, p;
-
-    // Setup the P0
-    pc_ilu_blocks.resize(n_blocks);
-    for (unsigned int i = 0; i < n_blocks; ++i)
-    {
-      PCCreate(comm, &(pc_ilu_blocks[i]));
-      PCSetType(pc_ilu_blocks[i], PCBJACOBI);
-      PCFactorSetShiftType(subpc, MAT_SHIFT_NONZERO);
-      PCFactorSetMatOrderingType(subpc, MATORDERINGRCM);
-      PCSetOperators(pc_ilu_blocks[i], T.block(i, i), T.block(i, i));
-      PCSetUp(pc_ilu_blocks[i]);
-
-      PCBJacobiGetSubKSP(pc_ilu_blocks[i], &n_local, NULL, &subksp);
-      for (p = 0; p < n_local; p++)
-      {
-        KSPSetType(subksp[p], KSPPREONLY);
-        KSPGetPC(subksp[p], &subpc);
-        PCSetType(subpc, PCILU);
-        PCFactorSetShiftType(subpc, MAT_SHIFT_NONZERO);
-        PCFactorSetMatOrderingType(subpc, MATORDERINGRCM);
-
-      }
-
-    }
-
-    return;
-  }
-
-/**
- * @brief Setup Gauss Seidel Preconditioner
- */
-template <int dim, int n_fe_degree>
   void Preconditioner<dim, n_fe_degree>::pc_diagonal_setup ()
   {
+    allocate_work_vectors();
 
     PETScWrappers::MPI::BlockVector diagonal_inverse;
     diagonal_inverse.reinit(n_blocks, comm, n_size_per_block,
@@ -280,7 +310,8 @@ template <int dim, int n_fe_degree>
 
     small_mat_broyden.reinit(max_RR, max_RR);
 
-    cout << "     Compute the auxiliary vectors..." << std::endl;
+    cout << "     Compute the auxiliary vectors, subspace " << max_RR
+         << std::endl;
 
     // Setup the small matrix SP0AS
     for (unsigned int ns = 0; ns < max_RR; ns++)
@@ -338,16 +369,13 @@ template <int dim, int n_fe_degree>
     //dim_subs = 5;
     unsigned int max_RR = subspace_vectors.size();
 
-    if (vecs_AS.size() != max_RR)
-    {
-      vecs_AS.resize(max_RR);
-
-      for (unsigned int ns = 0; ns < max_RR; ns++)
-      {
-        vecs_AS[ns].reinit(n_blocks, comm, n_size_per_block,
-          n_size_per_block_local);
-      }
-    }
+    // Reinit unconditionally, as the good-Broyden setup does:
+    // bad_broyden_destroy() releases these between steps, so a guard on the
+    // count alone leaves them zero-sized whenever max_RR happens to repeat.
+    vecs_AS.resize(max_RR);
+    for (unsigned int ns = 0; ns < max_RR; ns++)
+      vecs_AS[ns].reinit(n_blocks, comm, n_size_per_block,
+        n_size_per_block_local);
 
     small_mat_broyden.reinit(max_RR, max_RR);
 
@@ -381,6 +409,18 @@ template <int dim, int n_fe_degree>
 template <int dim, int n_fe_degree>
   void Preconditioner<dim, n_fe_degree>::pc_multilevel_setup ()
   {
+    // The Chebyshev smoother needs a symmetric positive definite operator to
+    // set its polynomial interval from an eigenvalue estimate. The transient
+    // operator is neither: scattering and fission are both unsymmetric, the
+    // estimate is taken from the real parts of complex Ritz values, and the
+    // resulting iteration diverges. Measured on 3D Langenbuch, the total power
+    // is NaN from the first step, for chebyshev and for the multilevel cycle
+    // that uses it as its smoother.
+    AssertRelease(false,
+      "The chebyshev and multilevel time preconditioners diverge on the "
+      "transient operator, which is not symmetric. Use gs-cgilu or diagonal, "
+      "with Type_Time_Preconditioner = good-broyden or bad-broyden.");
+
 
     typename FullSmootherChebyshev<TransportMatrixBase<dim, n_fe_degree>>::AdditionalData adddata;
 
@@ -412,6 +452,18 @@ template <int dim, int n_fe_degree>
 template <int dim, int n_fe_degree>
   void Preconditioner<dim, n_fe_degree>::pc_chebyshev_setup ()
   {
+    // The Chebyshev smoother needs a symmetric positive definite operator to
+    // set its polynomial interval from an eigenvalue estimate. The transient
+    // operator is neither: scattering and fission are both unsymmetric, the
+    // estimate is taken from the real parts of complex Ritz values, and the
+    // resulting iteration diverges. Measured on 3D Langenbuch, the total power
+    // is NaN from the first step, for chebyshev and for the multilevel cycle
+    // that uses it as its smoother.
+    AssertRelease(false,
+      "The chebyshev and multilevel time preconditioners diverge on the "
+      "transient operator, which is not symmetric. Use gs-cgilu or diagonal, "
+      "with Type_Time_Preconditioner = good-broyden or bad-broyden.");
+
 
     typename FullSmootherChebyshev<TransportMatrixBase<dim, n_fe_degree>>::AdditionalData adddata;
 
@@ -610,14 +662,20 @@ template <int dim, int n_fe_degree>
 
     if (initial_preconditioner == "gs-cgilu")
       apply_pc_gs_cgilu(out, in);
-    else if (initial_preconditioner == "gs-ilu")
-      apply_pc_gs_ilu(out, in);
     else if (initial_preconditioner == "diagonal")
       apply_pc_diagonal(out, in);
     else if (initial_preconditioner == "multilevel")
       apply_pc_multilevel(out, in);
     else if (initial_preconditioner == "chebyshev")
       apply_pc_chebyshev(out, in);
+    else
+      // Without this the apply silently returned the input untouched, which
+      // looks like a very bad preconditioner rather than a wrong option.
+      AssertRelease(false,
+        "Not a valid initial time preconditioner: " + initial_preconditioner
+          + "\n Valid options are gs-cgilu (default) and diagonal. "
+            "chebyshev and multilevel are declared but diverge on the "
+            "transient operator; see pc_chebyshev_setup.");
 
   }
 
@@ -640,37 +698,6 @@ template <int dim, int n_fe_degree>
 /**
  * @brief Setup Gauss Seidel Preconditioner
  */
-template <int dim, int n_fe_degree>
-  void Preconditioner<dim, n_fe_degree>::apply_pc_gs_ilu (
-    PETScWrappers::MPI::BlockVector &out,
-    PETScWrappers::MPI::BlockVector &in)
-  {
-
-    PETScWrappers::MPI::Vector inter1, vecacc;
-    inter1.reinit(comm, n_size_per_block, n_size_per_block_local);
-    vecacc.reinit(comm, n_size_per_block, n_size_per_block_local);
-
-    // Compute x1
-    PCApply(pc_ilu_blocks[0], vecacc, out.block(0));
-    // Compute x2..
-    for (unsigned int ng = 1; ng < n_blocks; ng++)
-    {
-      vecacc = in.block(ng);
-
-      for (unsigned int subg = 0; subg < ng; subg++)
-      {
-        T.vmult(ng, subg, inter1, out.block(subg));
-        VecAXPY(vecacc, -1.0, inter1);
-      }
-      PCApply(pc_ilu_blocks[ng], vecacc, out.block(ng));
-    }
-
-    inter1.clear();
-    vecacc.clear();
-
-    return;
-
-  }
 
 /**
  * @brief Setup Gauss Seidel Preconditioner
@@ -695,12 +722,10 @@ template <int dim, int n_fe_degree>
     PETScWrappers::MPI::BlockVector &in)
   {
 
-    PETScWrappers::MPI::Vector inter1, vecacc;
-    inter1.reinit(comm, n_size_per_block, n_size_per_block_local);
-    vecacc.reinit(comm, n_size_per_block, n_size_per_block_local);
+    PETScWrappers::MPI::Vector &inter1 = pc_inter;
+    PETScWrappers::MPI::Vector &vecacc = pc_acc;
 
 // Compute x1
-//	PCApply(pc_ilu_blocks[0], vecacc, out.block(0));
     KSPSolve(ksp_blocks[0], in.block(0), out.block(0));
 // Compute x2..
     for (unsigned int ng = 1; ng < n_blocks; ng++)
@@ -712,13 +737,9 @@ template <int dim, int n_fe_degree>
         T.vmult(ng, subg, inter1, out.block(subg));
         VecAXPY(vecacc, -1.0, inter1);
       }
-//		PCApply(pc_ilu_blocks[ng], vecacc, out.block(ng));
       KSPSolve(ksp_blocks[ng], vecacc, out.block(ng));
 
     }
-
-    inter1.clear();
-    vecacc.clear();
 
     return;
 
@@ -827,28 +848,12 @@ template <int dim, int n_fe_degree>
     Vec dst_)
   {
 
-    PETScWrappers::MPI::BlockVector src_block, dst_block;
-    src_block.reinit(n_blocks, comm, n_size_per_block, n_size_per_block_local);
-    dst_block.reinit(n_blocks, comm, n_size_per_block, n_size_per_block_local);
-
-    copy_to_BlockVector(src_block, src_);
-    PETScWrappers::MPI::Vector inter1, vecacc;
-    inter1.reinit(comm, n_size_per_block, n_size_per_block_local);
-    vecacc.reinit(comm, n_size_per_block, n_size_per_block_local);
+    copy_to_BlockVector(pc_src, src_);
 
     // Apply the initial preconditioner
-    apply_P0(dst_block, src_block);
+    apply_P0(pc_dst, pc_src);
 
-    copy_to_Vec(dst_, dst_block);
-
-    for (unsigned int ng = 0; ng < n_blocks; ng++)
-    {
-      src_block.block(ng).clear();
-      dst_block.block(ng).clear();
-    }
-
-    inter1.clear();
-    vecacc.clear();
+    copy_to_Vec(dst_, pc_dst);
 
     return;
   }
@@ -861,9 +866,9 @@ template <int dim, int n_fe_degree>
     Vec dst_)
   {
 
-    PETScWrappers::MPI::BlockVector src_block, dst_block;
-    src_block.reinit(n_blocks, comm, n_size_per_block, n_size_per_block_local);
-    dst_block.reinit(n_blocks, comm, n_size_per_block, n_size_per_block_local);
+    allocate_work_vectors();
+    PETScWrappers::MPI::BlockVector &src_block = pc_src;
+    PETScWrappers::MPI::BlockVector &dst_block = pc_dst;
 
     unsigned int max_RR = subspace_vectors.size();
 
@@ -901,12 +906,13 @@ template <int dim, int n_fe_degree>
 
     copy_to_Vec(dst_, dst_block);
 
+    // src_block and dst_block are the persistent work vectors; only the local
+    // temporary is released.
     for (unsigned int ng = 0; ng < n_blocks; ng++)
-    {
-      src_block.block(ng).clear();
-      dst_block.block(ng).clear();
       aux_vec.block(ng).clear();
-    }
+
+    VecDestroy(&aux_small_petsc);
+    VecDestroy(&sol_small_petsc);
 
     return;
   }
@@ -919,9 +925,9 @@ template <int dim, int n_fe_degree>
     Vec dst_)
   {
 
-    PETScWrappers::MPI::BlockVector src_block, dst_block;
-    src_block.reinit(n_blocks, comm, n_size_per_block, n_size_per_block_local);
-    dst_block.reinit(n_blocks, comm, n_size_per_block, n_size_per_block_local);
+    allocate_work_vectors();
+    PETScWrappers::MPI::BlockVector &src_block = pc_src;
+    PETScWrappers::MPI::BlockVector &dst_block = pc_dst;
 
     unsigned int max_RR = subspace_vectors.size();
 
@@ -968,72 +974,19 @@ template <int dim, int n_fe_degree>
 
     copy_to_Vec(dst_, dst_block);
 
+    // src_block and dst_block are the persistent work vectors; only the local
+    // temporaries are released.
     for (unsigned int ng = 0; ng < n_blocks; ng++)
     {
-      src_block.block(ng).clear();
-      dst_block.block(ng).clear();
       aux_vec.block(ng).clear();
       aux_vec2.block(ng).clear();
     }
 
+    VecDestroy(&aux_small_petsc);
+    VecDestroy(&sol_small_petsc);
+
     return;
   }
-
-///**
-// * @brief Application of the Gauss Seidel Preconditoner.
-// */
-//template<int dim, int n_fe_degree>
-//void Preconditioner<dim, n_fe_degree>::apply_multilevel_preconditioner(Vec src_,
-//		Vec dst_) {
-//
-//	PETScWrappers::MPI::BlockVector src_block, dst_block;
-//	src_block.reinit(n_blocks, comm, n_size_per_block, n_size_per_block_local);
-//	dst_block.reinit(n_blocks, comm, n_size_per_block, n_size_per_block_local);
-//
-//	std::cout<<n_blocks<<std::endl;
-//
-//	copy_to_BlockVector(src_block, src_);
-//	PETScWrappers::MPI::Vector inter1, vecacc;
-//	inter1.reinit(comm, n_size_per_block, n_size_per_block_local);
-//	vecacc.reinit(comm, n_size_per_block, n_size_per_block_local);
-//
-//	//-------------------------------------------------------------
-//	// Apply the initial preconditioner to src to obtain dst
-//
-//	typedef SystemMatrixTime<dim, n_fe_degree> SystemMatrixType;
-//	FullSmootherChebyshev<SystemMatrixType> smoother;
-//	typename FullSmootherChebyshev<SystemMatrixType>::AdditionalData adddata;
-//
-//	adddata.degree = 5;
-//	adddata.smoothing_range = 20.0;
-//	adddata.eig_cg_n_iterations = 5;
-//	adddata.nonzero_starting = true;
-//
-//	PETScWrappers::MPI::BlockVector inver_diag;
-//	T.get_inv_diagonal(inver_diag);
-//	DiagonalMatrix<PETScWrappers::MPI::BlockVector> preconditioner;
-//
-//	preconditioner.reinit(inver_diag);
-//	adddata.preconditioner = &(preconditioner);
-//	smoother.initialize(&T, adddata);
-//
-//	src_block.print(std::cout);
-//	smoother.vmult(dst_block, src_block);
-//
-//	//-------------------------------------------------------------
-//
-//	copy_to_Vec(dst_, dst_block);
-//
-//	for (unsigned int ng = 0; ng < n_blocks; ng++) {
-//		src_block.block(ng).clear();
-//		dst_block.block(ng).clear();
-//	}
-//
-//	inter1.clear();
-//	vecacc.clear();
-//
-//	return;
-//}
 
 template class Preconditioner<1, 1> ;
 template class Preconditioner<1, 2> ;

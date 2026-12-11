@@ -9,6 +9,8 @@
 #include <deal.II/base/timer.h>
 #include <deal.II/base/point.h>
 
+#include <deal.II/grid/cell_data.h>
+#include <deal.II/grid/grid_tools_topology.h>
 #include <deal.II/grid/tria.h>
 #include <deal.II/grid/tria_accessor.templates.h>
 #include <deal.II/grid/tria_accessor.h>
@@ -22,6 +24,11 @@
 #include <deal.II/dofs/dof_handler.h>
 #include <deal.II/numerics/data_out.h>
 #include <deal.II/fe/fe_dgq.h>
+#include <deal.II/fe/fe_q.h>
+#include <deal.II/fe/fe_values.h>
+#include <deal.II/fe/mapping_q.h>
+#include <deal.II/base/quadrature_lib.h>
+#include <map>
 
 #include <cmath>
 #include <math.h>
@@ -91,19 +98,15 @@ template <int dim, int spacedim>
       n_vertices += tria[i].n_vertices();
     }
 
-    // we do the loop because we have more than two triangulations, and
-    // delete_duplicated_vertices only works for 2 triangulations.
-    for (unsigned int i = 0; i < n_triangulations - 1; ++i)
-    {
-      // throw out duplicated vertices from the two meshes, reorder vertices as
-      // necessary and create the triangulationeffective_pin_radius
-      SubCellData subcell_data;
-      std::vector<unsigned int> considered_vertices;
-      GridTools::delete_duplicated_vertices(vertices, cells,
-        subcell_data,
-        considered_vertices);
-    }
-    // One more time
+    // Throw out the vertices the pins share along their common edges.
+    //
+    // This used to run once per triangulation, on the grounds that
+    // delete_duplicated_vertices "only works for 2 triangulations". That is
+    // true of the overload taking two Triangulation objects, but not of this
+    // one: it takes the whole merged vertex list and removes every duplicate
+    // in a single pass. deal.II documents it as O(N^1.5) in 2D and slow, so
+    // repeating it once per pin cost 2601 passes over 31000 vertices on C5G7
+    // and did nothing after the first.
     SubCellData subcell_data;
     std::vector<unsigned int> considered_vertices;
     GridTools::delete_duplicated_vertices(vertices, cells,
@@ -112,6 +115,7 @@ template <int dim, int spacedim>
 
     // reorder the cells to ensure that they satisfy the convention for
     // edge and face directions
+    // GridReordering was removed in deal.II 9.8.
     GridTools::consistently_order_cells(cells);
     result.clear();
     result.create_triangulation(vertices, cells, subcell_data);
@@ -260,7 +264,8 @@ template <int dim>
   }
 
 /**
- *
+ * @brief 2D specialisation: build the single square cell of a box-shaped pin
+ *        of the given @p pitch centred at @p center.
  */
 template <>
   void pin_box (Triangulation<2> & tria,
@@ -329,39 +334,9 @@ template <>
   }
 
 /**
- *
- */
-template <int dim>
-  void print_pin (const Triangulation<dim> & tria)
-  {
-    std::ofstream eps_out("grid_pin.eps");
-    GridOut gridout;
-    gridout.write_eps(tria, eps_out);
-
-    std::ofstream vtk_out("grid_pin.vtk");
-
-    DoFHandler<dim> dof_handler(tria);
-    static const FE_DGQ<dim> fe(1);
-    dof_handler.distribute_dofs(fe);
-
-    DataOut<dim> data_out;
-    data_out.attach_dof_handler(dof_handler);
-
-    Vector<double> mat_id_cells(tria.n_active_cells());
-    unsigned int j = 0;
-    typename Triangulation<dim>::active_cell_iterator cell;
-    for (cell = tria.begin_active(); cell != tria.end(); ++cell, ++j)
-    {
-      unsigned int cell_mat = cell->material_id();
-      mat_id_cells[j] = static_cast<double>(cell_mat);
-    }
-    data_out.add_data_vector(mat_id_cells, "material");
-    data_out.build_patches();
-    data_out.write_vtk(vtk_out);
-  }
-
-/**
- *
+ * @brief Attach a cylindrical manifold to every pin in @p tria so that the
+ * fuel/clad boundaries stay curved under refinement. Manifold ids are
+ * handed out from @p first_manifold onwards, one per pin type.
  */
 template <int dim>
   void
@@ -428,7 +403,9 @@ template <int dim>
   }
 
 /**
- *
+ * @brief Refine an assembly triangulation @p n_ref times, either uniformly or
+ * only around the pin boundaries, according to @p refinement_model
+ * ("local" or "uniform").
  */
 template <int dim>
   void refine_assembly (
@@ -511,22 +488,102 @@ template <int dim>
   }
 
 /**
- * Calculate the effective radius to pass to the GridGenerator::pin_cell()
- * to maintain the fuel area.
+ * @brief Fuel area of a pin of unit circumradius, as actually discretised.
+ *
+ * The fuel block is homothetic in the radius: every fuel vertex sits at R or
+ * R/sqrt(2), and each refinement puts the new boundary vertices on the circle
+ * of radius R. So the discretised fuel area is exactly C * R^2, and this
+ * returns C for the given refinement count and mapping degree.
+ *
+ * With straight edges C has the closed form of a regular polygon. With a
+ * curved mapping the edges are polynomial arcs and there is no such formula,
+ * so C is measured: build one pin of unit radius, refine it the same way the
+ * real mesh is refined, and integrate over the fuel cells with the mapping
+ * that will actually be used. That is a handful of cells, and the result only
+ * depends on (n_refinements, mapping_degree), so it is cached.
  */
-double calculate_effective_radius (const double radius,
-  const unsigned int n_refinements)
+double pin_area_coefficient (const unsigned int n_refinements,
+  const unsigned int mapping_degree,
+  const std::string &refinement_model)
 {
   const double n_edges = std::pow(2, 2 + n_refinements);
-  const double alpha = 2 * M_PI / n_edges; // interior angle of the polygon
-  const double circunscribed_radious = radius
-      * std::sqrt(2 * M_PI / (n_edges * std::sin(alpha)));
+  const double alpha = 2 * M_PI / n_edges;
 
-  return circunscribed_radious;
+  // Straight edges: the regular polygon area, (n/2) sin(alpha) per unit R^2.
+  if (mapping_degree < 2)
+    return 0.5 * n_edges * std::sin(alpha);
+
+  static std::map<std::pair<unsigned int, unsigned int>, double> cache;
+  const auto key = std::make_pair(n_refinements, mapping_degree);
+  const auto it = cache.find(key);
+  if (it != cache.end())
+    return it->second;
+
+  const unsigned int fuel = 1;
+  const unsigned int moderator = 0;
+
+  Triangulation<2> pin;
+  // Pitch only has to be wide enough to hold the unit-radius fuel block.
+  pin_cell<2>(pin, Point<2>(0.0, 0.0), 4.0, 1.0, fuel, moderator);
+
+  for (auto cell = pin.begin_active(); cell != pin.end(); ++cell)
+    if (cell->material_id() == fuel)
+      cell->set_all_manifold_ids(1);
+
+  // The central cell is flat: it has no edge on the circle.
+  for (auto cell = pin.begin_active(); cell != pin.end(); ++cell)
+    if (cell->material_id() == fuel
+        and std::abs(cell->center()(0)) < 0.01
+        and std::abs(cell->center()(1)) < 0.01)
+      cell->set_all_manifold_ids(numbers::flat_manifold_id);
+
+  const SphericalManifold<2, 2> spherical(Point<2>(0.0, 0.0));
+  pin.set_manifold(1, spherical);
+
+  refine_assembly(pin, refinement_model, n_refinements);
+
+  const MappingQ<2> mapping(mapping_degree);
+  const FE_Q<2> fe(1);
+  // The Jacobian of a degree-k mapping is a polynomial, so a Gauss rule of
+  // this order integrates the area exactly rather than approximately.
+  const QGauss<2> quadrature(mapping_degree + 2);
+  FEValues<2> fe_values(mapping, fe, quadrature, update_JxW_values);
+
+  double area = 0.0;
+  for (auto cell = pin.begin_active(); cell != pin.end(); ++cell)
+    if (cell->material_id() == fuel)
+    {
+      fe_values.reinit(cell);
+      for (unsigned int q = 0; q < quadrature.size(); ++q)
+        area += fe_values.JxW(q);
+    }
+
+  cache[key] = area;
+  return area;
 }
 
 /**
+ * Calculate the effective radius to pass to the GridGenerator::pin_cell()
+ * to maintain the fuel area.
  *
+ * The discretised fuel area is C * R^2, so the radius that makes it equal the
+ * true pi * r^2 is R = r * sqrt(pi / C).
+ */
+double calculate_effective_radius (const double radius,
+  const unsigned int n_refinements,
+  const unsigned int mapping_degree,
+  const std::string &refinement_model)
+{
+  const double c = pin_area_coefficient(n_refinements, mapping_degree,
+    refinement_model);
+
+  return radius * std::sqrt(M_PI / c);
+}
+
+/**
+ * @brief Stack the 2D plane triangulations in @p tria_in into the 3D assembly
+ * @p tria_out, giving each plane the axial thickness listed in
+ * @p z_lengths.
  */
 template <int dim>
   void
@@ -539,7 +596,9 @@ template <int dim>
   }
 
 /**
- *
+ * @brief Stack the 2D plane triangulations in @p tria_in into the 3D assembly
+ * @p tria_out, giving each plane the axial thickness listed in
+ * @p z_lengths.
  */
 template <>
   void create_assembly (Triangulation<2> & tria_out,
@@ -557,7 +616,9 @@ template <>
   }
 
 /**
- *
+ * @brief Stack the 2D plane triangulations in @p tria_in into the 3D assembly
+ * @p tria_out, giving each plane the axial thickness listed in
+ * @p z_lengths.
  */
 template <>
   void
@@ -611,7 +672,8 @@ template <>
   }
 
 /**
- *
+ * @brief Attach the pin manifolds and then refine, in the order the two steps
+ * have to happen so that new vertices land on the curved boundaries.
  */
 template <int dim>
   void set_manifold_and_refine (Triangulation<dim> & /* tria */,
@@ -619,13 +681,15 @@ template <int dim>
     const std::vector<Pin_type> & /* pin_types */,
     const unsigned int /* n_ref_radial = 0 */,
     const unsigned int /* first_manifold = 10 */,
-    const std::string /* refinent_model */)
+    const std::string /* refinent_model */,
+    const unsigned int /* mapping_degree = 1 */)
   {
     Assert(false, ExcNotImplemented());
   }
 
 /**
- *
+ * @brief Attach the pin manifolds and then refine, in the order the two steps
+ * have to happen so that new vertices land on the curved boundaries.
  */
 template <>
   void set_manifold_and_refine (Triangulation<2> & tria,
@@ -633,7 +697,8 @@ template <>
     const std::vector<Pin_type> & pin_types,
     const unsigned int n_ref_radial,
     const types::manifold_id first_manifold,
-    const std::string refinement_model)
+    const std::string refinement_model,
+    const unsigned int mapping_degree)
   {
     const unsigned int n_total_pins = pin_center.size();
 
@@ -653,15 +718,23 @@ template <>
 
     refine_assembly(tria, refinement_model, n_ref_radial);
 
-    // Detaching the manifold from the triangulation (so we can return
-    // the triangulation with a function).
-    for (unsigned int i = 0; i < n_total_pins; ++i)
-      if (pin_types[i] == Pin_type::pin)
-        tria.reset_manifold(first_manifold + i);
+    // A degree-1 mapping only looks at the vertices, so the manifolds have
+    // done their job once refinement has placed those vertices on the circle;
+    // detaching then keeps the historical behaviour exactly.
+    //
+    // A higher-order mapping asks the manifold where the edge between two
+    // vertices should bend, so they have to stay registered or the cells come
+    // out straight. set_manifold() stores a clone, so nothing here depends on
+    // the local objects outliving this function.
+    if (mapping_degree < 2)
+      for (unsigned int i = 0; i < n_total_pins; ++i)
+        if (pin_types[i] == Pin_type::pin)
+          tria.reset_manifold(first_manifold + i);
   }
 
 /**
- *
+ * @brief Attach the pin manifolds and then refine, in the order the two steps
+ * have to happen so that new vertices land on the curved boundaries.
  */
 template <>
   void set_manifold_and_refine (Triangulation<3> & tria,
@@ -669,7 +742,8 @@ template <>
     const std::vector<Pin_type> & pin_types,
     const unsigned int n_ref_radial,
     const unsigned int first_manifold,
-    const std::string refinement_model)
+    const std::string refinement_model,
+    const unsigned int mapping_degree)
   {
     const unsigned int n_total_pins = pin_center.size();
 
@@ -690,15 +764,25 @@ template <>
 
     refine_assembly(tria, refinement_model, n_ref_radial);
 
-    // Detaching the manifold from the triangulation (so we can return
-    // the triangulation with a function).
-    for (unsigned int i = 0; i < n_total_pins; ++i)
-      if (pin_types[i] == Pin_type::pin)
-        tria.reset_manifold(first_manifold + i);
+    // A degree-1 mapping only looks at the vertices, so the manifolds have
+    // done their job once refinement has placed those vertices on the circle;
+    // detaching then keeps the historical behaviour exactly.
+    //
+    // A higher-order mapping asks the manifold where the edge between two
+    // vertices should bend, so they have to stay registered or the cells come
+    // out straight. set_manifold() stores a clone, so nothing here depends on
+    // the local objects outliving this function.
+    if (mapping_degree < 2)
+      for (unsigned int i = 0; i < n_total_pins; ++i)
+        if (pin_types[i] == Pin_type::pin)
+          tria.reset_manifold(first_manifold + i);
   }
 
 /**
- *
+ * @brief Set the standard boundary ids on a rectangular triangulation spanning
+ * @p p1 to @p p2, so that the six faces can be given different boundary
+ * conditions. @p epsilon is the tolerance used to decide whether a face
+ * lies on a given side.
  */
 template <int dim>
   void colorize_rectangular_triangulation (Triangulation<dim> & tria,
@@ -742,19 +826,33 @@ template <int dim>
   }
 
 /**
- *
+ * @brief Print the area of every pin in @p tria, used to check that
+ *        calculate_effective_radius() preserved the fuel area after refinement.
  */
 template <int dim>
-  void pin_area (const Triangulation<dim> & tria)
+  void pin_area (const Triangulation<dim> & tria,
+    const unsigned int mapping_degree)
   {
+    // Integrate rather than using cell->measure(), which is computed from the
+    // vertices and so cannot see a curved edge.
+    const MappingQ<dim> mapping(mapping_degree);
+    const FE_Q<dim> fe(1);
+    const QGauss<dim> quadrature(mapping_degree + 2);
+    FEValues<dim> fe_values(mapping, fe, quadrature, update_JxW_values);
+
     double total_area = 0;
     double pin_area = 0;
     typename Triangulation<dim>::active_cell_iterator cell;
     for (cell = tria.begin_active(); cell != tria.end(); ++cell)
     {
-      total_area += cell->measure();
+      fe_values.reinit(cell);
+      double cell_area = 0.0;
+      for (unsigned int q = 0; q < quadrature.size(); ++q)
+        cell_area += fe_values.JxW(q);
+
+      total_area += cell_area;
       if (cell->material_id() == 1)
-        pin_area += cell->measure();
+        pin_area += cell_area;
     }
     std::cout << "area pin   = " << pin_area << std::endl;
     std::cout << "area total = " << total_area << std::endl;
@@ -762,7 +860,8 @@ template <int dim>
   }
 
 /**
- *
+ * @brief Build the triangulation for a Composed geometry, assembling the
+ * planes and assemblies described by @p geom into @p tria.
  */
 template <int dim>
   void make_composed_geometry (
@@ -770,7 +869,8 @@ template <int dim>
     Triangulation<dim> & tria_result,
     const unsigned int n_ref_radial,
     const unsigned int n_ref_axial,
-    const std::string refinement_model)
+    const std::string refinement_model,
+    const unsigned int mapping_degree)
   {
     AssertRelease(dim == 2 or dim == 3,
       "Geometry_Type = Composed needs Dimension = 2 or 3");
@@ -829,7 +929,7 @@ template <int dim>
               pin_center[counter][0] = double(i) * pin.pitch + pin.pitch / 2;
               pin_center[counter][1] = double(j) * pin.pitch + pin.pitch / 2;
               pin_radius[counter] = calculate_effective_radius(pin.fuel_radius,
-                n_ref_radial);
+                n_ref_radial, mapping_degree, refinement_model);
               pin_types[counter] = Pin_type::pin;
 
               // Make pin triangulation
@@ -977,7 +1077,8 @@ template <int dim>
       pin_types,
       n_ref_radial,
       first_manifold,
-      refinement_model);
+      refinement_model,
+      mapping_degree);
 
     // Set user_indexes through refinement
     typename Triangulation<dim>::cell_iterator cell = tria_result.begin(0);
@@ -986,7 +1087,11 @@ template <int dim>
       cell->recursively_set_user_index(cell->user_index());
     }
     // pin area
-    //pin_area<dim>(tria);
+    // Direct check that the radius correction preserved the fuel area.
+    bool print_pin_area = false;
+    get_bool_from_options("-print_pin_area", print_pin_area);
+    if (print_pin_area)
+      pin_area<dim>(tria_result, mapping_degree);
   }
 
 template void make_composed_geometry (
@@ -994,16 +1099,19 @@ template void make_composed_geometry (
   Triangulation<1> &tria,
   const unsigned int n_ref_radial,
   const unsigned int n_ref_axial,
-  const std::string refinement_model);
+  const std::string refinement_model,
+  const unsigned int mapping_degree);
 template void make_composed_geometry (
   InputGeom & geom,
   Triangulation<2> &tria,
   const unsigned int n_ref_radial,
   const unsigned int n_ref_axial,
-  const std::string refinement_model);
+  const std::string refinement_model,
+  const unsigned int mapping_degree);
 template void make_composed_geometry (
   InputGeom & geom,
   Triangulation<3> &tria,
   const unsigned int n_ref_radial,
   const unsigned int n_ref_axial,
-  const std::string refinement_model);
+  const std::string refinement_model,
+  const unsigned int mapping_degree);

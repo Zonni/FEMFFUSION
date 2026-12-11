@@ -288,7 +288,8 @@ template <class MatrixType>
     size_type n () const;
 
     /**
-     *
+     * @brief Fill @p vector with the starting guess this level hands to its
+     *        smoother.
      */
     void set_initial_guess (PETScWrappers::MPI::Vector &vector) const;
 
@@ -529,7 +530,8 @@ template <class MatrixType>
     size_type n () const;
 
     /**
-     *
+     * @brief Fill @p vector with the starting guess this level hands to its
+     *        smoother, block-vector version.
      */
     void set_initial_guess (PETScWrappers::MPI::BlockVector &vector) const;
 
@@ -793,7 +795,8 @@ void vector_updates (const PETScWrappers::MPI::BlockVector &src,
 //  };
 
 /**
- *
+ * @brief Slot object that records the eigenvalues SLEPc reports through its
+ *        monitor callback, so they survive after the solver is destroyed.
  */
 struct EigenvalueTracker
 {
@@ -807,7 +810,7 @@ struct EigenvalueTracker
 };
 
 /**
- *
+ * @brief Complex counterpart of EigenvalueTracker, used by the noise solvers.
  */
 struct EigenvalueTrackerComplex
 {

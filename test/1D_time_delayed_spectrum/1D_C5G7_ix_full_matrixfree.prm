@@ -67,7 +67,9 @@ set Solver_Type         = gd
 set P_Init		= false
 
 set EPS_Tolerance=1e-13
-set KSP_Tolerance=1e-14
+# Relative tolerance: the diagonal preconditioner cannot take the residual
+# down 14 orders in 3000 iterations, and 1e-10 keeps the power at 1 to 1e-10
+set KSP_Tolerance=1e-10
 
 # TIME PARAMETERS
 

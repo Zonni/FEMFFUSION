@@ -31,7 +31,8 @@
 using namespace dealii;
 
 /**
- *
+ * @brief Constructor. The perturbation tables stay empty until reinit()
+ *        or one of the parse_* methods runs.
  */
 ComplexPerturbation::ComplexPerturbation (
   // @suppress("Class members should be properly initialized")
@@ -47,7 +48,10 @@ ComplexPerturbation::ComplexPerturbation (
 }
 
 /**
- *
+ * @brief Read the complex cross-section perturbations from @p dxs_file.
+ * @p xsec_type selects the file layout (XS2G, XSEC, ...) and
+ * @p pert_type how the entries are indexed (for instance "Cell_Wise"
+ * versus per material).
  */
 void ComplexPerturbation::reinit (const std::string &dxs_file,
   const std::string &xsec_type,
@@ -95,7 +99,9 @@ unsigned int ComplexPerturbation::get_n_mats () const
 }
 
 /**
- *
+ * @brief Set the perturbation frequency in Hz. The noise solvers use it for
+ * the i*omega/v term, so it must be set before the operators are
+ * assembled.
  */
 void ComplexPerturbation::set_frequency (const double freq_)
 {
@@ -103,7 +109,7 @@ void ComplexPerturbation::set_frequency (const double freq_)
 }
 
 /**
- *
+ * @brief Get the perturbation frequency in Hz.
  */
 double ComplexPerturbation::get_frequency () const
 {
@@ -210,7 +216,8 @@ complex ComplexPerturbation::get_delta_sigma_f (
 }
 
 /**
- *
+ * @brief Get the complex perturbation of the @p groupi -> @p groupj scattering
+ * cross section in material @p mat.
  */
 complex ComplexPerturbation::get_delta_sigma_s (const unsigned int group_i,
   const unsigned int group_j,
@@ -221,7 +228,8 @@ complex ComplexPerturbation::get_delta_sigma_s (const unsigned int group_i,
 }
 
 /**
- *
+ * @brief Read the complex cross-section perturbations from a CORESIM-format
+ *        MATLAB file. Only available when built with MATIO.
  */
 #ifdef MATIO
 void ComplexPerturbation::parse_coresim_file (
@@ -289,7 +297,8 @@ void ComplexPerturbation::parse_coresim_file (
 #endif
 
 /**
- *
+ * @brief Read the complex cross-section perturbations from a .dxs text file:
+ *        one row per material, real and imaginary parts in pairs.
  */
 void ComplexPerturbation::parse_dxs_file (const std::string &dxs_file)
 {
@@ -441,7 +450,7 @@ void ComplexPerturbation::parse_dxs_file (const std::string &dxs_file)
 }
 
 /**
- *
+ * @brief
  */
 void ComplexPerturbation::parse_dxs_XSEC (const std::string &dxs_file)
 {
@@ -646,7 +655,7 @@ void ComplexPerturbation::parse_forest_dxs (const std::string &xml_file)
 }
 
 /**
- *
+ * @brief
  */
 void ComplexPerturbation::parse_borders_file (const std::string &dxs_file)
 {
@@ -1035,5 +1044,45 @@ void ComplexPerturbation::parse_borders_hex_file (const std::string &dxs_file)
       }
       verbose_cout << "  Done!" << std::endl;
     }
+  }
+}
+
+/**
+ * @brief Set the precursor data and the neutron velocities of @p materials
+ *        from a parsed .dyn.prm file.
+ */
+void set_kinetics_from_dyn (const ParameterHandler &prm_dyn,
+  Materials &materials,
+  const unsigned int n_groups)
+{
+  std::vector<double> betas, lambdas;
+  parse_vector(prm_dyn.get("Beta_eff"), betas);
+  parse_vector(prm_dyn.get("Lambda_eff"), lambdas);
+  AssertRelease(!betas.empty() and betas.size() == lambdas.size(),
+    "Beta_eff and Lambda_eff need one entry per precursor family, the same"
+    " number in both");
+  for (unsigned int p = 0; p < betas.size(); p++)
+  {
+    AssertRelease(betas[p] >= 0.0 and betas[p] < 0.5,
+      "Every Beta_eff entry must be in [0, 0.5)");
+    AssertRelease(lambdas[p] > 0.0, "Every Lambda_eff entry must be > 0");
+  }
+
+  materials.set_n_precursors(betas.size());
+  for (unsigned int p = 0; p < betas.size(); p++)
+  {
+    materials.set_beta_prec(p, betas[p]);
+    materials.set_lambda_prec(p, lambdas[p]);
+  }
+  materials.set_default_spectra();
+
+  std::vector<double> velocities;
+  parse_vector(prm_dyn.get("Neutron_Velocities"), velocities, n_groups);
+  AssertRelease(velocities.size() == n_groups,
+    "Not correct number of Neutron_Velocities entries");
+  for (unsigned int g = 0; g < n_groups; g++)
+  {
+    AssertRelease(velocities[g] > 0.0, "Each Velocity must be greater than 0");
+    materials.set_velocity(g, velocities[g]);
   }
 }

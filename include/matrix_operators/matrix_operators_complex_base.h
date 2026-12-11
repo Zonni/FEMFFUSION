@@ -83,7 +83,8 @@ template <int dim, int n_fe_degree>
       const AffineConstraints<double> &constraints);
 
     /**
-     *
+     * @brief Free every allocated block and matrix-free operator, real and
+     *        imaginary alike.
      */
     void clear ();
 
@@ -118,38 +119,50 @@ template <int dim, int n_fe_degree>
     unsigned int get_n_moments () const;
 
     /**
-     *
+     * @brief Direct access to the assembled (i, j) block of the equivalent real
+     *        system. Only valid where the block is really allocated (see
+     *        TransportMatrixBase::block()).
      */
     PETScWrappers::MPI::SparseMatrix& block (
       unsigned int i,
       unsigned int j);
 
     /**
-     *
+     * @brief Get the inverse of the diagonal of the (group, group) block, used by
+     *        the complex preconditioners.
      */
     void get_inv_diagonal (const unsigned int group,
       PETScWrappers::MPI::Vector &inv_diagonal);
 
-    /*
-     *
+    /**
+     * @brief Get the inverse of the diagonal of every diagonal block at once.
      */
     void get_inv_diagonal (
       PETScWrappers::MPI::BlockVector &inv_mat);
     /**
-     *
+     * @brief As the other get_inv_diagonal() overloads, but wrapped in a deal.II
+     *        DiagonalMatrix so it can be used directly as a preconditioner.
      */
     void get_inv_diagonal (const unsigned int group,
       DiagonalMatrix<PETScWrappers::MPI::Vector> &inv_diagonal);
 
     /**
+     * @brief True if block (row, col) of the equivalent real system holds a real
+     *        part of the complex operator.
      *
+     * The complex system A = A_re + i*A_im is stored as the real 2x2 pattern
+     * [[A_re, -A_im], [A_im, A_re]] per group pair, with even indices addressing
+     * real components and odd indices imaginary ones. The real parts therefore sit
+     * on the blocks whose row and column indices have the same parity.
      */
     bool is_block_real (
       const unsigned int row,
       const unsigned int col) const;
 
     /**
-     *
+     * @brief True if block (row, col) holds the negated imaginary part -A_im, that
+     *        is the top-right block of the 2x2 pattern described in
+     *        is_block_real().
      */
     bool is_block_imag_negative (
       const unsigned int row,
@@ -170,13 +183,6 @@ template <int dim, int n_fe_degree>
      * dst = dst + TransportMatrix * src
      */
     void vmult_add (PETScWrappers::MPI::BlockVector &dst,
-      const PETScWrappers::MPI::BlockVector &src) const;
-
-    /**
-     * @brief Complete matrix-vector multiplication. k3 real formulation.
-     * dst = TransportMatrix * src
-     */
-    void vmult_k3 (PETScWrappers::MPI::BlockVector &dst,
       const PETScWrappers::MPI::BlockVector &src) const;
 
     /**
@@ -226,7 +232,7 @@ template <int dim, int n_fe_degree>
     // ------------------ PETScWrappers::MPI::Vector ------------------- //
     // ----------------------------------------------------------------- //
     /**
-     *
+     * @brief Single-block product with the real part: dst = A_re(row, col) * src.
      */
     void vmult_real (const unsigned int row,
       const unsigned int col,
@@ -234,7 +240,8 @@ template <int dim, int n_fe_degree>
       const PETScWrappers::MPI::Vector &src) const;
 
     /**
-     *
+     * @brief Single-block accumulation with the real part:
+     *        dst += A_re(row, col) * src.
      */
     void vmult_add_real (const unsigned int row,
       const unsigned int col,
@@ -242,7 +249,8 @@ template <int dim, int n_fe_degree>
       const PETScWrappers::MPI::Vector &src) const;
 
     /**
-     *
+     * @brief Single-block product with the imaginary part:
+     *        dst = A_im(row, col) * src.
      */
     void vmult_imag (const unsigned int row,
       const unsigned int col,
@@ -250,7 +258,8 @@ template <int dim, int n_fe_degree>
       const PETScWrappers::MPI::Vector &src) const;
 
     /**
-     *
+     * @brief Single-block accumulation with the imaginary part:
+     *        dst += A_im(row, col) * src.
      */
     void vmult_add_imag (const unsigned int row,
       const unsigned int col,
@@ -263,21 +272,14 @@ template <int dim, int n_fe_degree>
     // ------------------ PETScWrappers::MPI::Vector ------------------- //
     // ----------------------------------------------------------------- //
     /**
-     *
+     * @brief Full complex product for one group pair (g1, g2), taking @p src and
+     *        writing @p dst as two-block vectors holding the real part in block 0
+     *        and the imaginary part in block 1.
      */
     void vmult_group (const unsigned int row,
       const unsigned int col,
       PETScWrappers::MPI::BlockVector &dst,
       const PETScWrappers::MPI::BlockVector &src) const;
-
-    /**
-     *
-     */
-    void vmult_add_group (const unsigned int row,
-      const unsigned int col,
-      PETScWrappers::MPI::BlockVector &dst,
-      const PETScWrappers::MPI::BlockVector &src) const;
-
 
     // ----------------------------------------------------------------- //
     // --- PETScWrappers::MPI::BlockVector Adjoint Multiplications  --- //
@@ -352,7 +354,8 @@ template <int dim, int n_fe_degree>
     // ------------------ PETScWrappers::MPI::Vector ------------------- //
     // ----------------------------------------------------------------- //
     /**
-     *
+     * @brief Single-block product of the equivalent real system:
+     *        dst = A(row, col) * src.
      */
     void vmult (
       const unsigned int row,
@@ -361,7 +364,8 @@ template <int dim, int n_fe_degree>
       const PETScWrappers::MPI::Vector &src) const;
 
     /**
-     *
+     * @brief Single-block accumulation of the equivalent real system:
+     *        dst += A(row, col) * src.
      */
     void vmult_add (
       const unsigned int row,
@@ -383,7 +387,7 @@ template <int dim, int n_fe_degree>
     // ----------------------------- Vec ------------------------------- //
     // ----------------------------------------------------------------- //
     /**
-     *
+     * @brief Single-block product on raw PETSc vectors: dst = A(row, col) * src.
      */
     void vmult (
       const unsigned int row,
@@ -392,7 +396,8 @@ template <int dim, int n_fe_degree>
       const Vec &src) const;
 
     /**
-     *
+     * @brief Single-block accumulation on raw PETSc vectors:
+     *        dst += A(row, col) * src.
      */
     void vmult_add (
       const unsigned int row,
@@ -415,7 +420,8 @@ template <int dim, int n_fe_degree>
     // ------------------------ Vector<double> ------------------------- //
     // ----------------------------------------------------------------- //
     /**
-     *
+     * @brief Single-block product on deal.II distributed vectors:
+     *        dst = A(row, col) * src.
      */
     void vmult (
       const unsigned int row,
@@ -424,7 +430,8 @@ template <int dim, int n_fe_degree>
       const ParallelVector &src) const;
 
     /**
-     *
+     * @brief Single-block accumulation on deal.II distributed vectors:
+     *        dst += A(row, col) * src.
      */
     void vmult_add (
       const unsigned int row,
@@ -493,7 +500,11 @@ template <int dim, int n_fe_degree>
 // -------------------------------------------------------------------------------------------------------//
 
 /**
+ * @brief Base class for the complex right-hand-side (fission-like) operators
+ *        used by the frequency-domain noise solvers.
  *
+ * Same equivalent-real storage as TransportMatrixComplexBase: see
+ * is_block_real() for how the complex blocks are laid out.
  */
 template <int dim, int n_fe_degree>
   class MassMatrixComplexBase : public Subscriptor
@@ -542,14 +553,15 @@ template <int dim, int n_fe_degree>
       unsigned int j);
 
     /**
-     *
+     * @brief True if block (row, col) holds a real part of the complex operator
+     *        (see TransportMatrixComplexBase::is_block_real()).
      */
     bool is_block_real (
       const unsigned int row,
       const unsigned int col) const;
 
     /**
-     *
+     * @brief True if block (row, col) holds the negated imaginary part -M_im.
      */
     bool is_block_imag_negative (
       const unsigned int row,
@@ -636,7 +648,7 @@ template <int dim, int n_fe_degree>
     // ----------------------------------------------------------------- //
 
     /**
-     *
+     * @brief Single-block product: dst = M(row, col) * src.
      */
     void vmult (
       const unsigned int row,
@@ -645,7 +657,7 @@ template <int dim, int n_fe_degree>
       const PETScWrappers::MPI::Vector &src) const;
 
     /**
-     *
+     * @brief Single-block accumulation: dst += M(row, col) * src.
      */
     void vmult_add (
       const unsigned int row,
@@ -669,7 +681,7 @@ template <int dim, int n_fe_degree>
     // ----------------------------------------------------------------- //
 
     /**
-     *
+     * @brief Single-block product on raw PETSc vectors: dst = M(row, col) * src.
      */
     void vmult (
       const unsigned int row,
@@ -678,7 +690,8 @@ template <int dim, int n_fe_degree>
       const ParallelVector &src) const;
 
     /**
-     *
+     * @brief Single-block accumulation on raw PETSc vectors:
+     *        dst += M(row, col) * src.
      */
     void vmult_add (
       const unsigned int row,

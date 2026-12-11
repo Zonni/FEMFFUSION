@@ -93,7 +93,8 @@ template <int dim, int n_fe_degree>
       const AffineConstraints<double> &constraints);
 
     /**
-     *
+     * @brief Allocate and assemble the complex noise operator A(omega) for this
+     *        @p materials, complex perturbation @p pert and boundary configuration.
      */
     void reinit (
       const Materials &materials,
@@ -103,7 +104,27 @@ template <int dim, int n_fe_degree>
       const MatrixFreeType &matrix_free_type = non_diagonal);
 
     /**
+     * @brief Assemble a single term of the affine decomposition of A(omega),
+     *        always as full_allocated PETSc blocks.
      *
+     *   A(omega) = A_0 + i*omega*A_v + sum_p theta_p(omega) * A_p,
+     *   theta_p(omega) = lambda_p / (lambda_p + i*omega)
+     *
+     * @p term 0 is A_0 (leakage, boundary, removal, scattering and prompt
+     * fission (1-beta)*chi_p*nuSigma_f), 1 is A_v (the 1/v mass term) and 2+p
+     * is A_p = -beta_p*chi_d,p*nuSigma_f. Every term has real coefficients, so
+     * the imaginary blocks come out zero; the complex weights are applied by
+     * the caller. Needs lambda_p to be the same in every material.
+     */
+    void reinit_affine_term (
+      const Materials &materials,
+      const ComplexPerturbation &pert,
+      const std::vector<unsigned int> &boundary_conditions,
+      const std::vector<double> &albedo_factors,
+      const int term);
+
+    /**
+     * @brief Bytes held by this operator, real and imaginary blocks included.
      */
     std::size_t memory_consumption () const;
 
@@ -124,8 +145,12 @@ template <int dim, int n_fe_degree>
     const AffineConstraints<double> &constraints;
 
     private:
+    // Term of the affine decomposition being assembled, -1 for all of A(omega)
+    int affine_term = -1;
+
     /**
-     *
+     * @brief non_diagonal setup: assemble only the diagonal blocks, keep the
+     *        coupling blocks matrix-free.
      */
     void reinit_non_diagonal (
       const Materials &materials,
@@ -143,7 +168,7 @@ template <int dim, int n_fe_degree>
       std::vector<std::vector<std::complex<double> > > &B_factor);
 
     /**
-     *
+     * @brief full_matrixfree setup: keep every block matrix-free.
      */
     void reinit_full_matrixfree (
       const Materials &materials,
@@ -152,7 +177,12 @@ template <int dim, int n_fe_degree>
       const std::vector<double> &albedo_factors);
 
     /**
+     * @brief Assemble every block of A(omega) as a PETSc sparse matrix.
      *
+     * This is the steady-state transport operator plus the frequency term
+     * i*omega/v on the diagonal, so the result is complex and is stored in the
+     * equivalent real form described in
+     * TransportMatrixComplexBase::is_block_real().
      */
     void assemble_full_matrices (
       const Materials &materials,
@@ -161,7 +191,7 @@ template <int dim, int n_fe_degree>
       const std::vector<double> &albedo_factors);
 
     /**
-     *
+     * @brief Assemble only the diagonal blocks of A(omega).
      */
     void assemble_diagonal_matrices (
       const Materials &materials,
@@ -176,7 +206,10 @@ template <int dim, int n_fe_degree>
 // -------------------------------------------------------------------------------------------------------//
 
 /**
+ * @brief Right-hand-side operator of the frequency-domain noise problem.
  *
+ * Applied to the static flux it produces the noise source -dSigma * phi_0 built
+ * from the complex cross-section perturbations in ComplexPerturbation.
  */
 template <int dim, int n_fe_degree>
   class NoiseBMatrix : public MassMatrixComplexBase<dim, n_fe_degree>
@@ -229,14 +262,17 @@ template <int dim, int n_fe_degree>
       const ComplexPerturbation &pert);
 
     /**
-     *
+     * @brief Assemble the noise source contributed by a vibrating boundary between
+     *        two materials, integrating over the faces that move rather than over
+     *        cell volumes. Used by the Mechanical_Vibration perturbations on
+     *        rectangular grids.
      */
     void assemble_full_rhs_borders (
       const Materials &materials,
       const ComplexPerturbation &pert);
 
     /**
-     *
+     * @brief As assemble_full_rhs_borders(), for hexagonal geometries.
      */
     void assemble_full_rhs_bordershex (
       const Materials &materials,

@@ -77,7 +77,9 @@ template <int dim, int n_fe_degree>
       const AffineConstraints<double> &constraints);
 
     /**
-     *
+     * @brief Allocate and assemble the reduced transport operator, restricted to
+     *        the LUPOD points listed in @p points_per_block (one set of retained
+     *        degrees of freedom per block).
      */
     void reinit (
       const Materials &materials,
@@ -85,7 +87,9 @@ template <int dim, int n_fe_degree>
       const MatrixFreeType &matrixfree_type = non_diagonal);
 
     /**
-     *
+     * @brief Assemble the reduced transport operator, evaluating the cell
+     *        contributions only at the retained LUPOD @p points instead of over the
+     *        whole mesh. This is what makes the reduced-order cross products cheap.
      */
     void assemble_full_matrices (
       const Materials &materials,
@@ -135,7 +139,9 @@ template <int dim, int n_fe_degree>
 // -------------------------------------------------------------------------------------------------------//
 
 /**
+ * @brief Reduced fission operator, the LUPOD counterpart of FisionMatrix.
  *
+ * Only the rows belonging to the retained LUPOD points are formed.
  */
 template <int dim, int n_fe_degree>
   class FisionMatrixReduced

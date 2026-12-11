@@ -72,9 +72,18 @@ template <int dim, int n_fe_degree>
     NoiseDiffusion (ParameterHandler &prm,
       StaticDiffusion<dim, n_fe_degree> &static_problem,
       const bool verbose = false,
-      const bool silent = false);
+      const bool silent = false,
+      const bool run_solve = true);
 
     void run ();
+
+    // Solve A(freq) dphi = rhs at the frequency freq_hz with the configured
+    // solver, reassembling A there and releasing it afterwards
+    unsigned int solve_at (
+      const double freq_hz,
+      const PETScWrappers::MPI::BlockVector &rhs,
+      PETScWrappers::MPI::BlockVector &dphi,
+      const MatrixFreeType matrixfree_type = non_diagonal);
 
     // Parse input files
     void get_parameters_from_command_line ();
@@ -145,8 +154,9 @@ template <int dim, int n_fe_degree>
 
     // Solver Options
     double memory_consumption;
-    std::string renumbering;
     std::string pc_complex;
+    std::string pc_complex_block;
+    double tol_ksp_noise_block;
 
     double tol_ksp_noise;
 

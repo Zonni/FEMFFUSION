@@ -55,7 +55,12 @@
 using namespace dealii;
 
 /**
+ * @brief Reduced-order steady-state solver.
  *
+ * Projects the static eigenproblem onto a basis built from snapshots of full
+ * solutions (POD, or one of the LUPOD variants selected by LUPOD_Type), then
+ * solves the much smaller reduced problem. N_Test controls how many parameter
+ * points the reduced model is evaluated at.
  */
 template <int dim, int n_fe_degree>
   class ROMStatic
@@ -145,6 +150,14 @@ template <int dim, int n_fe_degree>
     Timer timer;
 
     std::vector<PETScWrappers::MPI::BlockVector> phi_fom, phi_rom;
+
+    // How far the reduced model lands from the full order one over the N_Test
+    // random cross section samples: the k-effective difference in pcm and the
+    // RMS flux difference in %. run() prints these; they are kept so that the
+    // test suite can assert on them, since reproducing the full order solve is
+    // the whole point of the reduced one.
+    double mean_delta_keff_pcm, max_delta_keff_pcm;
+    double mean_rms_phi_percent, max_rms_phi_percent;
 
     // Output
     bool out_flag;

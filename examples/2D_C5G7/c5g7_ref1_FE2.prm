@@ -25,7 +25,6 @@ set Geometry_Type       = Composed
 set Geometry_Filename   = examples/2D_C5G7/input.geom.xml
 
 # Filename where the triangulation is saved/loaded the output
-set Triangulation_Filename = examples/2D_C5G7/mesh_ref1.tri
 
 #
 # CROSS SECTIONS
@@ -51,4 +50,11 @@ set Output_Filename     = examples/2D_C5G7/output/c5g7_ref1_FE2.out
 #
 # Solver Type (power_it | slepc_2g | bifpam)
 set Solver_Type         = bifpam
+
+# Algebraic multigrid on the within-group solves. Those solves are ~90% of the
+# run time here, and the seven-group pin-level blocks are hard enough that
+# multigrid halves it: 30.4 s -> 15.0 s on this case. Use the default
+# (incomplete factorisation) for smoother two-group cores such as BIBLIS or
+# 3D IAEA, where multigrid setup is not amortised and costs about 1.9x.
+set Precond_Type        = gs-cgamg
 

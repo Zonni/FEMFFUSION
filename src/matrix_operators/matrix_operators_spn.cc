@@ -10,6 +10,7 @@
 #include <deal.II/grid/tria_description.h>
 
 #include <deal.II/fe/fe_q.h>
+#include <deal.II/fe/mapping_q.h>
 #include <deal.II/fe/fe_dgq.h>
 
 #include <deal.II/lac/full_matrix.h>
@@ -30,7 +31,8 @@
 using namespace dealii;
 
 /**
- *
+ * @brief Constructor: keep references to the DoFHandler and constraints; no
+ *        storage is allocated until reinit().
  */
 template <int dim, int n_fe_degree>
   TransportMatrixSPN<dim, n_fe_degree>::TransportMatrixSPN (const MPI_Comm &comm,
@@ -48,7 +50,8 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Allocate and assemble the SPN transport operator for this
+ * @p materials, SPN order @p spn and boundary configuration.
  */
 template <int dim, int n_fe_degree>
   void TransportMatrixSPN<dim, n_fe_degree>::reinit (const Materials &materials,
@@ -63,6 +66,15 @@ template <int dim, int n_fe_degree>
     n_moments = _n_moments;
     this->n_blocks = n_moments * n_groups;
     this->n_dofs_block = dof_handler.n_dofs();
+
+    // As in the noise SPN operator: in 1D, under deal.II 9.8 (not 9.7.1),
+    // asking MatrixFree for boundary-face data changes what the cell kernels
+    // return, and non_diagonal needs it for the Marshak coupling between
+    // moments. SP3 on test/1D_noise_SPN was 2.8 pcm off the assembled operator
+    // and its noise 0.342197 instead of 0.343260. 1D problems are small, so
+    // assemble every block there.
+    if (dim == 1 and this->matrixfree_type == non_diagonal)
+      this->matrixfree_type = full_allocated;
 
     if (this->matrixfree_type == non_diagonal)
     {
@@ -107,7 +119,8 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief non_diagonal setup: assemble only the diagonal (within group and
+ * moment) blocks, keep the coupling blocks matrix-free.
  */
 template <int dim, int n_fe_degree>
   void TransportMatrixSPN<dim, n_fe_degree>::reinit_non_diagonal (
@@ -157,9 +170,19 @@ template <int dim, int n_fe_degree>
     additional_data.tasks_parallel_scheme =
        dealii::MatrixFree<dim, double>::AdditionalData::none;
     additional_data.mapping_update_flags = (update_values | update_JxW_values);
+    // Face data only when a matrix-free block has a boundary term: the blocks
+    // coupling two moments of a group, so never at SP1. Asking for it in 1D
+    // changes what the cell kernels return under deal.II 9.8 (not 9.7.1), which
+    // moved SP1 3 pcm away from diffusion.
     // FIME Esto Rompe zero flux SP3
-    additional_data.mapping_update_flags_boundary_faces = (update_JxW_values);
-    MappingQ1<dim> mapping;
+    bool boundary = false;
+    if (n_moments > 1)
+      for (unsigned int bc = 0; bc < boundary_conditions.size(); bc++)
+        if (boundary_conditions[bc] > 1)
+          boundary = true;
+    if (boundary)
+      additional_data.mapping_update_flags_boundary_faces = (update_JxW_values);
+    MappingQ<dim> mapping(this->mapping_degree);
     matfree_data.reinit(mapping, dof_handler, constraints, QGauss<1>(n_fe_degree + 1),
       additional_data);
 
@@ -216,7 +239,7 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief full_matrixfree setup: keep every block matrix-free.
  */
 template <int dim, int n_fe_degree>
   void TransportMatrixSPN<dim, n_fe_degree>::reinit_full_matrixfree (
@@ -281,7 +304,7 @@ template <int dim, int n_fe_degree>
                                                              | update_JxW_values
                                                              | update_quadrature_points);
 
-    MappingQ1<dim> mapping;
+    MappingQ<dim> mapping(this->mapping_degree);
     matfree_data.reinit(mapping, dof_handler, constraints, QGauss<1>(n_fe_degree + 1),
       additional_data);
 
@@ -354,7 +377,8 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Map an (energy group, SPN moment) pair to its block index,
+ * n_moments * group + moment.
  */
 template <int dim, int n_fe_degree>
   unsigned int TransportMatrixSPN<dim, n_fe_degree>::gm_to_b (
@@ -365,7 +389,7 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Assemble only the diagonal blocks of the SPN operator.
  */
 template <int dim, int n_fe_degree>
   void TransportMatrixSPN<dim, n_fe_degree>::assemble_diagonal_matrices (
@@ -379,10 +403,10 @@ template <int dim, int n_fe_degree>
     QGauss<dim> quadrature_formula(n_fe_degree + 1);
     QGauss<dim - 1> face_quadrature_formula(n_fe_degree + 1);
 
-    FEValues<dim> fe_values(dof_handler.get_fe(), quadrature_formula,
+    FEValues<dim> fe_values(*this->mapping_for_assembly, dof_handler.get_fe(), quadrature_formula,
       update_values | update_gradients | update_quadrature_points
       | update_JxW_values);
-    FEFaceValues<dim> fe_face_values(dof_handler.get_fe(),
+    FEFaceValues<dim> fe_face_values(*this->mapping_for_assembly, dof_handler.get_fe(),
       face_quadrature_formula,
       update_values | update_JxW_values | update_quadrature_points);
 
@@ -485,7 +509,12 @@ template <int dim, int n_fe_degree>
   }
 
 /**
+ * @brief Assemble every block of the SPN operator as a PETSc sparse matrix.
  *
+ * The unknowns are the SPN angular moments of every energy group, so the block
+ * index runs over (group, moment) pairs as given by gm_to_b(); the blocks carry
+ * both the within-moment transport terms and the moment-to-moment coupling of
+ * the SPN system.
  */
 template <int dim, int n_fe_degree>
   void TransportMatrixSPN<dim, n_fe_degree>::assemble_full_matrices (
@@ -499,10 +528,10 @@ template <int dim, int n_fe_degree>
     QGauss<dim> quadrature_formula(n_fe_degree + 1);
     QGauss<dim - 1> face_quadrature_formula(n_fe_degree + 1);
 
-    FEValues<dim> fe_values(dof_handler.get_fe(), quadrature_formula,
+    FEValues<dim> fe_values(*this->mapping_for_assembly, dof_handler.get_fe(), quadrature_formula,
       update_values | update_gradients | update_quadrature_points
       | update_JxW_values);
-    FEFaceValues<dim> fe_face_values(dof_handler.get_fe(),
+    FEFaceValues<dim> fe_face_values(*this->mapping_for_assembly, dof_handler.get_fe(),
       face_quadrature_formula,
       update_values | update_JxW_values | update_quadrature_points);
 
@@ -637,7 +666,7 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Bytes held by this operator (see TransportMatrix::memory_consumption()).
  */
 template <int dim, int n_fe_degree>
   std::size_t TransportMatrixSPN<dim, n_fe_degree>::memory_consumption () const
@@ -730,7 +759,7 @@ template <int dim, int n_fe_degree>
          dealii::MatrixFree<dim, double>::AdditionalData::none;
       additional_data.mapping_update_flags = (update_values
                                               | update_JxW_values);
-      MappingQ1<dim> mapping;
+      MappingQ<dim> mapping(this->mapping_degree);
       matfree_data.reinit(mapping, dof_handler, constraints,
         QGauss<1>(n_fe_degree + 1), additional_data);
 
@@ -796,7 +825,7 @@ template <int dim, int n_fe_degree>
       dof_handler.get_fe().dofs_per_cell);
     QGauss<dim> quadrature_formula(n_fe_degree + 1);
 
-    FEValues<dim> fe_values(dof_handler.get_fe(), quadrature_formula,
+    FEValues<dim> fe_values(*this->mapping_for_assembly, dof_handler.get_fe(), quadrature_formula,
       update_values | update_quadrature_points | update_JxW_values);
 
     const unsigned int dofs_per_cell = dof_handler.get_fe().dofs_per_cell;
@@ -849,7 +878,8 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Map an (energy group, moment) pair to its block index,
+ *        n_moments * group + moment.
  */
 template <int dim, int n_fe_degree>
   unsigned int FisionMatrixSPN<dim, n_fe_degree>::gm_to_b (
@@ -860,7 +890,7 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Bytes held by this operator.
  */
 template <int dim, int n_fe_degree>
   std::size_t FisionMatrixSPN<dim, n_fe_degree>::memory_consumption () const

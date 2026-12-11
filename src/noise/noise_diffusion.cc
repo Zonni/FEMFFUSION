@@ -48,7 +48,8 @@ template <int dim, int n_fe_degree>
   NoiseDiffusion<dim, n_fe_degree>::NoiseDiffusion (ParameterHandler &prm,
     StaticDiffusion<dim, n_fe_degree> &static_problem,
     const bool verbose,
-    const bool /*silent*/)
+    const bool /*silent*/,
+    const bool run_solve)
   :
       comm(static_problem.comm),
       verbose_cout(static_problem.verbose_cout),
@@ -86,6 +87,8 @@ template <int dim, int n_fe_degree>
     out_flag = static_problem.out_flag;
     tol_ksp_noise = prm.get_double("KSP_Noise_Tolerance");
     pc_complex = prm.get("PC_Noise");
+    pc_complex_block = prm.get("PC_Noise_Block");
+    tol_ksp_noise_block = prm.get_double("KSP_Noise_Block_Tolerance");
 
     // ---------------------------------------------------------------------------------
     // Make reactor critical
@@ -122,33 +125,8 @@ template <int dim, int n_fe_degree>
       prm_dyn.parse_input(dyn_file); // @suppress("Ambiguous problem")
       const double freq = prm_dyn.get_double("Frequency");
       AssertRelease(freq > 0.0, "frequency must be >0");
-      double _beta, _lambda;
-
       if (materials.get_n_precursors() == 0)
-      {
-        _beta = prm_dyn.get_double("Beta_eff");
-        AssertRelease(_beta >= 0.0, "beta must be >0");
-        _lambda = prm_dyn.get_double("Lambda_eff");
-        AssertRelease(_lambda > 0.0, "lambda must be >0");
-
-        materials.set_n_precursors(1);
-        materials.set_beta_prec(0, _beta);
-        materials.set_lambda_prec(0, _lambda);
-        materials.set_default_spectra();
-
-        // Neutron Velocities
-        std::vector<double> velocities;
-        parse_vector(prm_dyn.get("Neutron_Velocities"), velocities,
-          n_groups);
-        AssertRelease(velocities.size() == n_groups,
-          "Not correct number of Neutron_Velocities entries");
-        for (unsigned int g = 0; g < n_groups; g++)
-        {
-          AssertRelease(velocities[g] > 0.0,
-            "Each Velocity must be greater than 0");
-          materials.set_velocity(g, velocities[g]);
-        }
-      }
+        set_kinetics_from_dyn(prm_dyn, materials, n_groups);
 
       pert.set_frequency(freq);
 
@@ -188,7 +166,8 @@ template <int dim, int n_fe_degree>
     // Get changes in the parameters through the command line
     get_parameters_from_command_line();
 
-    this->run();
+    if (run_solve)
+      this->run();
   }
 
 /**
@@ -207,6 +186,7 @@ template <int dim, int n_fe_degree>
 
     // Reals
     get_double_from_options("-tol_ksp_noise", tol_ksp_noise);
+    get_double_from_options("-tol_ksp_block", tol_ksp_noise_block);
     double freq = 0.0;
     get_double_from_options("-frequency", freq);
     if (freq > 1e-10)
@@ -215,6 +195,7 @@ template <int dim, int n_fe_degree>
     // String
     get_string_from_options("-dtc_file", detectors_file);
     get_string_from_options("-pc_complex", pc_complex);
+    get_string_from_options("-pc_block", pc_complex_block);
     //get_string_from_options("-refinement_model", refinement_model);
     // lower_case(refinement_model);
   }
@@ -279,6 +260,7 @@ template <int dim, int n_fe_degree>
     verbose_cout << " B.vmult ..." << std::flush;
     B.vmult(system_rhs, phi_crit);
     verbose_cout << "  Done!" << std::endl;
+    B.clear();
   }
 
 /**
@@ -333,10 +315,19 @@ template <int dim, int n_fe_degree>
       show_ksp_convergence);
     complex_solver.tol_ksp = tol_ksp_noise;
     complex_solver.pc_complex = pc_complex;
+    complex_solver.pc_oneblock = pc_complex_block;
+    complex_solver.tol_ksp_oneblock = tol_ksp_noise_block;
 
     double alpha = 0.0;
     get_double_from_options("-alpha", alpha);
     complex_solver.alpha = alpha;
+    if (complex_solver.use_fallback_pc_for_one_group())
+      cout << "      PC_Noise = " << pc_complex
+           << " cannot precondition a one-group noise problem, whose real"
+              " diagonal block is the critical operator and so is singular."
+              " Using " << complex_solver.pc_complex << " instead."
+           << std::endl;
+
     cout << "      Complex preconditioner: " << complex_solver.pc_complex << std::endl;
 
     complex_solver.solve(system_rhs, delta_phi);
@@ -345,7 +336,7 @@ template <int dim, int n_fe_degree>
     for (unsigned int b = 0; b < n_blocks; b++)
       constraints.distribute(delta_phi.block(b));
 
-    cout << "   Complex system solved. It took " << timer_solve.cpu_time()
+    cout << "   Complex system solved. It took " << timer_solve.wall_time()
     << " s and "
     << complex_solver.n_ksp_iterations << " iterations to solve the linear system."
     << std::endl;
@@ -353,8 +344,45 @@ template <int dim, int n_fe_degree>
     cout << "      system_rhs norm: " << system_rhs.l2_norm() << " " << std::endl;
     cout << "      delta_phi norm: " << delta_phi.l2_norm() << std::endl;
 
+    complex_solver.append_log_file(out_file);
+
     A.clear();
 
+  }
+
+/**
+ * @brief Solve A(freq_hz) dphi = rhs. The operator is assembled at that
+ * frequency and freed again, and the solver is built afresh because its
+ * preconditioner holds on to the blocks of A. Returns the outer iterations.
+ */
+template <int dim, int n_fe_degree>
+  unsigned int NoiseDiffusion<dim, n_fe_degree>::solve_at (
+    const double freq_hz,
+    const PETScWrappers::MPI::BlockVector &rhs,
+    PETScWrappers::MPI::BlockVector &dphi,
+    const MatrixFreeType matrixfree_type)
+  {
+    pert.set_frequency(freq_hz);
+    A.reinit(materials, pert, boundary_conditions, albedo_factors, matrixfree_type);
+
+    Timer timer_solve;
+    timer_solve.start();
+    ComplexSolver<dim, n_fe_degree> complex_solver(A, timer_solve, materials, pert,
+      false);
+    complex_solver.tol_ksp = tol_ksp_noise;
+    complex_solver.pc_complex = pc_complex;
+    complex_solver.pc_oneblock = pc_complex_block;
+    complex_solver.tol_ksp_oneblock = tol_ksp_noise_block;
+    complex_solver.use_fallback_pc_for_one_group();
+
+    // Some preconditioners reorder the right hand side in place
+    PETScWrappers::MPI::BlockVector rhs_copy(rhs);
+    dphi.reinit(n_blocks, comm, n_dofs, n_dofs);
+    complex_solver.solve(rhs_copy, dphi);
+    const unsigned int n_its = complex_solver.n_ksp_iterations;
+
+    A.clear();
+    return n_its;
   }
 
 /**
@@ -692,14 +720,14 @@ template <int dim, int n_fe_degree>
 
     cout << "      Number of DoFs per block: " << n_dofs << std::endl;
     cout << "      Number of Total DoFs: " << n_dofs * n_blocks << std::endl;
-    cout << "   Matrices assembled. " << " Time = " << timer.cpu_time() << " s."
+    cout << "   Matrices assembled. " << " Time = " << timer.wall_time() << " s."
          << std::endl;
 
     verbose_cout << "  solve... " << std::flush;
     solve();
     verbose_cout << "  Done! " << std::endl;
 
-    cout << "   Complex system solved. " << " Time = " << timer.cpu_time()
+    cout << "   Complex system solved. " << " Time = " << timer.wall_time()
          << " s."
          << std::endl;
     PetscMemoryGetMaximumUsage(&memory);

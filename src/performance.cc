@@ -315,19 +315,8 @@ int run_performance_matmult ()
   return 0;
 }
 
-int run_performance_solvers ()
-{
-
-  ConditionalOStream cout(std::cout,
-    Utilities::MPI::this_mpi_process(MPI_COMM_WORLD) == 0);
-
-  cout << "PERFORMANCE OF SOLVERS NOT IMPLEMENTED" << std::endl;
-
-  return 0;
-}
-
 /**
- *
+ * @brief
  */
 template <int fe_degree>
   double test_mf_performance_2D (
@@ -360,7 +349,7 @@ template <int fe_degree>
       problem.T.vmult(block_row, block_col, dst, src);
     }
 
-    double time = timer.cpu_time();
+    double time = timer.wall_time();
 
     problem.F.clear();
     problem.T.clear();
@@ -369,7 +358,9 @@ template <int fe_degree>
   }
 
 /**
- *
+ * @brief Cross-check the matrix-free product of block (block_row, block_col)
+ * against the assembled one for the given 2D @p input_file, and return
+ * the resulting error norm.
  */
 template <int fe_degree>
   double valid_mf_2D (
@@ -406,7 +397,7 @@ template <int fe_degree>
   }
 
 /**
- *
+ * @brief
  */
 template <int fe_degree>
   double test_mf_performance_3D (
@@ -437,7 +428,7 @@ template <int fe_degree>
     {
       problem.T.vmult(block_row, block_col, dst, src);
     }
-    double time = timer.cpu_time();
+    double time = timer.wall_time();
     problem.F.clear();
     problem.T.clear();
 

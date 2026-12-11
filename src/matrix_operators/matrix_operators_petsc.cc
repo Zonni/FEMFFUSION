@@ -7,6 +7,7 @@
 #include <deal.II/dofs/dof_iterator_selector.h>
 
 #include <deal.II/fe/fe_q.h>
+#include <deal.II/fe/mapping_q.h>
 #include <deal.II/fe/fe_dgq.h>
 
 #include <deal.II/lac/full_matrix.h>
@@ -36,7 +37,8 @@
 using namespace dealii;
 
 /**
- *
+ * @brief Constructor: keep references to the DoFHandler and constraints; no
+ *        storage is allocated until reinit().
  */
 template <int dim, int n_fe_degree>
   TransportMatrix<dim, n_fe_degree>::TransportMatrix (
@@ -51,7 +53,10 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Allocate and assemble the transport (L) operator for this @p materials
+ * and boundary configuration, in whichever MatrixFreeType was selected.
+ * Dispatches to assemble_full_matrices(), reinit_non_diagonal() or
+ * reinit_full_matrixfree().
  */
 template <int dim, int n_fe_degree>
   void TransportMatrix<dim, n_fe_degree>::reinit (
@@ -110,7 +115,9 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief non_diagonal setup: assemble only the diagonal (within-group) blocks
+ * as sparse matrices and keep the off-diagonal scattering blocks as
+ * matrix-free mass operators.
  */
 template <int dim, int n_fe_degree>
   void TransportMatrix<dim, n_fe_degree>::reinit_non_diagonal (
@@ -143,7 +150,7 @@ template <int dim, int n_fe_degree>
     additional_data.tasks_parallel_scheme =
         dealii::MatrixFree<dim, double>::AdditionalData::none;
     additional_data.mapping_update_flags = (update_values | update_JxW_values);
-    MappingQ1<dim> mapping;
+    MappingQ<dim> mapping(this->mapping_degree);
     matfree_data.reinit(mapping, dof_handler, constraints, QGauss<1>(n_fe_degree + 1),
       additional_data);
 
@@ -190,7 +197,8 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief full_matrixfree setup: build the deal.II MatrixFree data and keep
+ * every block, diagonal included, as a matrix-free operator.
  */
 template <int dim, int n_fe_degree>
   void TransportMatrix<dim, n_fe_degree>::reinit_full_matrixfree (
@@ -260,7 +268,7 @@ template <int dim, int n_fe_degree>
                                                              | update_JxW_values
                                                              | update_quadrature_points);
 
-    MappingQ1<dim> mapping;
+    MappingQ<dim> mapping(this->mapping_degree);
     matfree_data.reinit(mapping, dof_handler, constraints, QGauss<1>(n_fe_degree + 1),
       additional_data);
 
@@ -293,7 +301,8 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Assemble only the diagonal (within-group) blocks as sparse matrices,
+ * leaving the off-diagonal scattering to the matrix-free path.
  */
 template <int dim, int n_fe_degree>
   void TransportMatrix<dim, n_fe_degree>::assemble_diagonal_matrices (
@@ -301,17 +310,16 @@ template <int dim, int n_fe_degree>
     const std::vector<unsigned int> &boundary_conditions,
     const std::vector<double> &albedo_factors)
   {
-    double val, grad;
     double D, sigma_r;
     double factor = 0.0;
     QGauss<dim> quadrature_formula(n_fe_degree + 1);
     QGauss<dim - 1> face_quadrature_formula(n_fe_degree + 1);
 
-    FEValues<dim> fe_values(dof_handler.get_fe(),
+    FEValues<dim> fe_values(*this->mapping_for_assembly, dof_handler.get_fe(),
       quadrature_formula,
       update_values | update_gradients | update_quadrature_points
       | update_JxW_values);
-    FEFaceValues<dim> fe_face_values(dof_handler.get_fe(),
+    FEFaceValues<dim> fe_face_values(*this->mapping_for_assembly, dof_handler.get_fe(),
       face_quadrature_formula,
       update_values | update_JxW_values | update_quadrature_points);
 
@@ -325,8 +333,6 @@ template <int dim, int n_fe_degree>
     FullMatrix<double> cell_L(dofs_per_cell, dofs_per_cell);
     std::vector<FullMatrix<double> > bound(materials.get_n_groups(),
       FullMatrix<double>(dofs_per_cell, dofs_per_cell));
-    for (unsigned int g = 0; g < materials.get_n_groups(); ++g)
-      bound[g] = FullMatrix<double>(dofs_per_cell, dofs_per_cell);
 
     std::vector<bool> is_done(materials.n_total_assemblies, false);
 
@@ -344,37 +350,33 @@ template <int dim, int n_fe_degree>
         for (unsigned int g = 0; g < materials.get_n_groups(); ++g)
           bound[g] = 0;
 
-        //
-        for (unsigned int i = 0; i < dofs_per_cell; ++i)
-          for (unsigned int j = 0; j < dofs_per_cell; ++j)
-            for (unsigned int qp = 0; qp < n_q_points; ++qp)
+        for (unsigned int qp = 0; qp < n_q_points; ++qp)
+        {
+          const double JxW_qp = fe_values.JxW(qp);
+          for (unsigned int i = 0; i < dofs_per_cell; ++i)
+          {
+            const double phi_i = fe_values.shape_value(i, qp);
+            const auto grad_i = fe_values.shape_grad(i, qp);
+            for (unsigned int j = 0; j < dofs_per_cell; ++j)
             {
-              val = fe_values.shape_value(i, qp)
-                    * fe_values.shape_value(j, qp)
-                    * fe_values.JxW(qp);
-
-              cell_val(i, j) += val;
-
-              grad = fe_values.shape_grad(i, qp)
-                     * fe_values.shape_grad(j, qp)
-                     * fe_values.JxW(qp);
-
-              cell_grad(i, j) += grad;
+              cell_val(i, j) += phi_i * fe_values.shape_value(j, qp) * JxW_qp;
+              cell_grad(i, j) += grad_i * fe_values.shape_grad(j, qp) * JxW_qp;
             }
+          }
+        }
 
         // Take care of albedo Boundary Conditions: Boundary integral
         for (unsigned int f = 0; f < GeometryInfo<dim>::faces_per_cell; ++f)
           if (cell->face(f)->at_boundary())
           {
-            for (unsigned int g = 0; g < materials.get_n_groups(); ++g)
+            types::boundary_id boundary_id = cell->face(f)->boundary_id();
+            AssertIndexRange(boundary_id, boundary_conditions.size());
+
+            if (boundary_conditions[boundary_id] > 1)
             {
-
-              types::boundary_id boundary_id = cell->face(f)->boundary_id();
-              AssertIndexRange(boundary_id, boundary_conditions.size());
-
-              if (boundary_conditions[boundary_id] > 1)
+              fe_face_values.reinit(cell, f);
+              for (unsigned int g = 0; g < materials.get_n_groups(); ++g)
               {
-                fe_face_values.reinit(cell, f);
                 switch (boundary_conditions[boundary_id])
                 {
                   case 2: // Vacuum BC
@@ -388,14 +390,15 @@ template <int dim, int n_fe_degree>
                 }
 
                 for (unsigned int qp = 0; qp < n_face_q_points; ++qp)
+                {
+                  const double fJxW_qp = fe_face_values.JxW(qp) * factor;
                   for (unsigned int i = 0; i < dofs_per_cell; ++i)
+                  {
+                    const double phi_i = fe_face_values.shape_value(i, qp);
                     for (unsigned int j = 0; j < dofs_per_cell; ++j)
-                    {
-                      val = fe_face_values.shape_value(i, qp)
-                            * fe_face_values.shape_value(j, qp)
-                            * fe_face_values.JxW(qp);
-                      bound[g](i, j) += factor * val;
-                    }
+                      bound[g](i, j) += phi_i * fe_face_values.shape_value(j, qp) * fJxW_qp;
+                  }
+                }
               }
             }
           }
@@ -420,7 +423,10 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief full_allocated setup: assemble every block as a PETSc sparse matrix.
+ * Diagonal blocks get D*grad(phi_i).grad(phi_j) + sigma_r*phi_i*phi_j
+ * plus the albedo/vacuum boundary term; off-diagonal block (gi, gj)
+ * gets -sigma_s(gj -> gi).
  */
 template <int dim, int n_fe_degree>
   void TransportMatrix<dim, n_fe_degree>::assemble_full_matrices (
@@ -428,17 +434,16 @@ template <int dim, int n_fe_degree>
     const std::vector<unsigned int> &boundary_conditions,
     const std::vector<double> &albedo_factors)
   {
-    double val, grad;
     double D, sigma_r, sigma_s;
     double factor = 0;
     QGauss<dim> quadrature_formula(n_fe_degree + 1);
     QGauss<dim - 1> face_quadrature_formula(n_fe_degree + 1);
 
-    FEValues<dim> fe_values(dof_handler.get_fe(),
+    FEValues<dim> fe_values(*this->mapping_for_assembly, dof_handler.get_fe(),
       quadrature_formula,
       update_values | update_gradients | update_quadrature_points
       | update_JxW_values);
-    FEFaceValues<dim> fe_face_values(dof_handler.get_fe(),
+    FEFaceValues<dim> fe_face_values(*this->mapping_for_assembly, dof_handler.get_fe(),
       face_quadrature_formula,
       update_values | update_JxW_values | update_quadrature_points);
 
@@ -449,9 +454,8 @@ template <int dim, int n_fe_degree>
     FullMatrix<double> cell_val(dofs_per_cell, dofs_per_cell);
     FullMatrix<double> cell_grad(dofs_per_cell, dofs_per_cell);
     FullMatrix<double> cell_L(dofs_per_cell, dofs_per_cell);
-    std::vector<FullMatrix<double> > bound(materials.get_n_groups());
-    for (unsigned int g = 0; g < materials.get_n_groups(); ++g)
-      bound[g] = FullMatrix<double>(dofs_per_cell, dofs_per_cell);
+    std::vector<FullMatrix<double> > bound(materials.get_n_groups(),
+      FullMatrix<double>(dofs_per_cell, dofs_per_cell));
 
     std::vector<types::global_dof_index> local_dof_indices(dofs_per_cell);
 
@@ -469,35 +473,32 @@ template <int dim, int n_fe_degree>
         for (unsigned int g = 0; g < materials.get_n_groups(); ++g)
           bound[g] = 0;
 
-        //
-        for (unsigned int i = 0; i < dofs_per_cell; ++i)
-          for (unsigned int j = 0; j < dofs_per_cell; ++j)
-            for (unsigned int qp = 0; qp < n_q_points; ++qp)
+        for (unsigned int qp = 0; qp < n_q_points; ++qp)
+        {
+          const double JxW_qp = fe_values.JxW(qp);
+          for (unsigned int i = 0; i < dofs_per_cell; ++i)
+          {
+            const double phi_i = fe_values.shape_value(i, qp);
+            const auto grad_i = fe_values.shape_grad(i, qp);
+            for (unsigned int j = 0; j < dofs_per_cell; ++j)
             {
-              val = fe_values.shape_value(i, qp)
-                    * fe_values.shape_value(j, qp)
-                    * fe_values.JxW(qp);
-
-              cell_val(i, j) += val;
-
-              grad = fe_values.shape_grad(i, qp)
-                     * fe_values.shape_grad(j, qp)
-                     * fe_values.JxW(qp);
-
-              cell_grad(i, j) += grad;
+              cell_val(i, j) += phi_i * fe_values.shape_value(j, qp) * JxW_qp;
+              cell_grad(i, j) += grad_i * fe_values.shape_grad(j, qp) * JxW_qp;
             }
+          }
+        }
 
         // Take care of albedo Boundary Conditions: Boundary integral
         for (unsigned int f = 0; f < GeometryInfo<dim>::faces_per_cell; ++f)
           if (cell->face(f)->at_boundary())
           {
-            for (unsigned int g = 0; g < materials.get_n_groups(); ++g)
+            types::boundary_id boundary_id = cell->face(f)->boundary_id();
+            AssertIndexRange(boundary_id, boundary_conditions.size());
+            if (boundary_conditions[boundary_id] > 1)
             {
-              types::boundary_id boundary_id = cell->face(f)->boundary_id();
-              AssertIndexRange(boundary_id, boundary_conditions.size());
-              if (boundary_conditions[boundary_id] > 1)
+              fe_face_values.reinit(cell, f);
+              for (unsigned int g = 0; g < materials.get_n_groups(); ++g)
               {
-                fe_face_values.reinit(cell, f);
                 switch (boundary_conditions[boundary_id])
                 {
                   case 2: // Vacuum BC
@@ -511,14 +512,15 @@ template <int dim, int n_fe_degree>
                 }
 
                 for (unsigned int qp = 0; qp < n_face_q_points; ++qp)
+                {
+                  const double fJxW_qp = fe_face_values.JxW(qp) * factor;
                   for (unsigned int i = 0; i < dofs_per_cell; ++i)
+                  {
+                    const double phi_i = fe_face_values.shape_value(i, qp);
                     for (unsigned int j = 0; j < dofs_per_cell; ++j)
-                    {
-                      val = fe_face_values.shape_value(i, qp)
-                            * fe_face_values.shape_value(j, qp)
-                            * fe_face_values.JxW(qp);
-                      bound[g](i, j) += factor * val;
-                    }
+                      bound[g](i, j) += phi_i * fe_face_values.shape_value(j, qp) * fJxW_qp;
+                  }
+                }
               }
             }
           }
@@ -556,7 +558,8 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Bytes held by this operator: the sparsity pattern, the allocated
+ * blocks and the matrix-free data, depending on the MatrixFreeType.
  */
 template <int dim, int n_fe_degree>
   std::size_t TransportMatrix<dim, n_fe_degree>::memory_consumption () const
@@ -586,7 +589,7 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Free the allocated blocks and matrix-free operators of this operator.
  */
 template <int dim, int n_fe_degree>
   void TransportMatrix<dim, n_fe_degree>::clear ()
@@ -643,7 +646,8 @@ template <int dim, int n_fe_degree>
 //  }
 
 /**
- *
+ * @brief Constructor: keep references to the DoFHandler and constraints; no
+ *        storage is allocated until reinit().
  */
 template <int dim, int n_fe_degree>
   LeackageMatrix<dim, n_fe_degree>::LeackageMatrix (
@@ -658,7 +662,8 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Allocate and assemble the leakage operator for this @p materials and
+ * boundary configuration.
  */
 template <int dim, int n_fe_degree>
   void LeackageMatrix<dim, n_fe_degree>::reinit (
@@ -714,7 +719,7 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief full_matrixfree setup for the leakage operator.
  */
 template <int dim, int n_fe_degree>
   void LeackageMatrix<dim, n_fe_degree>::reinit_full_matrixfree (
@@ -780,7 +785,7 @@ template <int dim, int n_fe_degree>
                                                              | update_JxW_values
                                                              | update_quadrature_points);
 
-    MappingQ1<dim> mapping;
+    MappingQ<dim> mapping(this->mapping_degree);
     matfree_data.reinit(mapping, dof_handler, constraints, QGauss<1>(n_fe_degree + 1),
       additional_data);
 
@@ -811,7 +816,10 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Assemble the diagonal blocks D*grad(phi_i).grad(phi_j)
+ * + sigma_r*phi_i*phi_j plus the boundary term. Unlike TransportMatrix
+ * this operator is block-diagonal: the group-to-group scattering is
+ * carried by GammaMatrix on the right-hand side instead.
  */
 template <int dim, int n_fe_degree>
   void LeackageMatrix<dim, n_fe_degree>::assemble_full_matrices (
@@ -819,17 +827,16 @@ template <int dim, int n_fe_degree>
     const std::vector<unsigned int> &boundary_conditions,
     const std::vector<double> &albedo_factors)
   {
-    double val, grad;
     double D, sigma_r;
     double factor = 0;
     QGauss<dim> quadrature_formula(n_fe_degree + 1);
     QGauss<dim - 1> face_quadrature_formula(n_fe_degree + 1);
 
-    FEValues<dim> fe_values(dof_handler.get_fe(),
+    FEValues<dim> fe_values(*this->mapping_for_assembly, dof_handler.get_fe(),
       quadrature_formula,
       update_values | update_gradients | update_quadrature_points
       | update_JxW_values);
-    FEFaceValues<dim> fe_face_values(dof_handler.get_fe(),
+    FEFaceValues<dim> fe_face_values(*this->mapping_for_assembly, dof_handler.get_fe(),
       face_quadrature_formula,
       update_values | update_JxW_values | update_quadrature_points);
 
@@ -840,9 +847,8 @@ template <int dim, int n_fe_degree>
     FullMatrix<double> cell_val(dofs_per_cell, dofs_per_cell);
     FullMatrix<double> cell_grad(dofs_per_cell, dofs_per_cell);
     FullMatrix<double> cell_L(dofs_per_cell, dofs_per_cell);
-    std::vector<FullMatrix<double> > bound(materials.get_n_groups());
-    for (unsigned int g = 0; g < materials.get_n_groups(); ++g)
-      bound[g] = FullMatrix<double>(dofs_per_cell, dofs_per_cell);
+    std::vector<FullMatrix<double> > bound(materials.get_n_groups(),
+      FullMatrix<double>(dofs_per_cell, dofs_per_cell));
 
     std::vector<types::global_dof_index> local_dof_indices(dofs_per_cell);
 
@@ -860,36 +866,33 @@ template <int dim, int n_fe_degree>
         for (unsigned int g = 0; g < materials.get_n_groups(); ++g)
           bound[g] = 0;
 
-        //
-        for (unsigned int i = 0; i < dofs_per_cell; ++i)
-          for (unsigned int j = 0; j < dofs_per_cell; ++j)
-            for (unsigned int qp = 0; qp < n_q_points; ++qp)
+        for (unsigned int qp = 0; qp < n_q_points; ++qp)
+        {
+          const double JxW_qp = fe_values.JxW(qp);
+          for (unsigned int i = 0; i < dofs_per_cell; ++i)
+          {
+            const double phi_i = fe_values.shape_value(i, qp);
+            const auto grad_i = fe_values.shape_grad(i, qp);
+            for (unsigned int j = 0; j < dofs_per_cell; ++j)
             {
-              val = fe_values.shape_value(i, qp)
-                    * fe_values.shape_value(j, qp)
-                    * fe_values.JxW(qp);
-
-              cell_val(i, j) += val;
-
-              grad = fe_values.shape_grad(i, qp)
-                     * fe_values.shape_grad(j, qp)
-                     * fe_values.JxW(qp);
-
-              cell_grad(i, j) += grad;
+              cell_val(i, j) += phi_i * fe_values.shape_value(j, qp) * JxW_qp;
+              cell_grad(i, j) += grad_i * fe_values.shape_grad(j, qp) * JxW_qp;
             }
+          }
+        }
 
         // Take care of albedo Boundary Conditions: Boundary integral
         for (unsigned int f = 0; f < GeometryInfo<dim>::faces_per_cell; ++f)
           if (cell->face(f)->at_boundary())
           {
-            for (unsigned int g = 0; g < materials.get_n_groups(); ++g)
-            {
-              types::boundary_id boundary_id = cell->face(f)->boundary_id();
-              AssertIndexRange(boundary_id, boundary_conditions.size());
+            types::boundary_id boundary_id = cell->face(f)->boundary_id();
+            AssertIndexRange(boundary_id, boundary_conditions.size());
 
-              if (boundary_conditions[boundary_id] > 1)
+            if (boundary_conditions[boundary_id] > 1)
+            {
+              fe_face_values.reinit(cell, f);
+              for (unsigned int g = 0; g < materials.get_n_groups(); ++g)
               {
-                fe_face_values.reinit(cell, f);
                 switch (boundary_conditions[boundary_id])
                 {
                   case 2: // Vacuum BC
@@ -903,14 +906,15 @@ template <int dim, int n_fe_degree>
                 }
 
                 for (unsigned int qp = 0; qp < n_face_q_points; ++qp)
+                {
+                  const double fJxW_qp = fe_face_values.JxW(qp) * factor;
                   for (unsigned int i = 0; i < dofs_per_cell; ++i)
+                  {
+                    const double phi_i = fe_face_values.shape_value(i, qp);
                     for (unsigned int j = 0; j < dofs_per_cell; ++j)
-                    {
-                      val = fe_face_values.shape_value(i, qp)
-                            * fe_face_values.shape_value(j, qp)
-                            * fe_face_values.JxW(qp);
-                      bound[g](i, j) += factor * val;
-                    }
+                      bound[g](i, j) += phi_i * fe_face_values.shape_value(j, qp) * fJxW_qp;
+                  }
+                }
               }
             }
           }
@@ -936,7 +940,7 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Bytes held by this operator (see TransportMatrix::memory_consumption()).
  */
 template <int dim, int n_fe_degree>
   std::size_t LeackageMatrix<dim, n_fe_degree>::memory_consumption () const
@@ -966,7 +970,7 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Free the allocated blocks and matrix-free operators of this operator.
  */
 template <int dim, int n_fe_degree>
   void LeackageMatrix<dim, n_fe_degree>::clear ()
@@ -981,7 +985,8 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Constructor: keep references to the DoFHandler and constraints; no
+ *        storage is allocated until reinit().
  */
 template <int dim, int n_fe_degree>
   AlphaMatrix<dim, n_fe_degree>::AlphaMatrix (
@@ -996,7 +1001,8 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Allocate and assemble the alpha-mode operator for this @p materials
+ * and boundary configuration.
  */
 template <int dim, int n_fe_degree>
   void AlphaMatrix<dim, n_fe_degree>::reinit (
@@ -1055,7 +1061,7 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief non_diagonal setup for the alpha-mode operator.
  */
 template <int dim, int n_fe_degree>
   void AlphaMatrix<dim, n_fe_degree>::reinit_non_diagonal (
@@ -1089,7 +1095,7 @@ template <int dim, int n_fe_degree>
     additional_data.tasks_parallel_scheme =
         dealii::MatrixFree<dim, double>::AdditionalData::none;
     additional_data.mapping_update_flags = (update_values | update_JxW_values);
-    MappingQ1<dim> mapping;
+    MappingQ<dim> mapping(this->mapping_degree);
     matfree_data.reinit(mapping, dof_handler, constraints, QGauss<1>(n_fe_degree + 1),
       additional_data);
 
@@ -1136,7 +1142,7 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief full_matrixfree setup for the alpha-mode operator.
  */
 template <int dim, int n_fe_degree>
   void AlphaMatrix<dim, n_fe_degree>::reinit_full_matrixfree (
@@ -1203,7 +1209,7 @@ template <int dim, int n_fe_degree>
                                                              | update_JxW_values
                                                              | update_quadrature_points);
 
-    MappingQ1<dim> mapping;
+    MappingQ<dim> mapping(this->mapping_degree);
     matfree_data.reinit(mapping, dof_handler, constraints, QGauss<1>(n_fe_degree + 1),
       additional_data);
 
@@ -1234,7 +1240,7 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Assemble only the diagonal blocks of the alpha-mode operator.
  */
 template <int dim, int n_fe_degree>
   void AlphaMatrix<dim, n_fe_degree>::assemble_diagonal_matrices (
@@ -1242,17 +1248,16 @@ template <int dim, int n_fe_degree>
     const std::vector<unsigned int> &boundary_conditions,
     const std::vector<double> &albedo_factors)
   {
-    double val, grad;
     double D, sigma_r, nu_sigma_f, coeff_val;
     double factor = 0.0;
     QGauss<dim> quadrature_formula(n_fe_degree + 1);
     QGauss<dim - 1> face_quadrature_formula(n_fe_degree + 1);
 
-    FEValues<dim> fe_values(dof_handler.get_fe(),
+    FEValues<dim> fe_values(*this->mapping_for_assembly, dof_handler.get_fe(),
       quadrature_formula,
       update_values | update_gradients | update_quadrature_points
       | update_JxW_values);
-    FEFaceValues<dim> fe_face_values(dof_handler.get_fe(),
+    FEFaceValues<dim> fe_face_values(*this->mapping_for_assembly, dof_handler.get_fe(),
       face_quadrature_formula,
       update_values | update_JxW_values | update_quadrature_points);
 
@@ -1266,8 +1271,6 @@ template <int dim, int n_fe_degree>
     FullMatrix<double> cell_L(dofs_per_cell, dofs_per_cell);
     std::vector<FullMatrix<double> > bound(materials.get_n_groups(),
       FullMatrix<double>(dofs_per_cell, dofs_per_cell));
-    for (unsigned int g = 0; g < materials.get_n_groups(); ++g)
-      bound[g] = FullMatrix<double>(dofs_per_cell, dofs_per_cell);
 
     typename DoFHandler<dim>::active_cell_iterator cell = dof_handler.begin_active(),
         endc = dof_handler.end();
@@ -1283,37 +1286,33 @@ template <int dim, int n_fe_degree>
         for (unsigned int g = 0; g < materials.get_n_groups(); ++g)
           bound[g] = 0;
 
-        //
-        for (unsigned int i = 0; i < dofs_per_cell; ++i)
-          for (unsigned int j = 0; j < dofs_per_cell; ++j)
-            for (unsigned int qp = 0; qp < n_q_points; ++qp)
+        for (unsigned int qp = 0; qp < n_q_points; ++qp)
+        {
+          const double JxW_qp = fe_values.JxW(qp);
+          for (unsigned int i = 0; i < dofs_per_cell; ++i)
+          {
+            const double phi_i = fe_values.shape_value(i, qp);
+            const auto grad_i = fe_values.shape_grad(i, qp);
+            for (unsigned int j = 0; j < dofs_per_cell; ++j)
             {
-              val = fe_values.shape_value(i, qp)
-                    * fe_values.shape_value(j, qp)
-                    * fe_values.JxW(qp);
-
-              cell_val(i, j) += val;
-
-              grad = fe_values.shape_grad(i, qp)
-                     * fe_values.shape_grad(j, qp)
-                     * fe_values.JxW(qp);
-
-              cell_grad(i, j) += grad;
+              cell_val(i, j) += phi_i * fe_values.shape_value(j, qp) * JxW_qp;
+              cell_grad(i, j) += grad_i * fe_values.shape_grad(j, qp) * JxW_qp;
             }
+          }
+        }
 
         // Take care of albedo Boundary Conditions: Boundary integral
         for (unsigned int f = 0; f < GeometryInfo<dim>::faces_per_cell; ++f)
           if (cell->face(f)->at_boundary())
           {
-            for (unsigned int g = 0; g < materials.get_n_groups(); ++g)
+            types::boundary_id boundary_id = cell->face(f)->boundary_id();
+            AssertIndexRange(boundary_id, boundary_conditions.size());
+
+            if (boundary_conditions[boundary_id] > 1)
             {
-
-              types::boundary_id boundary_id = cell->face(f)->boundary_id();
-              AssertIndexRange(boundary_id, boundary_conditions.size());
-
-              if (boundary_conditions[boundary_id] > 1)
+              fe_face_values.reinit(cell, f);
+              for (unsigned int g = 0; g < materials.get_n_groups(); ++g)
               {
-                fe_face_values.reinit(cell, f);
                 switch (boundary_conditions[boundary_id])
                 {
                   case 2: // Vacuum BC
@@ -1327,14 +1326,15 @@ template <int dim, int n_fe_degree>
                 }
 
                 for (unsigned int qp = 0; qp < n_face_q_points; ++qp)
+                {
+                  const double fJxW_qp = fe_face_values.JxW(qp) * factor;
                   for (unsigned int i = 0; i < dofs_per_cell; ++i)
+                  {
+                    const double phi_i = fe_face_values.shape_value(i, qp);
                     for (unsigned int j = 0; j < dofs_per_cell; ++j)
-                    {
-                      val = fe_face_values.shape_value(i, qp)
-                            * fe_face_values.shape_value(j, qp)
-                            * fe_face_values.JxW(qp);
-                      bound[g](i, j) += factor * val;
-                    }
+                      bound[g](i, j) += phi_i * fe_face_values.shape_value(j, qp) * fJxW_qp;
+                  }
+                }
               }
             }
           }
@@ -1361,7 +1361,10 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Assemble the alpha-mode operator: the negated transport operator plus
+ * the fission term, -D*grad(phi_i).grad(phi_j)
+ * + (nu_sigma_f - sigma_r)*phi_i*phi_j, with the boundary term added.
+ * Solving against VelocityMatrix then gives the alpha eigenvalues.
  */
 template <int dim, int n_fe_degree>
   void AlphaMatrix<dim, n_fe_degree>::assemble_full_matrices (
@@ -1369,17 +1372,16 @@ template <int dim, int n_fe_degree>
     const std::vector<unsigned int> &boundary_conditions,
     const std::vector<double> &albedo_factors)
   {
-    double val, grad;
     double D, sigma_r, sigma_s;
     double factor = 0;
     QGauss<dim> quadrature_formula(n_fe_degree + 1);
     QGauss<dim - 1> face_quadrature_formula(n_fe_degree + 1);
 
-    FEValues<dim> fe_values(dof_handler.get_fe(),
+    FEValues<dim> fe_values(*this->mapping_for_assembly, dof_handler.get_fe(),
       quadrature_formula,
       update_values | update_gradients | update_quadrature_points
       | update_JxW_values);
-    FEFaceValues<dim> fe_face_values(dof_handler.get_fe(),
+    FEFaceValues<dim> fe_face_values(*this->mapping_for_assembly, dof_handler.get_fe(),
       face_quadrature_formula,
       update_values | update_JxW_values | update_quadrature_points);
 
@@ -1390,9 +1392,8 @@ template <int dim, int n_fe_degree>
     FullMatrix<double> cell_val(dofs_per_cell, dofs_per_cell);
     FullMatrix<double> cell_grad(dofs_per_cell, dofs_per_cell);
     FullMatrix<double> cell_L(dofs_per_cell, dofs_per_cell);
-    std::vector<FullMatrix<double> > bound(materials.get_n_groups());
-    for (unsigned int g = 0; g < materials.get_n_groups(); ++g)
-      bound[g] = FullMatrix<double>(dofs_per_cell, dofs_per_cell);
+    std::vector<FullMatrix<double> > bound(materials.get_n_groups(),
+      FullMatrix<double>(dofs_per_cell, dofs_per_cell));
 
     std::vector<types::global_dof_index> local_dof_indices(dofs_per_cell);
 
@@ -1410,36 +1411,33 @@ template <int dim, int n_fe_degree>
         for (unsigned int g = 0; g < materials.get_n_groups(); ++g)
           bound[g] = 0;
 
-        //
-        for (unsigned int i = 0; i < dofs_per_cell; ++i)
-          for (unsigned int j = 0; j < dofs_per_cell; ++j)
-            for (unsigned int qp = 0; qp < n_q_points; ++qp)
+        for (unsigned int qp = 0; qp < n_q_points; ++qp)
+        {
+          const double JxW_qp = fe_values.JxW(qp);
+          for (unsigned int i = 0; i < dofs_per_cell; ++i)
+          {
+            const double phi_i = fe_values.shape_value(i, qp);
+            const auto grad_i = fe_values.shape_grad(i, qp);
+            for (unsigned int j = 0; j < dofs_per_cell; ++j)
             {
-              val = fe_values.shape_value(i, qp)
-                    * fe_values.shape_value(j, qp)
-                    * fe_values.JxW(qp);
-
-              cell_val(i, j) += val;
-
-              grad = fe_values.shape_grad(i, qp)
-                     * fe_values.shape_grad(j, qp)
-                     * fe_values.JxW(qp);
-
-              cell_grad(i, j) += grad;
+              cell_val(i, j) += phi_i * fe_values.shape_value(j, qp) * JxW_qp;
+              cell_grad(i, j) += grad_i * fe_values.shape_grad(j, qp) * JxW_qp;
             }
+          }
+        }
 
         // Take care of albedo Boundary Conditions: Boundary integral
         for (unsigned int f = 0; f < GeometryInfo<dim>::faces_per_cell; ++f)
           if (cell->face(f)->at_boundary())
           {
-            for (unsigned int g = 0; g < materials.get_n_groups(); ++g)
-            {
-              types::boundary_id boundary_id = cell->face(f)->boundary_id();
-              AssertIndexRange(boundary_id, boundary_conditions.size());
+            types::boundary_id boundary_id = cell->face(f)->boundary_id();
+            AssertIndexRange(boundary_id, boundary_conditions.size());
 
-              if (boundary_conditions[boundary_id] > 1)
+            if (boundary_conditions[boundary_id] > 1)
+            {
+              fe_face_values.reinit(cell, f);
+              for (unsigned int g = 0; g < materials.get_n_groups(); ++g)
               {
-                fe_face_values.reinit(cell, f);
                 switch (boundary_conditions[boundary_id])
                 {
                   case 2: // Vacuum BC
@@ -1453,14 +1451,15 @@ template <int dim, int n_fe_degree>
                 }
 
                 for (unsigned int qp = 0; qp < n_face_q_points; ++qp)
+                {
+                  const double fJxW_qp = fe_face_values.JxW(qp) * factor;
                   for (unsigned int i = 0; i < dofs_per_cell; ++i)
+                  {
+                    const double phi_i = fe_face_values.shape_value(i, qp);
                     for (unsigned int j = 0; j < dofs_per_cell; ++j)
-                    {
-                      val = fe_face_values.shape_value(i, qp)
-                            * fe_face_values.shape_value(j, qp)
-                            * fe_face_values.JxW(qp);
-                      bound[g](i, j) += factor * val;
-                    }
+                      bound[g](i, j) += phi_i * fe_face_values.shape_value(j, qp) * fJxW_qp;
+                  }
+                }
               }
             }
           }
@@ -1499,7 +1498,7 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Bytes held by this operator (see TransportMatrix::memory_consumption()).
  */
 template <int dim, int n_fe_degree>
   std::size_t AlphaMatrix<dim, n_fe_degree>::memory_consumption () const
@@ -1529,7 +1528,7 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Free the allocated blocks and matrix-free operators of this operator.
  */
 template <int dim, int n_fe_degree>
   void AlphaMatrix<dim, n_fe_degree>::clear ()
@@ -1549,6 +1548,12 @@ template <int dim, int n_fe_degree>
 /**
  * @brief Constructor of FissionMatrix. Just copy references to DoFHandler and AffineConstraints<double>
  */
+//-------------------------------------------------------------------------------------------//
+//  ------------------- FissionMatrix    ------------------
+//-------------------------------------------------------------------------------------------//
+/**
+ * @brief Constructor of FissionMatrix. Just copy references to DoFHandler and AffineConstraints<double>
+ */
 template <int dim, int n_fe_degree>
   FisionMatrix<dim, n_fe_degree>::FisionMatrix (
     const MPI_Comm &comm,
@@ -1561,7 +1566,8 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Allocate and assemble the matrix associated to this materials and fission
+ * cross sections.
  */
 template <int dim, int n_fe_degree>
   void FisionMatrix<dim, n_fe_degree>::reinit (
@@ -1598,7 +1604,7 @@ template <int dim, int n_fe_degree>
       additional_data.tasks_parallel_scheme =
           dealii::MatrixFree<dim, double>::AdditionalData::none;
       additional_data.mapping_update_flags = (update_values | update_JxW_values);
-      MappingQ1<dim> mapping;
+      MappingQ<dim> mapping(this->mapping_degree);
       matfree_data.reinit(mapping, dof_handler, constraints, QGauss<1>(n_fe_degree + 1),
         additional_data);
 
@@ -1647,20 +1653,19 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief
  */
 template <int dim, int n_fe_degree>
   void FisionMatrix<dim, n_fe_degree>::assemble_full_matrices (
     const Materials &materials)
   {
-    double val;
     double xi_nu_sigma_f;
     unsigned int mat;
     std::vector<types::global_dof_index> local_dof_indices(
       dof_handler.get_fe().dofs_per_cell);
     QGauss<dim> quadrature_formula(n_fe_degree + 1);
 
-    FEValues<dim> fe_values(dof_handler.get_fe(), quadrature_formula,
+    FEValues<dim> fe_values(*this->mapping_for_assembly, dof_handler.get_fe(), quadrature_formula,
       update_values | update_quadrature_points | update_JxW_values);
 
     const unsigned int dofs_per_cell = dof_handler.get_fe().dofs_per_cell;
@@ -1680,16 +1685,16 @@ template <int dim, int n_fe_degree>
 
         cell_val = 0;
         cell->get_dof_indices(local_dof_indices);
-        for (unsigned int i = 0; i < dofs_per_cell; ++i)
-          for (unsigned int j = 0; j < dofs_per_cell; ++j)
-            for (unsigned int qp = 0; qp < n_q_points; ++qp)
-            {
-              val = fe_values.shape_value(i, qp)
-                    * fe_values.shape_value(j, qp)
-                    * fe_values.JxW(qp);
-
-              cell_val(i, j) += val;
-            }
+        for (unsigned int qp = 0; qp < n_q_points; ++qp)
+        {
+          const double JxW_qp = fe_values.JxW(qp);
+          for (unsigned int i = 0; i < dofs_per_cell; ++i)
+          {
+            const double phi_i = fe_values.shape_value(i, qp);
+            for (unsigned int j = 0; j < dofs_per_cell; ++j)
+              cell_val(i, j) += phi_i * fe_values.shape_value(j, qp) * JxW_qp;
+          }
+        }
 
         for (unsigned int gi = 0; gi < materials.get_n_groups(); ++gi)
           for (unsigned int gj = 0; gj < materials.get_n_groups(); ++gj)
@@ -1708,7 +1713,7 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief
  */
 template <int dim, int n_fe_degree>
   std::size_t FisionMatrix<dim, n_fe_degree>::memory_consumption () const
@@ -1730,7 +1735,7 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Free the allocated blocks and matrix-free operators of this operator.
  */
 template <int dim, int n_fe_degree>
   void FisionMatrix<dim, n_fe_degree>::clear ()
@@ -1762,7 +1767,8 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Allocate and assemble the matrix associated to this materials and fission
+ * cross sections.
  */
 template <int dim, int n_fe_degree>
   void FisionDelayedMatrix<dim, n_fe_degree>::reinit (
@@ -1804,7 +1810,7 @@ template <int dim, int n_fe_degree>
       additional_data.tasks_parallel_scheme =
           dealii::MatrixFree<dim, double>::AdditionalData::none;
       additional_data.mapping_update_flags = (update_values | update_JxW_values);
-      MappingQ1<dim> mapping;
+      MappingQ<dim> mapping(this->mapping_degree);
       matfree_data.reinit(mapping, dof_handler, constraints, QGauss<1>(n_fe_degree + 1),
         additional_data);
 
@@ -1852,20 +1858,19 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief
  */
 template <int dim, int n_fe_degree>
   void FisionDelayedMatrix<dim, n_fe_degree>::assemble_full_matrices (
     const Materials &materials)
   {
-    double val;
     double coeffs_matrix;
     unsigned int mat;
     std::vector<types::global_dof_index> local_dof_indices(
       dof_handler.get_fe().dofs_per_cell);
     QGauss<dim> quadrature_formula(n_fe_degree + 1);
 
-    FEValues<dim> fe_values(dof_handler.get_fe(), quadrature_formula,
+    FEValues<dim> fe_values(*this->mapping_for_assembly, dof_handler.get_fe(), quadrature_formula,
       update_values | update_quadrature_points | update_JxW_values);
 
     const unsigned int dofs_per_cell = dof_handler.get_fe().dofs_per_cell;
@@ -1885,16 +1890,16 @@ template <int dim, int n_fe_degree>
 
         cell_val = 0;
         cell->get_dof_indices(local_dof_indices);
-        for (unsigned int i = 0; i < dofs_per_cell; ++i)
-          for (unsigned int j = 0; j < dofs_per_cell; ++j)
-            for (unsigned int qp = 0; qp < n_q_points; ++qp)
-            {
-              val = fe_values.shape_value(i, qp)
-                    * fe_values.shape_value(j, qp)
-                    * fe_values.JxW(qp);
-
-              cell_val(i, j) += val;
-            }
+        for (unsigned int qp = 0; qp < n_q_points; ++qp)
+        {
+          const double JxW_qp = fe_values.JxW(qp);
+          for (unsigned int i = 0; i < dofs_per_cell; ++i)
+          {
+            const double phi_i = fe_values.shape_value(i, qp);
+            for (unsigned int j = 0; j < dofs_per_cell; ++j)
+              cell_val(i, j) += phi_i * fe_values.shape_value(j, qp) * JxW_qp;
+          }
+        }
 
         for (unsigned int gi = 0; gi < materials.get_n_groups(); ++gi)
           for (unsigned int gj = 0; gj < materials.get_n_groups(); ++gj)
@@ -1916,7 +1921,7 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief
  */
 template <int dim, int n_fe_degree>
   std::size_t FisionDelayedMatrix<dim, n_fe_degree>::memory_consumption () const
@@ -1938,7 +1943,7 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Free the allocated blocks and matrix-free operators of this operator.
  */
 template <int dim, int n_fe_degree>
   void FisionDelayedMatrix<dim, n_fe_degree>::clear ()
@@ -1970,7 +1975,8 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Allocate and assemble the matrix associated to this materials and fission
+ * cross sections.
  */
 template <int dim, int n_fe_degree>
   void GammaMatrix<dim, n_fe_degree>::reinit (
@@ -2008,7 +2014,7 @@ template <int dim, int n_fe_degree>
       additional_data.tasks_parallel_scheme =
           dealii::MatrixFree<dim, double>::AdditionalData::none;
       additional_data.mapping_update_flags = (update_values | update_JxW_values);
-      MappingQ1<dim> mapping;
+      MappingQ<dim> mapping(this->mapping_degree);
       matfree_data.reinit(mapping, dof_handler, constraints, QGauss<1>(n_fe_degree + 1),
         additional_data);
 
@@ -2056,20 +2062,19 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief
  */
 template <int dim, int n_fe_degree>
   void GammaMatrix<dim, n_fe_degree>::assemble_full_matrices (
     const Materials &materials)
   {
-    double val;
     double xi_nu_sigma_f, sigma_s;
     unsigned int mat;
     std::vector<types::global_dof_index> local_dof_indices(
       dof_handler.get_fe().dofs_per_cell);
     QGauss<dim> quadrature_formula(n_fe_degree + 1);
 
-    FEValues<dim> fe_values(dof_handler.get_fe(), quadrature_formula,
+    FEValues<dim> fe_values(*this->mapping_for_assembly, dof_handler.get_fe(), quadrature_formula,
       update_values | update_quadrature_points | update_JxW_values);
 
     const unsigned int dofs_per_cell = dof_handler.get_fe().dofs_per_cell;
@@ -2089,16 +2094,16 @@ template <int dim, int n_fe_degree>
 
         cell_val = 0;
         cell->get_dof_indices(local_dof_indices);
-        for (unsigned int i = 0; i < dofs_per_cell; ++i)
-          for (unsigned int j = 0; j < dofs_per_cell; ++j)
-            for (unsigned int qp = 0; qp < n_q_points; ++qp)
-            {
-              val = fe_values.shape_value(i, qp)
-                    * fe_values.shape_value(j, qp)
-                    * fe_values.JxW(qp);
-
-              cell_val(i, j) += val;
-            }
+        for (unsigned int qp = 0; qp < n_q_points; ++qp)
+        {
+          const double JxW_qp = fe_values.JxW(qp);
+          for (unsigned int i = 0; i < dofs_per_cell; ++i)
+          {
+            const double phi_i = fe_values.shape_value(i, qp);
+            for (unsigned int j = 0; j < dofs_per_cell; ++j)
+              cell_val(i, j) += phi_i * fe_values.shape_value(j, qp) * JxW_qp;
+          }
+        }
 
         for (unsigned int gi = 0; gi < materials.get_n_groups(); ++gi)
           for (unsigned int gj = 0; gj < materials.get_n_groups(); ++gj)
@@ -2119,7 +2124,7 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief
  */
 template <int dim, int n_fe_degree>
   std::size_t GammaMatrix<dim, n_fe_degree>::memory_consumption () const
@@ -2141,7 +2146,7 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Free the allocated blocks and matrix-free operators of this operator.
  */
 template <int dim, int n_fe_degree>
   void GammaMatrix<dim, n_fe_degree>::clear ()
@@ -2173,7 +2178,8 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Allocate and assemble the matrix associated to this materials and fission
+ * cross sections.
  */
 template <int dim, int n_fe_degree>
   void MassMatrix<dim, n_fe_degree>::reinit (
@@ -2211,7 +2217,7 @@ template <int dim, int n_fe_degree>
       additional_data.tasks_parallel_scheme =
           dealii::MatrixFree<dim, double>::AdditionalData::none;
       additional_data.mapping_update_flags = (update_values | update_JxW_values);
-      MappingQ1<dim> mapping;
+      MappingQ<dim> mapping(this->mapping_degree);
       matfree_data.reinit(mapping, dof_handler, constraints, QGauss<1>(n_fe_degree + 1),
         additional_data);
 
@@ -2272,18 +2278,17 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief
  */
 template <int dim, int n_fe_degree>
   void MassMatrix<dim, n_fe_degree>::assemble_full_matrices (
     const Materials &materials)
   {
-    double val;
     std::vector<types::global_dof_index> local_dof_indices(
       dof_handler.get_fe().dofs_per_cell);
     QGauss<dim> quadrature_formula(n_fe_degree + 1);
 
-    FEValues<dim> fe_values(dof_handler.get_fe(), quadrature_formula,
+    FEValues<dim> fe_values(*this->mapping_for_assembly, dof_handler.get_fe(), quadrature_formula,
       update_values | update_quadrature_points | update_JxW_values);
 
     const unsigned int dofs_per_cell = dof_handler.get_fe().dofs_per_cell;
@@ -2302,16 +2307,16 @@ template <int dim, int n_fe_degree>
 
         cell_val = 0;
         cell->get_dof_indices(local_dof_indices);
-        for (unsigned int i = 0; i < dofs_per_cell; ++i)
-          for (unsigned int j = 0; j < dofs_per_cell; ++j)
-            for (unsigned int qp = 0; qp < n_q_points; ++qp)
-            {
-              val = fe_values.shape_value(i, qp)
-                    * fe_values.shape_value(j, qp)
-                    * fe_values.JxW(qp);
-
-              cell_val(i, j) += val;
-            }
+        for (unsigned int qp = 0; qp < n_q_points; ++qp)
+        {
+          const double JxW_qp = fe_values.JxW(qp);
+          for (unsigned int i = 0; i < dofs_per_cell; ++i)
+          {
+            const double phi_i = fe_values.shape_value(i, qp);
+            for (unsigned int j = 0; j < dofs_per_cell; ++j)
+              cell_val(i, j) += phi_i * fe_values.shape_value(j, qp) * JxW_qp;
+          }
+        }
 
         for (unsigned int gi = 0; gi < materials.get_n_groups(); ++gi)
           for (unsigned int gj = 0; gj < materials.get_n_groups(); ++gj)
@@ -2328,7 +2333,7 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief
  */
 template <int dim, int n_fe_degree>
   std::size_t MassMatrix<dim, n_fe_degree>::memory_consumption () const
@@ -2350,7 +2355,7 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Free the allocated blocks and matrix-free operators of this operator.
  */
 template <int dim, int n_fe_degree>
   void MassMatrix<dim, n_fe_degree>::clear ()
@@ -2380,7 +2385,8 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Allocate and assemble the matrix associated to this materials and fission
+ * cross sections.
  */
 template <int dim, int n_fe_degree>
   void VelocityMatrix<dim, n_fe_degree>::reinit (
@@ -2418,7 +2424,7 @@ template <int dim, int n_fe_degree>
       additional_data.tasks_parallel_scheme =
           dealii::MatrixFree<dim, double>::AdditionalData::none;
       additional_data.mapping_update_flags = (update_values | update_JxW_values);
-      MappingQ1<dim> mapping;
+      MappingQ<dim> mapping(this->mapping_degree);
       matfree_data.reinit(mapping, dof_handler, constraints, QGauss<1>(n_fe_degree + 1),
         additional_data);
 
@@ -2479,18 +2485,17 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief
  */
 template <int dim, int n_fe_degree>
   void VelocityMatrix<dim, n_fe_degree>::assemble_full_matrices (
     const Materials &materials)
   {
-    double val;
     std::vector<types::global_dof_index> local_dof_indices(
       dof_handler.get_fe().dofs_per_cell);
     QGauss<dim> quadrature_formula(n_fe_degree + 1);
 
-    FEValues<dim> fe_values(dof_handler.get_fe(), quadrature_formula,
+    FEValues<dim> fe_values(*this->mapping_for_assembly, dof_handler.get_fe(), quadrature_formula,
       update_values | update_quadrature_points | update_JxW_values);
 
     const unsigned int dofs_per_cell = dof_handler.get_fe().dofs_per_cell;
@@ -2511,16 +2516,16 @@ template <int dim, int n_fe_degree>
 
         cell_val = 0;
         cell->get_dof_indices(local_dof_indices);
-        for (unsigned int i = 0; i < dofs_per_cell; ++i)
-          for (unsigned int j = 0; j < dofs_per_cell; ++j)
-            for (unsigned int qp = 0; qp < n_q_points; ++qp)
-            {
-              val = fe_values.shape_value(i, qp)
-                    * fe_values.shape_value(j, qp)
-                    * fe_values.JxW(qp);
-
-              cell_val(i, j) += val;
-            }
+        for (unsigned int qp = 0; qp < n_q_points; ++qp)
+        {
+          const double JxW_qp = fe_values.JxW(qp);
+          for (unsigned int i = 0; i < dofs_per_cell; ++i)
+          {
+            const double phi_i = fe_values.shape_value(i, qp);
+            for (unsigned int j = 0; j < dofs_per_cell; ++j)
+              cell_val(i, j) += phi_i * fe_values.shape_value(j, qp) * JxW_qp;
+          }
+        }
 
         for (unsigned int gi = 0; gi < materials.get_n_groups(); ++gi)
           for (unsigned int gj = 0; gj < materials.get_n_groups(); ++gj)
@@ -2540,7 +2545,7 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief
  */
 template <int dim, int n_fe_degree>
   std::size_t VelocityMatrix<dim, n_fe_degree>::memory_consumption () const
@@ -2562,7 +2567,7 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Free the allocated blocks and matrix-free operators of this operator.
  */
 template <int dim, int n_fe_degree>
   void VelocityMatrix<dim, n_fe_degree>::clear ()
@@ -2593,7 +2598,8 @@ template <int dim, int n_fe_degree>
     type_precursor = 0;
   }
 /**
- *
+ * @brief Allocate and assemble the matrix associated to this materials and fission
+ * cross sections.
  */
 template <int dim, int n_fe_degree>
   void SpectraBetaFission<dim, n_fe_degree>::reinit (const Materials &materials,
@@ -2636,7 +2642,7 @@ template <int dim, int n_fe_degree>
           dealii::MatrixFree<dim, double>::AdditionalData::none;
       additional_data.mapping_update_flags = (update_values
                                               | update_JxW_values);
-      MappingQ1<dim> mapping;
+      MappingQ<dim> mapping(this->mapping_degree);
       matfree_data.reinit(mapping, dof_handler, constraints,
         QGauss<1>(n_fe_degree + 1), additional_data);
 
@@ -2685,20 +2691,19 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief
  */
 template <int dim, int n_fe_degree>
   void SpectraBetaFission<dim, n_fe_degree>::assemble_full_matrices (
     const Materials &materials)
   {
-    double val;
     double xsec_value;
     unsigned int mat;
     std::vector<types::global_dof_index> local_dof_indices(
       dof_handler.get_fe().dofs_per_cell);
     QGauss<dim> quadrature_formula(n_fe_degree + 1);
 
-    FEValues<dim> fe_values(dof_handler.get_fe(), quadrature_formula,
+    FEValues<dim> fe_values(*this->mapping_for_assembly, dof_handler.get_fe(), quadrature_formula,
       update_values | update_quadrature_points | update_JxW_values);
 
     const unsigned int dofs_per_cell = dof_handler.get_fe().dofs_per_cell;
@@ -2718,16 +2723,16 @@ template <int dim, int n_fe_degree>
 
         cell_val = 0;
         cell->get_dof_indices(local_dof_indices);
-        for (unsigned int i = 0; i < dofs_per_cell; ++i)
-          for (unsigned int j = 0; j < dofs_per_cell; ++j)
-            for (unsigned int qp = 0; qp < n_q_points; ++qp)
-            {
-              val = fe_values.shape_value(i, qp)
-                    * fe_values.shape_value(j, qp)
-                    * fe_values.JxW(qp);
-
-              cell_val(i, j) += val;
-            }
+        for (unsigned int qp = 0; qp < n_q_points; ++qp)
+        {
+          const double JxW_qp = fe_values.JxW(qp);
+          for (unsigned int i = 0; i < dofs_per_cell; ++i)
+          {
+            const double phi_i = fe_values.shape_value(i, qp);
+            for (unsigned int j = 0; j < dofs_per_cell; ++j)
+              cell_val(i, j) += phi_i * fe_values.shape_value(j, qp) * JxW_qp;
+          }
+        }
 
         for (unsigned int gi = 0; gi < materials.get_n_groups(); ++gi)
           for (unsigned int gj = 0; gj < materials.get_n_groups(); ++gj)
@@ -2749,7 +2754,7 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Free the allocated blocks and matrix-free operators of this operator.
  */
 template <int dim, int n_fe_degree>
   void SpectraBetaFission<dim, n_fe_degree>::clear ()
@@ -2764,7 +2769,7 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief
  */
 template <int dim, int n_fe_degree>
   std::size_t SpectraBetaFission<dim, n_fe_degree>::memory_consumption () const

@@ -33,7 +33,8 @@
 using namespace dealii;
 
 /**
- *
+ * @brief Constructor: keep references to the DoFHandler and constraints; no
+ *        storage is allocated until reinit().
  */
 template <int dim, int n_fe_degree>
   TransportMatrixReduced<dim, n_fe_degree>::TransportMatrixReduced (
@@ -49,7 +50,9 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Allocate and assemble the reduced transport operator, restricted to
+ * the LUPOD points listed in @p points_per_block (one set of retained
+ * degrees of freedom per block).
  */
 template <int dim, int n_fe_degree>
   void TransportMatrixReduced<dim, n_fe_degree>::reinit (
@@ -123,7 +126,9 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Assemble the reduced transport operator, evaluating the cell
+ * contributions only at the retained LUPOD @p points instead of over the
+ * whole mesh. This is what makes the reduced-order cross products cheap.
  */
 template <int dim, int n_fe_degree>
   void TransportMatrixReduced<dim, n_fe_degree>::assemble_full_matrices (
@@ -323,7 +328,8 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Allocate and assemble the matrix associaMAT_OPERATORS_LUPOD_H_ted to this materials and fission
+ * cross sections.
  */
 template <int dim, int n_fe_degree>
   void FisionMatrixReduced<dim, n_fe_degree>::reinit (
@@ -459,7 +465,8 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Block matrix-vector multiplication.
+ * dst = TransportMatrixBase.block(row, col) * src
  */
 template <int dim, int n_fe_degree>
   void TransportMatrixReduced<dim, n_fe_degree>::vmult_add (
@@ -483,7 +490,7 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Clear all stored variable of the object.
  */
 template <int dim, int n_fe_degree>
   void TransportMatrixReduced<dim, n_fe_degree>::clear ()
@@ -536,7 +543,7 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Assemble the reduced matrix
  */
 template <int dim, int n_fe_degree>
   void FisionMatrixReduced<dim, n_fe_degree>::assemble_full_matrices (
@@ -649,7 +656,8 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Block matrix-vector multiplication.
+ * dst = TransportMatrixBase.block(row, col) * src
  */
 template <int dim, int n_fe_degree>
   void FisionMatrixReduced<dim, n_fe_degree>::vmult_add (

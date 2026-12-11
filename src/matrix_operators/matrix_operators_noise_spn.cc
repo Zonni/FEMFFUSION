@@ -64,7 +64,8 @@ void calculate_precursors_factor_spn (
 }
 
 /**
- *
+ * @brief Map an (energy group, SPN moment) pair to its block index,
+ * n_moments * group + moment.
  */
 template <int dim, int n_fe_degree>
   unsigned int NoiseAMatrixSPN<dim, n_fe_degree>::gm_to_b (
@@ -75,7 +76,8 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Constructor: keep references to the DoFHandler and constraints; no
+ *        storage is allocated until reinit().
  */
 template <int dim, int n_fe_degree>
   NoiseAMatrixSPN<dim, n_fe_degree>::NoiseAMatrixSPN (
@@ -92,7 +94,9 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Allocate and assemble the complex SPN noise operator A(omega) for
+ * this @p materials, complex perturbation @p pert and boundary
+ * configuration.
  */
 template <int dim, int n_fe_degree>
   void NoiseAMatrixSPN<dim, n_fe_degree>::reinit (
@@ -107,6 +111,14 @@ template <int dim, int n_fe_degree>
     n_moments = _n_moments;
     n_groups = materials.get_n_groups();
     this->matrixfree_type = _matrixfree_type;
+
+    // In 1D, asking MatrixFree for boundary-face data changes what the
+    // matrix-free cell kernels return (the static SPN operator shows the same
+    // 2.8 pcm gap between storages on test/1D_noise_SPN), and non_diagonal
+    // needs that data for the Marshak coupling between moments. 1D problems are
+    // small, so assemble every block there.
+    if (dim == 1 and this->matrixfree_type == non_diagonal)
+      this->matrixfree_type = full_allocated;
 
     this->n_blocks = 2 * n_groups * n_moments;
     this->n_blocks_real = n_groups * n_moments;
@@ -165,7 +177,29 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Assemble one term of the affine decomposition of A(omega); see the
+ * declaration for the numbering.
+ */
+template <int dim, int n_fe_degree>
+  void NoiseAMatrixSPN<dim, n_fe_degree>::reinit_affine_term (
+    const Materials &materials,
+    const ComplexPerturbation &pert,
+    const unsigned int _n_moments,
+    const std::vector<unsigned int> &boundary_conditions,
+    const std::vector<double> &albedo_factors,
+    const int term)
+  {
+    AssertRelease(term >= 0 and term < 2 + int(materials.get_n_precursors()),
+      "Affine term out of range: " + num_to_str(term));
+
+    affine_term = term;
+    reinit(materials, pert, _n_moments, boundary_conditions, albedo_factors,
+      full_allocated);
+    affine_term = -1;
+  }
+
+/**
+ * @Calculate A factor
  */
 template <int dim, int n_fe_degree>
   void NoiseAMatrixSPN<dim, n_fe_degree>::calculate_A_factor (
@@ -175,12 +209,54 @@ template <int dim, int n_fe_degree>
     std::vector<std::vector<std::vector<std::vector<complex> > > > &A_factor)
   {
 
+    const unsigned int n_groups = materials.get_n_groups();
+
+    if (affine_term >= 0)
+    {
+      for (unsigned int g1 = 0; g1 < n_groups; g1++)
+        for (unsigned int g2 = 0; g2 < n_groups; g2++)
+          for (unsigned int m1 = 0; m1 < n_moments; m1++)
+            for (unsigned int m2 = 0; m2 < n_moments; m2++)
+            {
+              double val = 0.0;
+              if (affine_term == 0)
+              {
+                if (g1 == g2)
+                {
+                  val = sp_coeff[0][m1][m2] * materials.get_sigma_r(g1, mat_id);
+                  for (unsigned int m3 = 1; m3 < n_moments; ++m3)
+                    val += sp_coeff[m3][m1][m2] * materials.get_sigma_t(g1, mat_id);
+                }
+                else
+                  val = -sp_coeff[0][m1][m2] * materials.get_sigma_s(g2, g1, mat_id);
+                val -= (1 - materials.get_delayed_fraction_sum(mat_id))
+                       * materials.get_prompt_spectra(mat_id, g1)
+                       * sp_coeff[0][m1][m2]
+                       * materials.get_nu_sigma_f(g2, mat_id);
+              }
+              else if (affine_term == 1)
+              {
+                if (g1 == g2)
+                  for (unsigned int m3 = 0; m3 < n_moments; ++m3)
+                    val += sp_coeff[m3][m1][m2] / materials.get_velocity(mat_id, g1);
+              }
+              else
+              {
+                const unsigned int p = affine_term - 2;
+                val = -materials.get_delayed_fraction(mat_id, p)
+                      * materials.get_delayed_spectra(mat_id, p, g1)
+                      * sp_coeff[0][m1][m2]
+                      * materials.get_nu_sigma_f(g2, mat_id);
+              }
+              A_factor[g1][g2][m1][m2] = complex(val, 0.0);
+            }
+      return;
+    }
+
     std::vector<complex> prec_factor(materials.get_n_groups());
     const double omega = pert.get_frequency() * 2 * M_PI;
 
     calculate_precursors_factor_spn(mat_id, materials, omega, prec_factor);
-
-    const unsigned int n_groups = materials.get_n_groups();
 
     for (unsigned int g1 = 0; g1 < n_groups; g1++)
       for (unsigned int g2 = 0; g2 < n_groups; g2++)
@@ -214,7 +290,8 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief non_diagonal setup: assemble only the diagonal blocks, keep the
+ * coupling blocks matrix-free.
  */
 template <int dim, int n_fe_degree>
   void NoiseAMatrixSPN<dim, n_fe_degree>::reinit_non_diagonal (
@@ -279,6 +356,10 @@ template <int dim, int n_fe_degree>
         dealii::MatrixFree<dim, double>::AdditionalData::none;
     additional_data.mapping_update_flags = (update_values
                                             | update_JxW_values);
+    // The moment coupling blocks carry a boundary term, as in StaticSPN
+    for (unsigned int bc = 0; bc < boundary_conditions.size(); bc++)
+      if (boundary_conditions[bc] > 1)
+        additional_data.mapping_update_flags_boundary_faces = (update_JxW_values);
     MappingQ1<dim> mapping;
     matfree_data.reinit(
       mapping,
@@ -295,11 +376,24 @@ template <int dim, int n_fe_degree>
             this->mass_mf_blocks_real[gm_to_b(gi, mi)][gm_to_b(gj, mj)] =
                 new MassOperator<dim, n_fe_degree, double>(
                   matfree_data);
-            this->mass_mf_blocks_real[gm_to_b(gi, mi)][gm_to_b(gj, mj)]->reinit(
-              constraints,
-              materials.get_materials_vector(),
-              coeffs_real[gi][gj][mi][mj],
-              materials.listen_to_material_id);
+            // Two moments of the same group are also coupled through the
+            // Marshak boundary condition; assemble_full_matrices() has always
+            // added it, and StaticSPN does the same in its matrix-free blocks
+            if (gi == gj and mi != mj)
+              this->mass_mf_blocks_real[gm_to_b(gi, mi)][gm_to_b(gj, mj)]->reinit(
+                constraints,
+                materials.get_materials_vector(),
+                coeffs_real[gi][gj][mi][mj],
+                boundary_conditions,
+                albedo_factors,
+                marshack_coeff[mi][mj],
+                materials.listen_to_material_id);
+            else
+              this->mass_mf_blocks_real[gm_to_b(gi, mi)][gm_to_b(gj, mj)]->reinit(
+                constraints,
+                materials.get_materials_vector(),
+                coeffs_real[gi][gj][mi][mj],
+                materials.listen_to_material_id);
 
             this->mass_mf_blocks_imag[gm_to_b(gi, mi)][gm_to_b(gj, mj)] =
                 new MassOperator<dim, n_fe_degree, double>(
@@ -342,7 +436,7 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief full_matrixfree setup: keep every block matrix-free.
  */
 template <int dim, int n_fe_degree>
   void NoiseAMatrixSPN<dim, n_fe_degree>::reinit_full_matrixfree (
@@ -475,7 +569,7 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Assemble only the diagonal blocks of the SPN A(omega).
  */
 template <int dim, int n_fe_degree>
   void NoiseAMatrixSPN<dim, n_fe_degree>::assemble_diagonal_matrices (
@@ -556,50 +650,39 @@ template <int dim, int n_fe_degree>
               cell_grad(i, j) += grad;
             }
 
-        // Take care of albedo Boundary Conditions: Boundary integral
+        // Take care of albedo Boundary Conditions: Boundary integral. It is
+        // the same for every moment, which weights it by its own Marshak
+        // coefficient below; this used to sit inside a loop over the
+        // moments and so was added n_moments times.
         for (unsigned int f = 0; f < GeometryInfo<dim>::faces_per_cell; ++f)
           if (cell->face(f)->at_boundary())
           {
-            for (unsigned int g = 0; g < materials.get_n_groups(); ++g)
-              for (unsigned int mi = 0; mi < n_moments; ++mi)
+            types::boundary_id boundary_id = cell->face(f)->boundary_id();
+            AssertIndexRange(boundary_id, boundary_conditions.size());
+            if (boundary_conditions[boundary_id] > 1)
+            {
+              fe_face_values.reinit(cell, f);
+              switch (boundary_conditions[boundary_id])
               {
-                types::boundary_id boundary_id = cell->face(f)->boundary_id();
-                AssertIndexRange(boundary_id, boundary_conditions.size());
-                if (show_boundary)
-                {
-                  std::cout << " Cell " << cell->user_index() + 1
-                  << " face "
-                  << f << " with mat "
-                  << materials.get_material_id<dim>(cell) + 1
-                  << " at boundary " << int(boundary_id)
-                  << " with bc conditions "
-                  << boundary_conditions[boundary_id] << std::endl;
-                }
-
-                if (boundary_conditions[boundary_id] > 1)
-                {
-                  fe_face_values.reinit(cell, f);
-                  switch (boundary_conditions[boundary_id])
-                  {
-                    case 2: // Vacuum BC
-                      factor = 1;
-                      break;
-                    default: // Custom Albedo BC
-                      factor = albedo_factors[boundary_conditions[boundary_id] - 3];
-                      break;
-                  }
-
-                  for (unsigned int q_p = 0; q_p < n_face_q_points; ++q_p)
-                    for (unsigned int i = 0; i < dofs_per_cell; ++i)
-                      for (unsigned int j = 0; j < dofs_per_cell; ++j)
-                      {
-                        val = fe_face_values.shape_value(i, q_p)
-                              * fe_face_values.shape_value(j, q_p)
-                              * fe_face_values.JxW(q_p);
-                        bound[g](i, j) += factor * val;
-                      }
-                }
+                case 2: // Vacuum BC
+                  factor = 1;
+                  break;
+                default: // Custom Albedo BC, one factor per boundary as in StaticSPN
+                  factor = albedo_factors[boundary_conditions[boundary_id] - 3];
+                  break;
               }
+
+              for (unsigned int g = 0; g < materials.get_n_groups(); ++g)
+                for (unsigned int q_p = 0; q_p < n_face_q_points; ++q_p)
+                  for (unsigned int i = 0; i < dofs_per_cell; ++i)
+                    for (unsigned int j = 0; j < dofs_per_cell; ++j)
+                    {
+                      val = fe_face_values.shape_value(i, q_p)
+                            * fe_face_values.shape_value(j, q_p)
+                            * fe_face_values.JxW(q_p);
+                      bound[g](i, j) += factor * val;
+                    }
+            }
           }
         for (unsigned int g = 0; g < n_groups; g++)
           for (unsigned int m1 = 0; m1 < n_moments; m1++)
@@ -627,7 +710,11 @@ template <int dim, int n_fe_degree>
   }
 
 /**
+ * @brief Assemble every block of the SPN A(omega) as a PETSc sparse matrix.
  *
+ * The SPN transport and moment coupling, plus the frequency term i*omega/v on
+ * the diagonal; stored in the equivalent real form described in
+ * TransportMatrixComplexBase::is_block_real().
  */
 template <int dim, int n_fe_degree>
   void NoiseAMatrixSPN<dim, n_fe_degree>::assemble_full_matrices (
@@ -733,7 +820,7 @@ template <int dim, int n_fe_degree>
                   case 2: // Vacuum BC
                     factor = 1.0;
                     break;
-                  default: // Custom Albedo BC
+                  default: // Custom Albedo BC, one factor per boundary as in StaticSPN
                     factor = albedo_factors[boundary_conditions[boundary_id] - 3];
                     break;
                 }
@@ -751,9 +838,13 @@ template <int dim, int n_fe_degree>
             }
           }
 
+        // Leakage and boundary belong to A_0 only
+        const bool with_leakage = (affine_term <= 0);
+        const double bound_scale = with_leakage ? 1.0 : 0.0;
         for (unsigned int g = 0; g < n_groups; g++)
           for (unsigned int m1 = 0; m1 < n_moments; m1++)
-            grad_value[g][m1] = diff_coeff[m1] / materials.get_sigma_tr(g, mat_id);
+            grad_value[g][m1] = with_leakage ?
+                diff_coeff[m1] / materials.get_sigma_tr(g, mat_id) : 0.0;
 
         calculate_A_factor(mat_id, materials, pert, A_factor);
 
@@ -771,7 +862,7 @@ template <int dim, int n_fe_degree>
                   {
                     cell_A.equ(grad_value[gi][mi], cell_grad,
                       A_factor[gi][gj][mi][mj].real(), cell_val,
-                      marshack_coeff[mi][mj], bound[gi]);
+                      bound_scale * marshack_coeff[mi][mj], bound[gi]);
                     constraints.distribute_local_to_global(cell_A,
                       local_dof_indices,
                       *(this->matrix_blocks_real[gm_to_b(gi, mi)][gm_to_b(gj, mj)]));
@@ -779,7 +870,7 @@ template <int dim, int n_fe_degree>
                   else
                   {
                     cell_A.equ(A_factor[gi][gj][mi][mj].real(), cell_val,
-                      marshack_coeff[mi][mj], bound[gi]);
+                      bound_scale * marshack_coeff[mi][mj], bound[gi]);
                     constraints.distribute_local_to_global(cell_A,
                       local_dof_indices,
                       *(this->matrix_blocks_real[gm_to_b(gi, mi)][gm_to_b(gj, mj)]));
@@ -810,7 +901,7 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Bytes held by this operator, real and imaginary blocks included.
  */
 template <int dim, int n_fe_degree>
   std::size_t NoiseAMatrixSPN<dim, n_fe_degree>::memory_consumption () const
@@ -845,16 +936,16 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Free the allocated blocks and matrix-free operators of this operator.
  */
 template <int dim, int n_fe_degree>
   void NoiseAMatrixSPN<dim, n_fe_degree>::clear ()
   {
 
-    matfree_data.clear();
-    // coeffs.clear();
-
+    // The operators refer to matfree_data, so they go first
     this->TransportMatrixComplexBase<dim, n_fe_degree>::clear();
+
+    matfree_data.clear();
 
     return;
   }
@@ -921,7 +1012,8 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Map an (energy group, SPN moment) pair to its block index,
+ * n_moments * group + moment.
  */
 template <int dim, int n_fe_degree>
   unsigned int NoiseBMatrixSPN<dim, n_fe_degree>::gm_to_b (
@@ -932,7 +1024,8 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Allocate and assemble the matrix associated to this materials and fission
+ * cross sections.
  */
 template <int dim, int n_fe_degree>
   void NoiseBMatrixSPN<dim, n_fe_degree>::reinit (
@@ -1098,7 +1191,7 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @Calculate B factor
  */
 template <int dim, int n_fe_degree>
   void NoiseBMatrixSPN<dim, n_fe_degree>::calculate_B_factor (
@@ -1155,7 +1248,7 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief
  */
 template <int dim, int n_fe_degree>
   void NoiseBMatrixSPN<dim, n_fe_degree>::assemble_full_rhs_cell_wise (
@@ -1235,7 +1328,8 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Assemble the noise source contributed by a vibrating boundary between
+ * two materials, integrating over the faces that move.
  */
 template <int dim, int n_fe_degree>
   void NoiseBMatrixSPN<dim, n_fe_degree>::assemble_full_rhs_borders (
@@ -1447,7 +1541,7 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief
  */
 template <int dim, int n_fe_degree>
   std::size_t NoiseBMatrixSPN<dim, n_fe_degree>::memory_consumption () const
@@ -1471,16 +1565,17 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Free the allocated blocks and matrix-free operators of this operator.
  */
 template <int dim, int n_fe_degree>
   void NoiseBMatrixSPN<dim, n_fe_degree>::clear ()
   {
+    // The operators refer to matfree_data, so they go first
+    this->MassMatrixComplexBase<dim, n_fe_degree>::clear();
+
     matfree_data.clear();
     coeffs_real.clear();
     coeffs_imag.clear();
-
-    this->MassMatrixComplexBase<dim, n_fe_degree>::clear();
 
     return;
   }

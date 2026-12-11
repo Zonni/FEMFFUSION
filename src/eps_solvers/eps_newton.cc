@@ -35,7 +35,8 @@
 using namespace dealii;
 
 /**
- *
+ * @brief Construct the Newton eigenvalue solver from the transport and
+ *        fission operators.
  */
 template <int dim, int n_fe_degree>
   SolverNewton<dim, n_fe_degree>::SolverNewton (
@@ -75,8 +76,17 @@ template <int dim, int n_fe_degree>
       m_size_local = n_size_local;
     }
 
-    if (_phi_initial.size() < n_eigenvalues)
-      std::cout << "Newton must need an initial guess" << std::endl;
+    // This used to print "Newton must need an initial guess" and then read
+    // _phi_initial anyway, which segfaulted. Refusing is the only safe answer:
+    // started from random vectors the iteration either fails inside its own
+    // Gram-Schmidt or, worse, converges to something that is not the dominant
+    // eigenvalue and reports success for it (0.0016 instead of 0.33 on
+    // 2D_hom, 0.57 instead of 1.03 on 2D BIBLIS).
+    AssertRelease(_phi_initial.size() >= n_eigenvalues,
+      "Solver_Type = newton needs an initial guess for each eigenvalue. Leave "
+      "P_Init at its default of true so that the FE degree 1 solve provides "
+      "one, or use Solver_Type = hybrid, which starts newton from the block "
+      "solver's result.");
 
     phi_init.resize(n_eigenvalues);
     for (unsigned eig = 0; eig < n_eigenvalues; ++eig)
@@ -115,6 +125,7 @@ template <int dim, int n_fe_degree>
     precond_type = "multilevel_chfe"; // multilevel_chfe
 
     hybrid = false;
+    collapsed = false;
 
     PCMLFE = NULL;
     time_pc.start();
@@ -186,9 +197,10 @@ template <int dim, int n_fe_degree>
     // Initial iteration
     if (not hybrid)
     {
-      gram_schmidt_mod(phi_init);
+      AssertRelease(gram_schmidt_mod(phi_init),
+        "Newton: the initial vectors are not linearly independent");
       rayleigh_ritz_gen(phi_init, phi_sol, eigenvalues);
-      cout << "Time GS+RR: " << time.cpu_time() << std::endl;
+      cout << "Time GS+RR: " << time.wall_time() << std::endl;
     }
     else
     {
@@ -204,12 +216,12 @@ template <int dim, int n_fe_degree>
     // Error in the initialization
     validate(phi_sol, eigenvalues, norm);
     vec_res.push_back(norm);
-    vec_time.push_back(time.cpu_time());
+    vec_time.push_back(time.wall_time());
 
     // Setup the preconditioner
     setup_preconditioner();
     cout << "    Time to build " << precond_type << " pc: "
-         << time.cpu_time()
+         << time.wall_time()
          << " s." << std::endl;
 
     // Setup the shell matrices
@@ -224,7 +236,7 @@ template <int dim, int n_fe_degree>
       (void (*) ()) MatMult_FullA<dim, n_fe_degree>);
     ;
     cout << "    Setup shell matrices "
-         << time.cpu_time()
+         << time.wall_time()
          << " s." << std::endl;
 
     /*
@@ -234,10 +246,25 @@ template <int dim, int n_fe_degree>
     {
       // Newton Correction
       correction_newton_shell(phi_sol, eigenvalues, phi_aux, its);
-      verb_by_it << "Time CN: " << time.cpu_time() << std::endl;
+      verb_by_it << "Time CN: " << time.wall_time() << std::endl;
 
-      // Orthonormalization and Rayleigh-Ritz
-      gram_schmidt_mod(phi_aux);
+      // Orthonormalization and Rayleigh-Ritz. A degenerate cluster makes the
+      // correction equation nearly singular, and a correction can then leave
+      // two vectors almost parallel. One more Gram-Schmidt pass would make
+      // them orthogonal but drop a direction of the cluster, and Rayleigh-Ritz
+      // would return a wrong spectrum as converged. So stop instead: phi_sol
+      // still holds the last orthonormal iterate.
+      if (not gram_schmidt_mod(phi_aux))
+      {
+        AssertRelease(hybrid, "Newton lost the orthogonality of the eigenvectors: a correction made two of them "
+        "almost linearly dependent, which happens when the requested eigenvalues include a "
+        "degenerate or nearly degenerate cluster. Use Solver_Type = bifpam, or hybrid, "
+        "which then finishes with bifpam.");
+        collapsed = true;
+        cout << "      Newton: the eigenvectors collapsed at iteration "
+             << its + 1 << ", stopping at the previous iterate" << std::endl;
+        break;
+      }
       rayleigh_ritz_gen(phi_aux, phi_sol, eigenvalues);
 
       // Stopping Criterion
@@ -247,12 +274,12 @@ template <int dim, int n_fe_degree>
       // Output
       cout << "         Iteration " << its << " -> eig 1: " << eigenvalues[0]
            << "  Norm global:"
-           << norm << " time: " << time.cpu_time()
+           << norm << " time: " << time.wall_time()
            << " s"
            << std::endl;
 
       vec_res.push_back(norm);
-      vec_time.push_back(time.cpu_time());
+      vec_time.push_back(time.wall_time());
 
     }
     /*
@@ -275,7 +302,7 @@ template <int dim, int n_fe_degree>
     verb_by_it << "N. applications of preconditioner of block: " << n_app_pc
                << std::endl;
     verb_by_it << "Mean time_pc / n. applications: "
-               << time_pc.cpu_time() / n_app_pc
+               << time_pc.wall_time() / n_app_pc
                << std::endl;
 
     for (unsigned int eig = 0; eig < n_eigenvalues; ++eig)
@@ -374,7 +401,8 @@ template <int dim, int n_fe_degree>
 //    validate(_phi_init, eigenvalues_adj, norm);
 //    verb_by_it << "Initial norm: " << norm << std::endl;
 
-    gram_schmidt_mod(_phi_init);
+    AssertRelease(gram_schmidt_mod(_phi_init),
+      "Newton (adjoint): the initial vectors are not linearly independent");
 
     if (not hybrid)
       rayleigh_ritz_gen(_phi_init, phi_adj, eigenvalues_adj);
@@ -387,18 +415,18 @@ template <int dim, int n_fe_degree>
 
     _phi_init.clear();
 
-    verb_by_it << "Time GS+RR: " << time.cpu_time() << std::endl;
+    verb_by_it << "Time GS+RR: " << time.wall_time() << std::endl;
 
     // Error in the initialization
     validate(phi_adj, eigenvalues_adj, norm);
     verb_by_it << "Initial norm: " << norm << std::endl;
     res.push_back(norm);
-    tiempos.push_back(time.cpu_time());
+    tiempos.push_back(time.wall_time());
 
     // Setup the preconditioner
     setup_preconditioner();
     verb_by_it << "    Time to build " << precond_type << " pc: "
-               << time.cpu_time()
+               << time.wall_time()
                << " s." << std::endl;
 
     // Setup the shell matrices
@@ -422,10 +450,13 @@ template <int dim, int n_fe_degree>
 
       // Newton Correction
       correction_newton_shell(phi_adj, eigenvalues_adj, phi_aux, its);
-      verb_by_it << "Time CN: " << time.cpu_time() << std::endl;
+      verb_by_it << "Time CN: " << time.wall_time() << std::endl;
 
       // Orthonormalization and Rayleigh-Ritz
-      gram_schmidt_mod(phi_aux);
+      AssertRelease(gram_schmidt_mod(phi_aux), "Newton lost the orthogonality of the eigenvectors: a correction made two of them "
+        "almost linearly dependent, which happens when the requested eigenvalues include a "
+        "degenerate or nearly degenerate cluster. Use Solver_Type = bifpam, or hybrid, "
+        "which then finishes with bifpam.");
       rayleigh_ritz_gen(phi_aux, phi_adj, eigenvalues_adj);
 
       // Stopping Criterion
@@ -436,11 +467,11 @@ template <int dim, int n_fe_degree>
       cout << "         Iteration " << its << " -> eig 1: "
            << eigenvalues_adj[0]
            << "  Norm global:" << norm << " time: "
-           << time.cpu_time()
+           << time.wall_time()
            << " s" << std::endl;
 
       res.push_back(norm);
-      tiempos.push_back(time.cpu_time());
+      tiempos.push_back(time.wall_time());
 
     }
 
@@ -463,7 +494,7 @@ template <int dim, int n_fe_degree>
     verb_by_it << "N. applications of preconditioner of block: " << n_app_pc
                << std::endl;
     verb_by_it << "Mean time_pc / n. applications: "
-               << time_pc.cpu_time() / n_app_pc
+               << time_pc.wall_time() / n_app_pc
                << std::endl;
 
     // DO the biorthogonalization process
@@ -586,7 +617,7 @@ template <int dim, int n_fe_degree>
   }
 
 template <int dim, int n_fe_degree>
-  void SolverNewton<dim, n_fe_degree>::gram_schmidt_mod (
+  bool SolverNewton<dim, n_fe_degree>::gram_schmidt_mod (
     std::vector<
         PETScWrappers::MPI::BlockVector> &phi1_ort)
   {
@@ -619,14 +650,17 @@ template <int dim, int n_fe_degree>
     }
 
     // Checking the vectors are ortonormalized
+    bool orthonormal = true;
     for (unsigned int i = 0; i < n_eigenvalues_locking; ++i)
     {
       s = phi1_ort[i] * phi1_ort[i];
-      AssertRelease(abs(s - 1.0) < 1e-12, "Error in gram-schmidt.");
+      if (std::abs(s - 1.0) >= 1e-12)
+        orthonormal = false;
       for (unsigned int j = i + 1; j < n_eigenvalues_locking; ++j)
       {
         s = phi1_ort[i] * phi1_ort[j];
-        AssertRelease(abs(s - 0.0) < 1e-12, "Error in gram-schmidt.");
+        if (std::abs(s) >= 1e-12)
+          orthonormal = false;
       }
 
     }
@@ -634,10 +668,11 @@ template <int dim, int n_fe_degree>
     for (unsigned int ng = 0; ng < n_blocks; ng++)
       q.block(ng).clear();
 
+    return orthonormal;
   }
 
 /**
- *
+ * @brief Apply one block Gauss-Seidel sweep as the inner preconditioner.
  */
 template <int dim, int n_fe_degree>
   void SolverNewton<dim, n_fe_degree>::apply_pc_gs (
@@ -675,7 +710,8 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Apply one block Gauss-Seidel sweep on the transposed operators, for
+ *        the adjoint iteration.
  */
 template <int dim, int n_fe_degree>
   void SolverNewton<dim, n_fe_degree>::apply_pc_gs_adj (
@@ -710,7 +746,7 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Apply the Chebyshev smoother as the inner preconditioner.
  */
 template <int dim, int n_fe_degree>
   PetscErrorCode SolverNewton<dim, n_fe_degree>::apply_pc_chebyshev (
@@ -743,7 +779,8 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Apply the multilevel preconditioner (PC_MLFE) as the inner
+ *        preconditioner.
  */
 template <int dim, int n_fe_degree>
   PetscErrorCode SolverNewton<dim, n_fe_degree>::apply_pc_multilevel (
@@ -842,7 +879,9 @@ template <int dim, int n_fe_degree>
     MatAssemblyEnd(MatrixM, MAT_FINAL_ASSEMBLY);
 
     EPS eps;
-    EPSCreate(comm, &eps);
+    // The projected matrices are MPI_COMM_SELF dense objects, replicated on
+    // every rank, so the small dense eigenproblem is solved redundantly here.
+    EPSCreate(MPI_COMM_SELF, &eps);
     EPSSetType(eps, EPSLAPACK);
     EPSSetDimensions(eps, n_eigenvalues, PETSC_DECIDE, PETSC_DECIDE);
     EPSSetOperators(eps, MatrixM, MatrixL);
@@ -957,8 +996,9 @@ template <int dim, int n_fe_degree>
 //
 //  }
 
-/*
- *
+/**
+ * @brief Compute the relative residual norms ||M*phi - eig*L*phi|| / eig of
+ *        the current eigenpairs.
  */
 template <int dim, int n_fe_degree>
   void SolverNewton<dim, n_fe_degree>::validate (
@@ -1034,7 +1074,7 @@ template <int dim, int n_fe_degree>
     double tol[8] =
                       { tol_eps * 1e+5, tol_eps * 1e+3, tol_eps, tol_eps * 1e-2,
                         tol_eps * 1e-2,
-                        tol_eps * 1e-2, tol_eps * 1e-2 };
+                        tol_eps * 1e-2, tol_eps * 1e-2, tol_eps * 1e-2 };
 
     if (hybrid == true)
       for (unsigned int i = 0; i < 8; i++)
@@ -1160,7 +1200,10 @@ template <int dim, int n_fe_degree>
 
       //    std::cout<<"NEWTON its: "<<its<<std::endl;
       sumits += its;
-      copy_to_BlockVector(incZ, inc);
+      // inc solves the extended system, so it is n_eigenvalues longer than the
+      // flux: its tail holds the eigenvalue increments, which incZ has no room
+      // for and does not want.
+      copy_head_to_BlockVector(incZ, inc);
 
       V[i] = Z[i];
       V[i].add(-1.0, incZ);
@@ -1198,12 +1241,13 @@ template <int dim, int n_fe_degree>
 
 //
 //    cout_int << "Mean its: " << sumits / n_eigenvalues << std::endl;
-//    cout << "Time in this it.: " << time_it.cpu_time() << std::endl;
+//    cout << "Time in this it.: " << time_it.wall_time() << std::endl;
 
   }
 
 /**
- *
+ * @brief Bi-orthogonalise the direct modes against the adjoint ones, so that
+ *        phiadj[i] * phi[j] = delta_ij.
  */
 template <int dim, int n_fe_degree>
   void SolverNewton<dim, n_fe_degree>::gram_schmidt_bior (

@@ -62,12 +62,14 @@
 #include "eps_solvers/eps_solver_2g.h"
 #include "matrix_operators/matrix_operators_sdpn.h"
 
-/**
- *
- */
 using namespace dealii;
 
-// Here begins the important class StaticSPN that defines all the problem
+/**
+ * @brief Steady-state solver for the SDPN (Simplified Double-PN) approximation.
+ *
+ * As StaticSPN, but with the double-PN closure and boundary treatment selected
+ * by SPDN_Type (Damian or Nazari).
+ */
 template <int dim, int n_fe_degree>
   class StaticSDPN
   {
@@ -82,7 +84,6 @@ template <int dim, int n_fe_degree>
     void run ();
 
     // Parse input files
-    void parse_xsec_ext_file (std::string);
     void get_parameters_from_command_line ();
 
     // Build grid
@@ -180,8 +181,8 @@ template <int dim, int n_fe_degree>
     double tol_eps;
     double tol_ksp;
 
-    std::string renumbering;
     std::string solver_type;
+    std::string precond_type;
 
     std::vector<double> albedo_factors;
     double memory_consumption;

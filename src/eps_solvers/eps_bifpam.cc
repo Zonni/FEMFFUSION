@@ -28,6 +28,7 @@
 #include <petscksp.h>
 #include <petscdm.h>
 
+#include <algorithm>
 #include <stdlib.h>
 #include <stdio.h>
 #include <petscmat.h>
@@ -37,7 +38,8 @@
 #include "../../include/eps_solvers/eps_bifpam.h"
 
 /**
- *
+ * @brief Construct the BIFPAM (Block Inverse-Free Preconditioned Arnoldi
+ *        Method) eigenvalue solver from the transport and fission operators.
  */
 template <int dim, int n_fe_degree>
   SolverBIFPAM<dim, n_fe_degree>::SolverBIFPAM (
@@ -99,7 +101,11 @@ template <int dim, int n_fe_degree>
   }
 
 /**
+ * @brief Solve L*phi = (1/keff) * M*phi for the requested eigenpairs.
  *
+ * Builds a Krylov subspace of dimension dim_subkry per requested eigenvalue
+ * without ever inverting L, extracts the Ritz pairs and locks the converged
+ * ones, repeating until every eigenpair meets the residual tolerance.
  */
 template <int dim, int n_fe_degree>
   void SolverBIFPAM<dim, n_fe_degree>::solve (
@@ -144,12 +150,6 @@ template <int dim, int n_fe_degree>
 
     // Auxiliary index vectors
     rho.resize(n_eigenvalues);
-    indx.resize(n_blocks);
-    for (unsigned int b = 0; b < n_blocks; ++b)
-      PetscMalloc1(n_size_per_block, &indx[b]);
-    for (unsigned int b = 0; b < n_blocks; ++b)
-      for (unsigned int i = 0; i < n_size_per_block; ++i)
-        indx[b][i] = n_size_per_block * b + i;
 
     /***************************
      *  SETUP PRECONDITIONERS  *
@@ -157,7 +157,7 @@ template <int dim, int n_fe_degree>
 
     if (precond == true)
       setup_preconditioner();
-    verb_by_it << "    Preconditioner Build. Time=" << timer.cpu_time() << " s."
+    verb_by_it << "    Preconditioner Build. Time=" << timer.wall_time() << " s."
          << std::endl;
 
     /*********************
@@ -165,18 +165,18 @@ template <int dim, int n_fe_degree>
      *********************/
 
     initialize(phi_sol);
-    verb_by_it << "    Initial Guess obtained. Time=" << timer.cpu_time() << " s."
+    verb_by_it << "    Initial Guess obtained. Time=" << timer.wall_time() << " s."
          << std::endl;
 
     // Residual error in the initialization
     validate(phi_sol, rho, residual_norm);
 
     res.push_back(residual_norm);
-    res_times.push_back(double(timer.cpu_time()));
+    res_times.push_back(double(timer.wall_time()));
 
     cout << "         Iteration " << 0 << " -> " << " eig: " << rho[0]
          << "  norm: "
-         << residual_norm << "  time: " << timer.cpu_time()
+         << residual_norm << "  time: " << timer.wall_time()
          << " s"
          << std::endl;
 
@@ -187,6 +187,9 @@ template <int dim, int n_fe_degree>
      ******************************/
     while (residual_norm > tol_eps )
     {
+      // Match the inner accuracy to the outer one before this sweep.
+      update_inner_tolerance(residual_norm);
+
       n_vec = 0;
       // Obtain the basis of Krylov subspace
       // with the Arnoldi process for each eigenvector
@@ -203,11 +206,11 @@ template <int dim, int n_fe_degree>
       // Show and save information
       cout << "         Iteration " << its << " -> " << " eig: " << rho[0]
            << "  norm: "
-           << residual_norm << "  time: " << timer.cpu_time()
+           << residual_norm << "  time: " << timer.wall_time()
            << " s"
            << std::endl;
       res.push_back(residual_norm);
-      res_times.push_back(double(timer.cpu_time()));
+      res_times.push_back(double(timer.wall_time()));
       its++;
 
       AssertRelease(its < maxits, "Problem Not Converged in the given iterations");
@@ -261,7 +264,8 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Solve the adjoint problem by running the same iteration on the
+ *        transposed operators.
  */
 template <int dim, int n_fe_degree>
   void SolverBIFPAM<dim, n_fe_degree>::solve_adjoint (
@@ -282,30 +286,84 @@ template <int dim, int n_fe_degree>
 		gram_schmidt_bior(phi, phi_adj);
 
   }
-/*
- *
+/**
+ * @brief Set the starting subspace, either from the supplied initial vectors
+ *        or from a flat guess when none are given.
  */
+namespace
+{
+  /**
+   * @brief A value in (0, 1) determined by a seed and a global index.
+   *
+   * splitmix64, used as a counter-based generator: the value of an entry
+   * depends only on which entry it is, never on how many numbers were drawn
+   * before it. That is what makes a starting vector reproducible both across
+   * runs and across the number of processes the mesh is split over. The range
+   * is the one PetscRandom's default gave, all positive, because the dominant
+   * flux mode is positive and a sign-alternating start can be close enough to
+   * orthogonal to it that a Rayleigh-Ritz step returns nonsense.
+   */
+  inline double random_unit_from_index (const unsigned long seed,
+    const unsigned long index)
+  {
+    unsigned long z = seed * 0x9E3779B97F4A7C15ULL + index + 0x9E3779B97F4A7C15ULL;
+    z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ULL;
+    z = (z ^ (z >> 27)) * 0x94D049BB133111EBULL;
+    z = z ^ (z >> 31);
+    // 53 bits, the mantissa, scaled into (0, 1).
+    return ((z >> 11) + 0.5) * (1.0 / 9007199254740992.0);
+  }
+}
+
 template <int dim, int n_fe_degree>
   void SolverBIFPAM<dim, n_fe_degree>::initialize (
     std::vector<PETScWrappers::MPI::BlockVector>& phi_initial)
   {
     if (init_type == "random" or phi_initial.size() < n_eigenvalues)
     {
-      PetscRandom rnd;
 
       std::vector<PETScWrappers::MPI::BlockVector> phi_sol(n_eigenvalues);
       for (unsigned int neig = 0; neig < n_eigenvalues; neig++)
         phi_sol[neig].reinit(n_blocks, comm, n_size_per_block,
           n_size_per_block_local);
 
+      // Filled from a generator of our own rather than PetscRandom. PETSCRAND
+      // draws from the C library's rand(), which is process-global: left
+      // unseeded the starting vectors depended on how many random numbers the
+      // rest of the process had already drawn, so the same input converged to a
+      // slightly different eigenvector run alone and run from inside the test
+      // suite, and everything built on it moved with it. Reseeding rand() per
+      // vector is no good either, since srand() with nearby seeds returns
+      // sequences close enough to linearly related that the Gram-Schmidt below
+      // refuses them. The counter-based generator above is deterministic, well
+      // separated between vectors, and owes nothing to the rest of the
+      // process.
+      const unsigned long seed_base = 19;
+      const unsigned long seed_stride = 7919;
+
       for (unsigned int eig = 0; eig < n_eigenvalues; ++eig)
       {
         for (unsigned int b = 0; b < n_blocks; ++b)
         {
-          PetscRandomCreate(comm, &rnd);
-          PetscRandomSetType(rnd, PETSCRAND);
-          VecSetRandom(phi_sol[eig].block(b), rnd);
-          PetscRandomDestroy(&rnd);
+          // Each entry is drawn from its own global index rather than from a
+          // running sequence, so the vector is the same however the mesh is
+          // split across ranks. Seeding one generator per rank and walking it
+          // over the locally owned range instead gave every rank the same
+          // numbers, which on a symmetric reactor made the starting vectors
+          // periodic and the run end in nan.
+          const unsigned long seed = seed_base
+                                     + seed_stride * (eig * n_blocks + b);
+
+          PETScWrappers::MPI::Vector &block = phi_sol[eig].block(b);
+          // local_range() rather than locally_owned_elements(): the latter
+          // returns the index set by value, so iterating it directly walks a
+          // temporary that is already destroyed, which fed VecSetValues
+          // indices belonging to another rank and deadlocked the assembly.
+          const std::pair<unsigned int, unsigned int> range =
+              block.local_range();
+          for (unsigned int i = range.first; i < range.second; ++i)
+            block(i) = random_unit_from_index(seed, i);
+          block.compress(VectorOperation::insert);
         }
 
         phi_sol[eig] /= phi_sol[eig].l2_norm();
@@ -380,7 +438,7 @@ template <int dim, int n_fe_degree>
       MatDestroy(&shellmatL);
 
       std::cout << "      Time Setup Krylov Initialization: "
-                << timekrylov.cpu_time()
+                << timekrylov.wall_time()
                 << std::endl;
       timekrylov.stop();
 
@@ -388,10 +446,37 @@ template <int dim, int n_fe_degree>
     return;
   }
 
-/*
- *
- *
+/**
+ * @brief Build the inner preconditioner selected by Precond_Type
+ *        (gmresnone, gs-cgilu, ...) and its shell matrices.
  */
+/**
+ * @brief Relax the within-group solve tolerance to match how converged the
+ *        eigenvector currently is.
+ *
+ * Solving the within-group systems to 5e-6 while the eigenvector still carries
+ * a residual of 1e-2 is wasted work: the extra digits are thrown away by the
+ * next Rayleigh-Ritz step. Ask only for two digits below the current outer
+ * residual, never looser than 1e-3 and never tighter than the value the solver
+ * was configured with, so the last iterations are as accurate as before. This
+ * is the same idea the power iteration already uses.
+ */
+template <int dim, int n_fe_degree>
+  void SolverBIFPAM<dim, n_fe_degree>::update_inner_tolerance (
+    double residual_norm)
+  {
+    if (ksp_blocks.empty())
+      return;
+
+    const double tol = std::max(tol_ksp_oneblock,
+      std::min(1e-3, 1e-2 * residual_norm));
+
+    for (unsigned int nb = 0; nb < ksp_blocks.size(); nb++)
+      if (ksp_blocks[nb] != NULL)
+        KSPSetTolerances(ksp_blocks[nb], tol, PETSC_DEFAULT, PETSC_DEFAULT,
+          max_iterations_ksp_oneblock);
+  }
+
 template <int dim, int n_fe_degree>
   void SolverBIFPAM<dim, n_fe_degree>::setup_preconditioner ()
   {
@@ -512,7 +597,39 @@ template <int dim, int n_fe_degree>
             PCSetType(pc, PCBJACOBI);
             PCFactorSetMatOrderingType(pc, MATORDERINGRCM);
             PCFactorSetShiftType(pc, MAT_SHIFT_POSITIVE_DEFINITE);
-            //KSPSetFromOptions(ksp_blocks[nb]);
+            // Let the within-group solve be retuned from the command line
+            // without recompiling, e.g.
+            //   -group_ksp_type gmres -group_pc_type hypre
+            // The defaults above stand when no option is given.
+            KSPSetOptionsPrefix(ksp_blocks[nb], "group_");
+            KSPSetFromOptions(ksp_blocks[nb]);
+            KSPSetUp(ksp_blocks[nb]);
+          }
+        }
+        else if (precond_type == "gs-cgamg")
+        {
+          // Algebraic multigrid on each within-group block. The diagonal
+          // blocks are elliptic, so multigrid converges in far fewer
+          // iterations than an incomplete factorisation where the blocks are
+          // hard: on C5G7 it halves the run. It loses on easy blocks, where
+          // its setup is not amortised, so it is opt-in rather than default.
+          ksp_blocks.resize(n_blocks);
+          for (unsigned int nb = 0; nb < n_blocks; nb++)
+          {
+            PC pc_amg;
+            KSPCreate(comm, &(ksp_blocks[nb]));
+            KSPSetType(ksp_blocks[nb], KSPCG);
+            KSPSetTolerances(ksp_blocks[nb], tol_ksp_oneblock,
+            PETSC_DEFAULT,
+            PETSC_DEFAULT, max_iterations_ksp_oneblock);
+            KSPSetOperators(ksp_blocks[nb], L.block(nb, nb),
+              L.block(nb, nb));
+            KSPSetNormType(ksp_blocks[nb], KSP_NORM_UNPRECONDITIONED);
+            KSPGetPC(ksp_blocks[nb], &pc_amg);
+            PCSetType(pc_amg, PCHYPRE);
+            PCHYPRESetType(pc_amg, "boomeramg");
+            KSPSetOptionsPrefix(ksp_blocks[nb], "group_");
+            KSPSetFromOptions(ksp_blocks[nb]);
             KSPSetUp(ksp_blocks[nb]);
           }
         }
@@ -560,7 +677,7 @@ template <int dim, int n_fe_degree>
     return;
   }
 /**
- *
+ * @brief Destructor: release the PETSc objects owned by the solver.
  */
 template <int dim, int n_fe_degree>
   SolverBIFPAM<dim, n_fe_degree>::~SolverBIFPAM ()
@@ -595,7 +712,8 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Compute the starting Rayleigh quotients rho = (phi, M*phi) / (phi, L*phi)
+ *        for the initial vectors.
  */
 template <int dim, int n_fe_degree>
   void SolverBIFPAM<dim, n_fe_degree>::initial_rho (
@@ -626,7 +744,11 @@ template <int dim, int n_fe_degree>
   }
 
 /**
+ * @brief Build one block of the inverse-free Krylov subspace for eigenvalue
+ *        @p eig, starting from @p phi_locking and the current estimate @p rho.
  *
+ * The basis is generated from the residual operator M - rho*L, which is why no
+ * inversion of L is needed.
  */
 template <int dim, int n_fe_degree>
   void SolverBIFPAM<dim, n_fe_degree>::arnoldi (unsigned int eig,
@@ -681,7 +803,8 @@ template <int dim, int n_fe_degree>
           inter2.add(-rho, inter);
           copy_to_Vec(inter2vec, inter2);
           KSPSolve(ksp, inter2vec, intervec);
-          copy_to_BlockVector(inter, inter2vec);
+          // intervec holds the solution; inter2vec is still the right-hand side.
+          copy_to_BlockVector(inter, intervec);
           n_apl_prec++;
         }
         else if (precond_type.compare(0, 2, "gs") == 0)
@@ -726,7 +849,8 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Compute the relative residual norm ||M*Z - eig*L*Z|| / eig of a
+ *        single Ritz pair.
  */
 template <int dim, int n_fe_degree>
   void SolverBIFPAM<dim, n_fe_degree>::validate (
@@ -747,8 +871,8 @@ template <int dim, int n_fe_degree>
 
     return;
   }
-/*
- *
+/**
+ * @brief Compute the residual norms of every Ritz pair at once.
  */
 template <int dim, int n_fe_degree>
   void SolverBIFPAM<dim, n_fe_degree>::validate (
@@ -788,7 +912,7 @@ template <int dim, int n_fe_degree>
 
   }
 /**
- *
+ * @brief Apply one block Gauss-Seidel sweep as the inner preconditioner.
  */
 template <int dim, int n_fe_degree>
   void SolverBIFPAM<dim, n_fe_degree>::apply_pc_gs (
@@ -824,7 +948,8 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Apply one block Gauss-Seidel sweep on the transposed operators, for
+ *        the adjoint iteration.
  */
 template <int dim, int n_fe_degree>
   void SolverBIFPAM<dim, n_fe_degree>::apply_pc_gs_adj (
@@ -859,7 +984,7 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Re-orthonormalise the subspace with a modified Gram-Schmidt sweep.
  */
 template <int dim, int n_fe_degree>
   void SolverBIFPAM<dim, n_fe_degree>::gram_schmidt_mod (
@@ -887,13 +1012,20 @@ template <int dim, int n_fe_degree>
       }
     }
 
-    // Checking the vectors are ortonormalized
+    // Checking the vectors are orthogonal, relative to their norms: they are
+    // not normalized yet, and the product of two vectors of norm 40 carries
+    // a rounding of 1e-13 on its own. An absolute 1e-15 passed or failed on
+    // the order PETSc happened to sum in.
     for (unsigned int i = 0; i < size; ++i)
     {
       for (unsigned int j = i + 1; j < size; ++j)
       {
-        s = phi1_ort[i] * phi1_ort[j];
-        AssertRelease(abs(s - 0.0) < 1e-15, "Error in gram-schmidt.");
+        s = (phi1_ort[i] * phi1_ort[j])
+            / (phi1_ort[i].l2_norm() * phi1_ort[j].l2_norm());
+        AssertRelease(std::abs(s) < 1e-10,
+          "Error in gram-schmidt: the cosine between vectors "
+          + num_to_str(i) + " and " + num_to_str(j) + " is "
+          + num_to_str(s) + ".");
       }
     }
 
@@ -908,7 +1040,9 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Rayleigh-Ritz extraction: project L and M onto the subspace @p V,
+ *        solve the small dense generalized eigenproblem and return the Ritz
+ *        values in @p eigs.
  */
 template <int dim, int n_fe_degree>
   void SolverBIFPAM<dim, n_fe_degree>::rayleigh_ritz_gen (
@@ -916,6 +1050,35 @@ template <int dim, int n_fe_degree>
     std::vector<double> &eigs)
   {
     unsigned int dim_mat = (dim_subkry + 1) * n_eigenvalues;
+
+    // Orthonormalize the whole basis, twice, and drop the vectors that are
+    // already in the span of the others. arnoldi() orthogonalizes each
+    // eigenvector's block only within itself, and the blocks of eigenvectors
+    // whose residuals point the same way (5 eigenvalues of BIBLIS from a
+    // random start) span nearly the same space. The projected pencil is then
+    // nearly singular and LAPACK's tgexc gives up reordering it; with the
+    // error unchecked bifpam carried on and returned k = 0.781386 on the
+    // Ubuntu 26.04 stack. The span, and so the Ritz pairs, are unchanged.
+    unsigned int n_kept = 0;
+    for (unsigned int j = 0; j < dim_mat; ++j)
+    {
+      const double norm_before = big_Z[j].l2_norm();
+      for (unsigned int pass = 0; pass < 2; ++pass)
+        for (unsigned int i = 0; i < n_kept; ++i)
+          big_Z[j].add(-(big_Z[i] * big_Z[j]), big_Z[i]);
+      const double norm_after = big_Z[j].l2_norm();
+      if (norm_after <= 1e-10 * norm_before)
+        continue;
+      big_Z[j] /= norm_after;
+      if (j != n_kept)
+        big_Z[n_kept].swap(big_Z[j]);
+      n_kept++;
+    }
+    AssertRelease(n_kept >= n_eigenvalues,
+      "bifpam: the subspace has dimension " + num_to_str(n_kept)
+      + ", fewer than the " + num_to_str(n_eigenvalues)
+      + " eigenvalues requested");
+    dim_mat = n_kept;
 
     Mat MatrixL, MatrixM;
     MatCreateSeqDense(MPI_COMM_SELF, dim_mat, dim_mat, NULL, &MatrixM);
@@ -961,7 +1124,9 @@ template <int dim, int n_fe_degree>
     MatAssemblyEnd(MatrixM, MAT_FINAL_ASSEMBLY);
 
     EPS eps;
-    EPSCreate(comm, &eps);
+    // The projected matrices are MPI_COMM_SELF dense objects, replicated on
+    // every rank, so the small dense eigenproblem is solved redundantly here.
+    EPSCreate(MPI_COMM_SELF, &eps);
     EPSSetType(eps, EPSLAPACK);
     EPSSetDimensions(eps, n_eigenvalues, PETSC_DECIDE, PETSC_DECIDE);
     EPSSetOperators(eps, MatrixM, MatrixL);
@@ -969,7 +1134,13 @@ template <int dim, int n_fe_degree>
     EPSSetTolerances(eps, 1e-12, 1000);
     EPSSetFromOptions(eps);
     EPSSetUp(eps);
-    EPSSolve(eps);
+    PetscErrorCode ierr = EPSSolve(eps);
+    PetscInt n_conv = 0;
+    EPSGetConverged(eps, &n_conv);
+    AssertRelease(ierr == 0 and n_conv >= static_cast<PetscInt>(n_eigenvalues),
+      "bifpam: the projected eigenproblem failed (PETSc error "
+      + num_to_str(int(ierr)) + ", " + num_to_str(int(n_conv)) + " of "
+      + num_to_str(n_eigenvalues) + " eigenpairs)");
 
     std::vector<PETScWrappers::MPI::Vector> eigenvectors;
     eigenvectors.resize(n_eigenvalues);
@@ -1010,7 +1181,8 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Rayleigh-Ritz extraction that also returns the Ritz vectors, used
+ *        when the subspace has to be restarted.
  */
 template <int dim, int n_fe_degree>
   void SolverBIFPAM<dim, n_fe_degree>::rayleigh_ritz_gen (
@@ -1067,7 +1239,9 @@ template <int dim, int n_fe_degree>
     MatAssemblyEnd(MatrixM, MAT_FINAL_ASSEMBLY);
 
     EPS eps;
-    EPSCreate(comm, &eps);
+    // The projected matrices are MPI_COMM_SELF dense objects, replicated on
+    // every rank, so the small dense eigenproblem is solved redundantly here.
+    EPSCreate(MPI_COMM_SELF, &eps);
     EPSSetType(eps, EPSLAPACK);
     EPSSetDimensions(eps, n_eigenvalues, PETSC_DECIDE, PETSC_DECIDE);
     EPSSetOperators(eps, MatrixM, MatrixL);
@@ -1075,7 +1249,13 @@ template <int dim, int n_fe_degree>
     EPSSetTolerances(eps, 1e-12, 1000);
     EPSSetFromOptions(eps);
     EPSSetUp(eps);
-    EPSSolve(eps);
+    PetscErrorCode ierr = EPSSolve(eps);
+    PetscInt n_conv = 0;
+    EPSGetConverged(eps, &n_conv);
+    AssertRelease(ierr == 0 and n_conv >= static_cast<PetscInt>(n_eigenvalues),
+      "bifpam: the projected eigenproblem failed (PETSc error "
+      + num_to_str(int(ierr)) + ", " + num_to_str(int(n_conv)) + " of "
+      + num_to_str(n_eigenvalues) + " eigenpairs)");
 
     std::vector<PETScWrappers::MPI::Vector> eigenvectors;
     eigenvectors.resize(n_eigenvalues);
@@ -1219,7 +1399,8 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Classical Arnoldi used only to build the initial Krylov subspace
+ *        before the inverse-free iteration takes over.
  */
 template <int dim, int n_fe_degree>
   void SolverBIFPAM<dim, n_fe_degree>::arnoldi_classical (
@@ -1238,8 +1419,10 @@ template <int dim, int n_fe_degree>
     PETScWrappers::MPI::BlockVector inter2(n_blocks, comm, n_size_per_block,
       n_size_per_block_local);
     Vec intervec, inter2vec;
-    VecCreateSeq(comm, n_size, &intervec);
-    VecCreateSeq(comm, n_size, &inter2vec);
+    VecCreate(comm, &intervec);
+    VecSetSizes(intervec, n_size_local, n_size);
+    VecSetFromOptions(intervec);
+    VecDuplicate(intervec, &inter2vec);
 
     double hvalue;
 
@@ -1273,7 +1456,8 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Bi-orthogonalise the direct modes against the adjoint ones, so that
+ *        phiadj[i] * phi[j] = delta_ij.
  */
 template <int dim, int n_fe_degree>
   void SolverBIFPAM<dim, n_fe_degree>::gram_schmidt_bior (

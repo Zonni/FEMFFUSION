@@ -1,0 +1,24 @@
+# Seven-group C5G7 on a Composed geometry read from a triangulation file,
+# solved fully matrix-free.
+#
+# This is the shape that used to segfault. A Composed geometry keys its cross
+# sections by material id, but PoissonOperator always indexed by cell user
+# index, which on a mesh this size runs off the end of the coefficient table.
+# Smaller Composed cases do not catch it because there the two indexings
+# happen to agree.
+set Dimension              = 2
+set N_Eigenvalues          = 1
+set Transport_Appr         = Diffusion
+set Energy_Groups          = 7
+set FE_Degree              = 1
+set N_Refs_Radial          = 0
+set Geometry_Type          = Composed
+set Geometry_Filename      = examples/2D_C5G7_NN/NN1.2/input.geom.xml
+set XSECS_Filename         = examples/2D_C5G7_NN/NN1.2/input.xs.xml
+set XSEC_Type              = XML
+set Output_Flag            = false
+set Print_Grid_Flag        = false
+set Output_Filename        = test/2D_C5G7_matrixfree/c5g7_ref0_fullmatrixfree.out
+set Matrix_Free_Type       = full_matrixfree
+set Solver_Type            = bifpam
+set P_Init                 = false

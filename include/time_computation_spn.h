@@ -52,19 +52,10 @@
 #include "static_spn.h"
 #include "eps_solvers/preconditioner.h"
 
-/**
- *
- */
-
 using namespace dealii;
 
 template <int dim, int n_fe_degree>
   void shell_time_matrix_spn (Mat shell_mat,
-    Vec src_,
-    Vec dst_);
-
-template <int dim, int n_fe_degree>
-  PetscErrorCode gauss_seidel_apply_spn (PC pc,
     Vec src_,
     Vec dst_);
 
@@ -95,7 +86,6 @@ template <int dim, int n_fe_degree>
     void assemble_matrices ();
     void assemble_small_time_decay_matrix ();
     //    void assemble_small_fission_matrices();
-    void assemble_small_delayed_fission_matrices ();
     void assemble_spectrum_matrices ();
     void assemble_small_mass_matrix ();
     void assemble_small_decay_matrix ();
@@ -172,6 +162,11 @@ template <int dim, int n_fe_degree>
 
     std::vector<PETScWrappers::MPI::BlockVector> phi;
     PETScWrappers::MPI::BlockVector u, E, phi_critic;
+    // Rolling window of previous solutions, the history the Broyden
+    // preconditioners build their secant update from.
+    std::vector<PETScWrappers::MPI::BlockVector> vectors_sols;
+    // Work vectors of the shell matrix-vector product, allocated once.
+    PETScWrappers::MPI::BlockVector shell_src, shell_dst;
     PETScWrappers::MPI::BlockVector phi_norm;
     std::vector<PETScWrappers::MPI::Vector> PCk;
     std::vector<PETScWrappers::MPI::Vector> Ck;
@@ -198,7 +193,6 @@ template <int dim, int n_fe_degree>
 
     // Solver Options
     double tol_ksp;
-    std::string renumbering;
     std::string time_scheme;
     std::string type_preconditioner;
     std::string initial_preconditioner;
@@ -221,6 +215,8 @@ template <int dim, int n_fe_degree>
     PetscInt totalits;
     std::vector<double> solver_its;
     std::vector<double> cpu_time;
+    // Wall time of the assembly and of the linear solve, per step.
+    std::vector<double> time_assembly, time_solve;
 
     std::vector<KSP> ksp_blocks;
 

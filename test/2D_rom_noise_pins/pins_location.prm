@@ -1,0 +1,29 @@
+# Reduced noise model over the location of the perturbation on a Composed
+# geometry: a 3x3 lattice of C5G7 pins, where a location is a pin. The .dxs
+# perturbs the four fuel mixes, so the seven fuel pins are the candidates and
+# the two guide tubes are not. With every candidate trained the model is exact.
+
+set Dimension            = 2
+set N_Eigenvalues        = 1
+set Transport_Appr       = Diffusion
+set Geometry_Type        = Composed
+set XSEC_Type            = XML
+set Energy_Groups        = 7
+set N_Refs_Radial        = 0
+set FE_Degree            = 1
+set Output_Flag          = false
+set Print_Grid_Flag      = false
+set Output_Filename      = test/2D_rom_noise_pins/pins_location.out
+set Geometry_Filename    = test/2D_rom_noise_pins/geom.xml
+set XSECS_Filename       = test/2D_rom_noise_pins/c5g7.xs.xml
+set DS_Filename          = test/2D_rom_noise_pins/c5g7.dxs.xml
+set DYN_Filename         = test/2D_rom_noise_pins/c5g7.dyn.prm
+set PREC_Filename        = test/2D_rom_noise_pins/c5g7.prec
+set EPS_Tolerance        = 1e-10
+set KSP_Tolerance        = 1e-10
+set KSP_Noise_Tolerance  = 1e-12
+set Epsilon_M            = 1e-12
+set ROM_Noise            = true
+set ROM_Noise_Parameter        = location
+set ROM_Noise_Location_Sampling = lhs greedy
+set ROM_Noise_Location_K_List  = 2 4 0

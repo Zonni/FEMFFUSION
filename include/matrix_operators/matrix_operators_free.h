@@ -60,7 +60,8 @@ template <int dim, int n_fe_degree, typename number>
     MassOperator (dealii::MatrixFree<dim, number> &matfree_data);
 
     /**
-     *
+     * @brief Release the material coefficients and the cached diagonal, leaving
+     *        the operator in the state it had before reinit().
      */
     void clear ();
 
@@ -76,7 +77,12 @@ template <int dim, int n_fe_degree, typename number>
       const bool listen_to_material_id);
 
     /**
-     * @brief
+     * @brief Reinit and Assemble the Mass matrix, including the vacuum/albedo
+     *        boundary term weighted by @p _bc_coeff.
+     *
+     * @p _albedo_factors holds one factor per albedo boundary condition, which
+     * is the convention the SPN/SDPN assembled operators use. This overload is
+     * only called by those, the diffusion mass blocks carry no boundary term.
      */
     void reinit (
       const AffineConstraints<double> &_contraints,
@@ -232,6 +238,10 @@ template <int dim, int n_fe_degree, typename number>
     // ROM - LUPOD
     unsigned int apply_on_row_index;
 
+    // Scratch vectors for the PETSc-vector overloads of vmult. They are
+    // allocated once on first use instead of on every product.
+    mutable ParallelVector tmp_src, tmp_dst;
+
   };
 
 // TODO Make a common base class that initializes all the common parameters that use the
@@ -247,12 +257,26 @@ template <int dim, int n_fe_degree, typename number>
     PoissonOperator (dealii::MatrixFree<dim, number> &matfree_data);
 
     /**
-     *
+     * @brief Release the material coefficients and the cached inverse diagonal.
+     *        Overrides MatrixFreeOperators::Base::clear().
      */
      void clear () override;
 
     /**
      * @brief
+     */
+    /**
+     * @brief Reinit the Poisson (diagonal) block.
+     *
+     * @p albedo_per_set selects which of the two albedo conventions this block
+     * follows, so that it matches the assembled operator of its own family:
+     *
+     *  - false (default, diffusion and its time/noise variants): Albedo_Factors
+     *    holds one factor per energy group and albedo boundary, @p _group is
+     *    the energy group, and the factor replaces the 0.5 of a vacuum face.
+     *  - true (SPN, SDPN): Albedo_Factors holds one factor per albedo boundary,
+     *    @p _group is a (group, moment) block index, and the factor multiplies
+     *    the Marshak coefficient passed as @p bc_factor.
      */
     void reinit (
       const unsigned int _group,
@@ -363,7 +387,9 @@ template <int dim, int n_fe_degree, typename number>
       const Vec &src) const;
 
     /**
-     *
+     * @brief Compute and cache the inverse diagonal of the operator, which the
+     *        diagonal and Gauss-Seidel preconditioners need. Overrides
+     *        MatrixFreeOperators::Base::compute_diagonal().
      */
     void compute_diagonal () override;
 
@@ -383,7 +409,9 @@ template <int dim, int n_fe_degree, typename number>
       const std::pair<unsigned int, unsigned int> &cell_range) const;
 
     /**
-     *
+     * @brief MatrixFree cell kernel that evaluates a single row of the operator
+     *        over @p cell_range, used by the vmult_add_row() path where only one
+     *        entry of the product is wanted.
      */
     void cell_local_apply_row (
       const dealii::MatrixFree<dim, number> &matfree_data,
@@ -402,12 +430,19 @@ template <int dim, int n_fe_degree, typename number>
       const std::pair<unsigned int, unsigned int> &face_range) const;
 
     /**
-     *
+     * @brief MatrixFree cell kernel that accumulates the operator diagonal over a
+     *        cell range. Called by compute_diagonal().
      */
     void local_compute_diagonal (const MatrixFree<dim, number> &data,
       ParallelVector &dst,
       const unsigned int&,
       const std::pair<unsigned int, unsigned int> &cell_range) const;
+
+    /**
+     * @brief Index of an albedo boundary condition inside Albedo_Factors, in
+     *        whichever of the two conventions this block was reinit'ed with.
+     */
+    unsigned int albedo_index (const unsigned int boundary_condition) const;
 
     dealii::MatrixFree<dim, number> &matfree_data;
     const std::vector<unsigned int> *materials_vector;
@@ -427,6 +462,10 @@ template <int dim, int n_fe_degree, typename number>
     const AffineConstraints<double> *constraints;
 
     unsigned int apply_on_row_index;
+
+    // Scratch vectors for the PETSc-vector overloads of vmult. They are
+    // allocated once on first use instead of on every product.
+    mutable ParallelVector tmp_src, tmp_dst;
 
   };
 

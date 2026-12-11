@@ -59,6 +59,7 @@
 
 #include "../include/static_spn.h"
 #include "../include/time_computation_spn.h"
+#include "../include/time_scheme.h"
 #include "../include/utils.h"
 #include "../include/io/materials.h"
 #include "../include/io/printing.h"
@@ -127,21 +128,27 @@ template <int dim, int n_fe_degree>
 
     // Solver parameters
     init_delta_t = prm.get_double("Time_Delta");
+    // tol_ksp was never initialised here (only -tol_ksp set it), so the outer
+    // FGMRES tolerance was whatever the memory held. Same rule as the
+    // diffusion transient: a declared-default KSP_Tolerance gives 1e-6, an
+    // explicit value is used as given.
     tol_ksp = static_problem.tol_ksp;
+    if (tol_ksp == 1e-9)
+      tol_ksp = 1e-6;
 
     step = 0;
-    delta_t.push_back(init_delta_t);
     sim_time = 0.0;
     power_total = 0.0;
     its = 0;
     totalits = 0;
 
     get_parameters_from_command_line();
+    // After the options, so that -init_delta_t also sets the first step
+    delta_t.push_back(init_delta_t);
 
     if (prec_flag == false)
     {
-      //n_prec = 0;
-//      beta = 0.0;
+      n_prec = 0;
       materials.remove_precursors();
 
     }
@@ -186,10 +193,15 @@ template <int dim, int n_fe_degree>
     // Precursors coefficients calculations
     // a_hat, a_k,
 
-    std::string noi_file = out_file + ".nos";
-    std::ofstream out3(noi_file.c_str(), std::ios::out);
+    if (print_timefile)
+    {
+      std::string noi_file = out_file + ".nos";
+      std::ofstream out3(noi_file.c_str(), std::ios::out);
+    }
 
     E.reinit(n_groups * n_moments, comm, n_dofs, n_dofs);
+    shell_src.reinit(n_groups * n_moments, comm, n_dofs, n_dofs);
+    shell_dst.reinit(n_groups * n_moments, comm, n_dofs, n_dofs);
 
     PCk.resize(n_prec);
     for (unsigned k = 0; k < n_prec; ++k)
@@ -199,7 +211,7 @@ template <int dim, int n_fe_degree>
 
     // --------------------------------------------------------------------------
 
-    if (time_scheme == "implicit-exponential")
+    if (is_implicit_precursor_scheme(time_scheme))
     {
       if (n_prec > 0)
         BMfree.reinit(materials, full_matrixfree, listen_to_material_id);
@@ -212,8 +224,6 @@ template <int dim, int n_fe_degree>
         PCk[k] *= (1.0 / materials.get_delayed_decay_constant(0, k));
 
       }
-
-      BMfree.clear();
 
     }
     else if (time_scheme == "semi-implicit-exponential")
@@ -237,8 +247,6 @@ template <int dim, int n_fe_degree>
         PCk[k] *= (1.0 / materials.get_delayed_decay_constant(0, k));
 
       }
-
-      BMfree.clear();
     }
     else if (time_scheme == "semi-implicit-euler")
     {
@@ -262,8 +270,6 @@ template <int dim, int n_fe_degree>
         }
         KSPSolve(kspL[np], PCk[np], Ck[np]);
       }
-
-      BMfree.clear();
     }
 
   }
@@ -328,12 +334,14 @@ template <int dim, int n_fe_degree>
 
     unsigned int n_size = Tfree.m();
 
-    MatCreateShell(PETSC_COMM_WORLD, n_size, n_size, n_size, n_size, this,
-      &shell_T);
+    if (shell_T == NULL)
+    {
+      MatCreateShell(PETSC_COMM_WORLD, n_size, n_size, n_size, n_size, this,
+        &shell_T);
 
-    MatShellSetOperation(shell_T, MATOP_MULT,
-      (void (*) ()) shell_time_matrix_spn<dim, n_fe_degree>);
-    ;
+      MatShellSetOperation(shell_T, MATOP_MULT,
+        (void (*) ()) shell_time_matrix_spn<dim, n_fe_degree>);
+    }
     if (step == 0)
       verbose_cout << "  Memory consumption of the matrix SPN: "
       << Tfree.memory_consumption() * 1e-6
@@ -349,23 +357,33 @@ template <int dim, int n_fe_degree>
   void TimeNeutronSPN<dim, n_fe_degree>::assemble_small_time_decay_matrix ()
   {
 
-    LP.resize(n_prec);
-    kspLP.resize(n_prec);
-
-    // Making and allocating matrices
-    DynamicSparsityPattern csp8(n_dofs);
-
-    csp8.reinit(n_dofs, n_dofs);
-    DoFTools::make_sparsity_pattern(dof_handler, csp8, constraints, true);
-
-    sp8.copy_from(csp8);
-    sp8.compress();
-
-    for (unsigned int np = 0; np < n_prec; np++)
+    // Sparsity pattern, matrices and solvers are built once; each call only
+    // refills the values, since the decay constants of a mixed material can
+    // change under a moving rod.
+    const bool first_call = LP.empty();
+    if (first_call)
     {
-      LP[np] = new PETScWrappers::SparseMatrix;
-      LP[np]->reinit(sp8);
+      LP.resize(n_prec);
+      kspLP.resize(n_prec);
+
+      // Making and allocating matrices
+      DynamicSparsityPattern csp8(n_dofs);
+
+      csp8.reinit(n_dofs, n_dofs);
+      DoFTools::make_sparsity_pattern(dof_handler, csp8, constraints, true);
+
+      sp8.copy_from(csp8);
+      sp8.compress();
+
+      for (unsigned int np = 0; np < n_prec; np++)
+      {
+        LP[np] = new PETScWrappers::SparseMatrix;
+        LP[np]->reinit(sp8);
+      }
     }
+    else
+      for (unsigned int np = 0; np < n_prec; np++)
+        *(LP[np]) = 0.0;
 
     // ---------------------------------------------------------------------
 
@@ -424,6 +442,8 @@ template <int dim, int n_fe_degree>
       }
 
       LP[np]->compress(VectorOperation::add);
+      if (!first_call)
+        continue;
 
       KSPCreate(PETSC_COMM_WORLD, &kspLP[np]);
       KSPGetPC(kspLP[np], &pcLP[np]);
@@ -728,7 +748,7 @@ template <int dim, int n_fe_degree>
 
       KSPCreate(PETSC_COMM_WORLD, &kspL[np]);
       KSPGetPC(kspL[np], &pcL[np]);
-      KSPSetTolerances(kspL[np], tol_ksp, tol_ksp, PETSC_DEFAULT, 200);
+      KSPSetTolerances(kspL[np], tol_ksp, 0.0, PETSC_DEFAULT, 200);
       KSPSetType(kspL[np], KSPCG);
       PCSetType(pcL[np], PCICC);
       PCFactorSetShiftType(pcL[np], MAT_SHIFT_NONZERO);
@@ -759,7 +779,7 @@ template <int dim, int n_fe_degree>
     {
       KSPCreate(comm, &(ksp_blocks[i]));
       KSPSetType(ksp_blocks[i], KSPCG);
-      KSPSetTolerances(ksp_blocks[i], tol_ksp_block, tol_ksp_block,
+      KSPSetTolerances(ksp_blocks[i], tol_ksp_block, 0.0,
       PETSC_DEFAULT, 50);
       KSPSetOperators(ksp_blocks[i], Tfree.block(i, i), Tfree.block(i, i));
       KSPSetNormType(ksp_blocks[i], KSP_NORM_PRECONDITIONED);
@@ -827,11 +847,9 @@ template <int dim, int n_fe_degree>
 
     // E =R*u_old
     Rfree.vmult(E, u);
-    if (type_perturbation != "Step_Change_Material" or step < 1)
-      Rfree.clear();
     E *= 1 / delta_t[step];
 
-    if (time_scheme == "implicit-exponential")
+    if (is_implicit_precursor_scheme(time_scheme))
     {
       // Precursors term
       std::vector<PETScWrappers::MPI::BlockVector> XCk(n_prec);
@@ -850,9 +868,8 @@ template <int dim, int n_fe_degree>
       for (unsigned int p = 0; p < n_prec; ++p)
       {
         exp_factor = materials.get_delayed_decay_constant(0, p)
-                     * exp(
-                       -materials.get_delayed_decay_constant(0, p)
-                       * delta_t[step]);
+                     * precursor_decay_factor(time_scheme,
+                       materials.get_delayed_decay_constant(0, p), delta_t[step]);
         E.add(exp_factor, XCk[p]);
       }
 
@@ -913,11 +930,15 @@ template <int dim, int n_fe_degree>
     {
       // Setup the preconditioner
       setup_preconditioner();
+    }
 
+    // Operators, shell matrix and Krylov solver persist across steps.
+    if (ksp == NULL)
+    {
       // Setup the solver
       KSPCreate(comm, &ksp);
       KSPGetPC(ksp, &pc);
-      KSPSetTolerances(ksp, tol_ksp, tol_ksp, PETSC_DEFAULT, 400);
+      KSPSetTolerances(ksp, tol_ksp, 0.0, PETSC_DEFAULT, 400);
       KSPSetType(ksp, KSPFGMRES);
       PCSetType(pc, PCSHELL);
       PCShellSetApply(pc, apply_preconditioner_spn<dim, n_fe_degree>);
@@ -940,8 +961,20 @@ template <int dim, int n_fe_degree>
 
     its = 0;
     KSPGetIterationNumber(ksp, &its);
+
+    // Nothing used to check this, so a preconditioner bad enough to exhaust
+    // the iteration cap would let the transient march on with an unconverged
+    // step and no warning at all.
+    KSPConvergedReason reason;
+    KSPGetConvergedReason(ksp, &reason);
+    AssertRelease(reason > 0,
+      "The time step linear solver did not converge at step " + num_to_str(step)
+        + " (PETSc reason " + num_to_str(static_cast<int>(reason))
+        + ", " + num_to_str(its) + " of at most 400 iterations). "
+          "Try a different Initial_Time_Preconditioner or "
+          "Type_Time_Preconditioner.");
     solver_its.push_back(its);
-    cpu_time.push_back(timer.cpu_time());
+    cpu_time.push_back(timer.wall_time());
     totalits += its;
 
     if (step % out_interval == 0)
@@ -956,14 +989,6 @@ template <int dim, int n_fe_degree>
 
     uvec.clear();
     Evec.clear();
-
-    if (type_perturbation != "Step_Change_Material" or step < 1)
-    {
-      Tfree.clear();
-      MatDestroy(&shell_T);
-      KSPDestroy(&ksp);
-    }
-
   }
 
 /*
@@ -976,7 +1001,7 @@ template <int dim, int n_fe_degree>
     double expFactor, ak;
     PETScWrappers::MPI::Vector Mxu(comm, n_dofs, n_dofs);
 
-    if (time_scheme == "implicit-exponential"
+    if (is_implicit_precursor_scheme(time_scheme)
         or time_scheme == "semi-implicit-exponential")
     {
       // Computation of XC_k
@@ -986,11 +1011,9 @@ template <int dim, int n_fe_degree>
         for (unsigned int ng = 0; ng < n_groups; ++ng)
           BMfree.vmult_add(ng, k, Mxu, phi[0].block(ng));
         // In Ck_update it is accumulated the produced precursors
-        expFactor = exp(
-          -materials.get_delayed_decay_constant(0, k)
-          * delta_t[step]);
-        ak = 1.0 / materials.get_delayed_decay_constant(0, k)
-             * (1 - expFactor);
+        const double lambda = materials.get_delayed_decay_constant(0, k);
+        expFactor = precursor_decay_factor(time_scheme, lambda, delta_t[step]);
+        ak = precursor_production_factor(time_scheme, lambda, delta_t[step]);
         //Computes Ck = expFactor *  Ck[k] + ak* Mxu;
         PCk[k].sadd(expFactor, ak, Mxu);
 
@@ -1032,8 +1055,7 @@ template <int dim, int n_fe_degree>
       if (type_perturbation != "Step_Change_Material" or step < 1)
         for (unsigned int np = 0; np < n_prec; np++)
         {
-          KSPDestroy(&kspLP[np]);
-          LP[np]->clear();
+          // kept across steps; released after the loop
         }
 
     }
@@ -1041,9 +1063,6 @@ template <int dim, int n_fe_degree>
     {
       AssertRelease(false, "Invalid type of time scheme.");
     }
-
-    if (type_perturbation != "Step_Change_Material" or step < 1)
-      BMfree.clear();
 
   }
 
@@ -1053,13 +1072,6 @@ template <int dim, int n_fe_degree>
 template <int dim, int n_fe_degree>
   void TimeNeutronSPN<dim, n_fe_degree>::setup_preconditioner ()
   {
-
-    // The Broyden updates are not set up in SPN transients (see below), and
-    // applying them uses an uninitialized solver
-    AssertRelease(type_preconditioner == "fixed",
-      "Type_Time_Preconditioner = " + type_preconditioner
-      + " is not implemented in SPN transients, use fixed");
-
     /*
      * Setup the initial preconditioners
      */
@@ -1077,38 +1089,43 @@ template <int dim, int n_fe_degree>
     }
     else if (initial_preconditioner == "diagonal")
     {
-      preconditioner.pc_diagonal_setup();
+      // Built once: it depends on the diagonal of an operator whose
+      // coefficients change slowly, and rebuilding it every step made it
+      // impossible to compare against the gated Gauss-Seidel setup.
+      if (step == 0)
+        preconditioner.pc_diagonal_setup();
     }
     else if (initial_preconditioner == "multilevel")
     {
-      preconditioner.pc_multilevel_setup();
+      if (step == 0)
+        preconditioner.pc_multilevel_setup();
     }
+    else
+      AssertRelease(false,
+        "Initial_Time_Preconditioner " + initial_preconditioner
+          + " is not implemented for the SPN time solver. "
+            "Valid options here are gs-cgilu (default), diagonal and multilevel; "
+            "chebyshev exists only in the diffusion time solver.");
 
     /*
      * Setup the type of preconditioners
      */
     preconditioner.initial_preconditioner = initial_preconditioner;
 
-//	if (type_preconditioner == "good-broyden") {
-//		// Save the previous solutions to update the preconditioner
-//		verbose_cout << "Save previous solutions.." << std::endl;
-//		save_previous_sols();
-//		verbose_cout << "Done!" << std::endl;
-//		// Setup the good_broyden preconditioner
-//		verbose_cout << "Setup good broyden preconditioner.." << std::endl;
-//		preconditioner.pc_good_broyden_setup(vectors_sols);
-//		verbose_cout << "Done" << std::endl;
-//	} else if (type_preconditioner == "bad-broyden") {
-//		// Save the previous solutions to update the preconditioner
-//		verbose_cout << "Save previous solutions.." << std::endl;
-//		save_previous_sols();
-//		verbose_cout << "Done!" << std::endl;
-//		// Setup the good_broyden preconditioner
-//		verbose_cout << "Setup bad broyden preconditioner.." << std::endl;
-//		preconditioner.pc_bad_broyden_setup(vectors_sols);
-//		verbose_cout << "Done" << std::endl;
-//	}
-
+    if (type_preconditioner == "good-broyden")
+    {
+      if (its > 0)
+        preconditioner.good_broyden_destroy();
+      save_previous_sols();
+      preconditioner.pc_good_broyden_setup(vectors_sols);
+    }
+    else if (type_preconditioner == "bad-broyden")
+    {
+      if (its > 0)
+        preconditioner.bad_broyden_destroy();
+      save_previous_sols();
+      preconditioner.pc_bad_broyden_setup(vectors_sols);
+    }
   }
 /**
  * @brief postprocess_time_step
@@ -1117,22 +1134,26 @@ template <int dim, int n_fe_degree>
   void TimeNeutronSPN<dim, n_fe_degree>::save_previous_sols ()
   {
 
-    AssertRelease(false, "This is not implemented");
-//	unsigned int dim_subs = 5;
-//	if (step == 0) {
-//		vectors_sols.resize(1);
-//		vectors_sols[step].reinit(phi);
-//		vectors_sols[step] = phi;
-//	} else if (step < dim_subs + 1) {
-//		vectors_sols.resize(step);
-//		vectors_sols[step - 1].reinit(phi);
-//		vectors_sols[step - 1] = phi;
-//	} else {
-//		for (unsigned int s = 0; s < vectors_sols.size() - 1; s++)
-//			vectors_sols[s] = vectors_sols[s + 1];
-//		vectors_sols[vectors_sols.size() - 1] = phi;
-//	}
-
+    // The history holds the full system vector u, not the scalar flux, since
+    // the Broyden setup multiplies these by the whole time operator.
+    if (step == 0)
+    {
+      vectors_sols.resize(1);
+      vectors_sols[0].reinit(u);
+      vectors_sols[0] = u;
+    }
+    else if (step < preconditioner.dim_subs + 1)
+    {
+      vectors_sols.resize(step);
+      vectors_sols[step - 1].reinit(u);
+      vectors_sols[step - 1] = u;
+    }
+    else
+    {
+      for (unsigned int s = 0; s < vectors_sols.size() - 1; s++)
+        vectors_sols[s] = vectors_sols[s + 1];
+      vectors_sols[vectors_sols.size() - 1] = u;
+    }
   }
 
 /**
@@ -1449,11 +1470,11 @@ template <int dim, int n_fe_degree>
 
     verbose_cout << std::fixed
                  << "   Init time computation...                CPU Time = "
-                 << timer.cpu_time() << " s." << std::endl;
+                 << timer.wall_time() << " s." << std::endl;
     init_time_computation();
 
     verbose_cout << "   Post process first time step...         CPU Time = "
-                 << timer.cpu_time()
+                 << timer.wall_time()
                  << " s." << std::endl;
     postprocess_time_step();
 
@@ -1475,24 +1496,28 @@ template <int dim, int n_fe_degree>
       if (type_perturbation != "Step_Change_Material" or step < 2)
         perturbation.update_xsec(sim_time);
       verbose_cout << "                                          CPU Time = "
-                   << timer.cpu_time()
+                   << timer.wall_time()
                    << " s" << std::endl;
 
       verbose_cout << "   Assembling the time system...  " << std::endl;
+      double t_phase = timer.wall_time();
       if (type_perturbation != "Step_Change_Material" or step < 2)
         assemble_matrices();
+      time_assembly.push_back(timer.wall_time() - t_phase);
       verbose_cout << "                                          CPU Time = "
-                   << timer.cpu_time()
+                   << timer.wall_time()
                    << " s" << std::endl;
 
       verbose_cout << "   Computing the RHS...           " << std::flush;
       compute_RHS();
-      verbose_cout << "        CPU Time = " << timer.cpu_time() << " s"
+      verbose_cout << "        CPU Time = " << timer.wall_time() << " s"
                    << std::endl;
 
       verbose_cout << "   Solving the LHS...             " << std::flush;
+      t_phase = timer.wall_time();
       solve_LHS();
-      verbose_cout << "        CPU Time = " << timer.cpu_time() << " s"
+      time_solve.push_back(timer.wall_time() - t_phase);
+      verbose_cout << "        CPU Time = " << timer.wall_time() << " s"
                    << std::endl;
 
       if (type_perturbation == "Mechanical_Vibration")
@@ -1500,12 +1525,15 @@ template <int dim, int n_fe_degree>
 
       verbose_cout << "   Post-processing time_step...   " << std::flush;
       postprocess_time_step();
-      verbose_cout << "        CPU Time = " << timer.cpu_time() << " s"
+      verbose_cout << "        CPU Time = " << timer.wall_time() << " s"
                    << std::endl;
 
       // ------------------------------------------------------------------------
-      verbose_cout << "      postprocess_noise..." << std::flush;
-      postprocess_noise();
+      if (print_timefile)
+      {
+        verbose_cout << "      postprocess_noise..." << std::flush;
+        postprocess_noise();
+      }
 
       if (out_flag and step % out_interval == 0)
       {
@@ -1528,7 +1556,7 @@ template <int dim, int n_fe_degree>
         cout << "   Total Power " << std::setw(6) << power_total;
         cout << std::fixed << std::setprecision(3) << std::setfill('0');
         cout << "   CPU Time = " << std::setw(5);
-        cout << timer.cpu_time() << std::endl;
+        cout << timer.wall_time() << std::endl;
       }
 
       // Out things in the future will be a function
@@ -1548,9 +1576,27 @@ template <int dim, int n_fe_degree>
       10);
     print_vector_in_file(delta_t, out_file, "Delta t\n", true, 10);
 
-    print_vector_in_file(cpu_time, out_file, "CPU Time\n", true, 10);
+    print_vector_in_file(cpu_time, out_file, "Wall Time\n", true, 10);
 
     print_vector_in_file(solver_its, out_file, "Solver Its\n", true, 10);
+    print_vector_in_file(time_assembly, out_file, "Assembly Time per Step\n", true, 10);
+    print_vector_in_file(time_solve, out_file, "Solve Time per Step\n", true, 10);
+    print_in_file(tol_ksp, out_file, "Time KSP Tolerance used: ", 3);
+
+    Tfree.clear();
+    Rfree.clear();
+    if (n_prec > 0)
+      BMfree.clear();
+    MatDestroy(&shell_T);
+    KSPDestroy(&ksp);
+    for (unsigned int np = 0; np < kspLP.size(); np++)
+    {
+      KSPDestroy(&kspLP[np]);
+      LP[np]->clear();
+      delete LP[np];
+    }
+    LP.clear();
+    kspLP.clear();
 
     if (print_timefile)
     {
@@ -1569,7 +1615,7 @@ template <int dim, int n_fe_degree>
          / preconditioner.n_applications_coarse
       << std::endl;
 
-    cout << "            Finished in " << timer.cpu_time() << " s." << std::endl;
+    cout << "            Finished in " << timer.wall_time() << " s." << std::endl;
 
   }
 
@@ -1607,93 +1653,12 @@ template <int dim, int n_fe_degree>
     TimeNeutronSPN<dim, n_fe_degree> *TSobject = (TimeNeutronSPN<dim,
         n_fe_degree>*) ctx;
 
-    PETScWrappers::MPI::BlockVector src_block;
-    src_block.reinit(TSobject->n_groups * TSobject->n_moments, TSobject->comm,
-      TSobject->n_dofs, TSobject->n_dofs);
-    PETScWrappers::MPI::BlockVector dst_block;
-    dst_block.reinit(TSobject->n_groups * TSobject->n_moments, TSobject->comm,
-      TSobject->n_dofs, TSobject->n_dofs);
-
-    //Multiplication
-    copy_to_BlockVector(src_block, src_);
-    TSobject->Tfree.vmult(dst_block, src_block);
-    copy_to_Vec(dst_, dst_block);
-
-    for (unsigned int ng = 0; ng < TSobject->n_groups * TSobject->n_moments;
-        ng++)
-    {
-      src_block.block(ng).clear();
-      dst_block.block(ng).clear();
-    }
+    // Multiplication through the persistent work vectors
+    copy_to_BlockVector(TSobject->shell_src, src_);
+    TSobject->Tfree.vmult(TSobject->shell_dst, TSobject->shell_src);
+    copy_to_Vec(dst_, TSobject->shell_dst);
 
     return;
-  }
-
-/**
- * @brief Application of the Gauss Seidel Preconditoner.
- */
-template <int dim, int n_fe_degree>
-  PetscErrorCode gauss_seidel_apply_spn (PC pc,
-    Vec src_,
-    Vec dst_)
-  {
-
-// The context of the shell matrix is a pointer to the EPSGeneralizedDavidson object
-// so we can access the data of the problem.
-
-    void *ctx;
-    PCShellGetContext(pc, &ctx);
-
-    TimeNeutronSPN<dim, n_fe_degree> *EPSobject = (TimeNeutronSPN<dim,
-        n_fe_degree>*) ctx;
-
-    PETScWrappers::MPI::BlockVector src_block;
-    src_block.reinit(EPSobject->n_groups * EPSobject->n_moments,
-      EPSobject->comm, EPSobject->n_dofs, EPSobject->n_dofs);
-    PETScWrappers::MPI::BlockVector dst_block;
-    dst_block.reinit(EPSobject->n_groups * EPSobject->n_moments,
-      EPSobject->comm, EPSobject->n_dofs, EPSobject->n_dofs);
-
-    copy_to_BlockVector(src_block, src_);
-    PETScWrappers::MPI::Vector inter1, vecacc;
-    double n_dofs = EPSobject->n_dofs;
-    inter1.reinit(EPSobject->comm, n_dofs, n_dofs);
-    vecacc.reinit(EPSobject->comm, n_dofs, n_dofs);
-
-// Compress all vectors
-    inter1.compress(VectorOperation::insert);
-    vecacc.compress(VectorOperation::insert);
-
-// Compute x1
-    KSPSolve(EPSobject->ksp_blocks[0], src_block.block(0), dst_block.block(0));
-// Compute x2..
-    for (unsigned int ng = 1; ng < EPSobject->n_groups * EPSobject->n_moments;
-        ng++)
-    {
-      vecacc = src_block.block(ng);
-
-      for (unsigned int subg = 0; subg < ng; subg++)
-      {
-        EPSobject->Tfree.vmult(ng, subg, inter1, dst_block.block(subg));
-        VecAXPY(vecacc, -1.0, inter1);
-      }
-      KSPSolve(EPSobject->ksp_blocks[ng], vecacc, dst_block.block(ng));
-
-    }
-
-    copy_to_Vec(dst_, dst_block);
-
-    for (unsigned int ng = 0; ng < EPSobject->n_groups * EPSobject->n_moments;
-        ng++)
-    {
-      src_block.block(ng).clear();
-      dst_block.block(ng).clear();
-    }
-
-    inter1.clear();
-    vecacc.clear();
-
-    return 0;
   }
 
 /**

@@ -4,6 +4,9 @@
  */
 #include <deal.II/base/parameter_handler.h>
 #include <math.h>
+#include <cstdlib>
+#include <sys/wait.h>
+#include <unistd.h>
 #include <iomanip>
 #include <sstream>
 #include <filesystem>
@@ -23,6 +26,8 @@
 #include "../include/noise/noise_full_spn.h"
 
 #include "../include/rom/rom_kinetics.h"
+#include "../include/rom/rom_static.h"
+#include "../include/rom/rom_noise.h"
 #include "../include/rom/rom_utils.h"
 
 using namespace dealii;
@@ -357,25 +362,191 @@ int run_tests ()
   //-----------------------------------------------------------------//
   // TEST   2D_biblis_test
   // Testing degenerated eigenvalues (2 or more equal eigenvalues due to symmetry).
+  // Every BIBLIS reference here uses Sigma_a2 = 0.0750580 for material 1, the
+  // published value; the .xsec files used to carry Nakata's transposed
+  // 0.0750058, which put every k-eff about 15 pcm high (see biblis.xsec).
   input_file = "test/2D_biblis_test/biblis_FE3.prm";
   out_file = "test/2D_biblis_test/biblis_FE3.out";
-  test_keff_problem(input_file, 1.02533);
+  test_keff_problem(input_file, 1.02518);
   std::vector<double> eigs(
-      { 1.02533, 1.01838, 1.01838, 1.00778, 1.00692 });
+      { 1.025180, 1.018218, 1.018218, 1.007705, 1.006674 });
   chek_output_vector(out_file, "The Eigenvalues are:", eigs, eigs.size(), 1e-5);
 
   input_file = "test/2D_biblis_test/biblis_SP3.prm";
-  test_keff_problem(input_file, 1.02201);
+  test_keff_problem(input_file, 1.02187);
 
   // Bifpam solver with FE=1 initialization
   input_file = "test/2D_biblis_test/biblis_bipfam.prm";
-  test_keff_problem(input_file, 1.02533);
+  test_keff_problem(input_file, 1.02518);
   out_file = "test/2D_biblis_test/biblis_bifpam.out";
   chek_output_vector(out_file, "The Eigenvalues are:", eigs, eigs.size(), 1e-5);
 
   // Bifpam solver with FE=1 initialization for SP3
   input_file = "test/2D_biblis_test/biblis_SP3_bifpam.prm";
-  test_keff_problem(input_file, 1.02585);
+  test_keff_problem(input_file, 1.02570);
+
+  // The newton and hybrid solvers on the same reactor, which also has the
+  // degenerate pair above. Both used to die here: newton with a SIGSEGV when
+  // it had no initial guess, and both of them on a vector length mismatch,
+  // since the Newton system carries the eigenvalues alongside the flux.
+  input_file = "test/2D_biblis_test/biblis_newton.prm";
+  test_keff_problem(input_file, 1.02518);
+  out_file = "test/2D_biblis_test/biblis_newton.out";
+  chek_output_vector(out_file, "The Eigenvalues are:", eigs, eigs.size(), 1e-5);
+
+  input_file = "test/2D_biblis_test/biblis_hybrid.prm";
+  test_keff_problem(input_file, 1.02518);
+  out_file = "test/2D_biblis_test/biblis_hybrid.out";
+  chek_output_vector(out_file, "The Eigenvalues are:", eigs, eigs.size(), 1e-5);
+
+  // SDPN. Nothing else in the suite exercises this approximation. The closure
+  // coefficients of matrix_operators_sdpn.cc are tabulated per moment order and
+  // per SPDN_Type, so each combination needs its own case; above SDP3 there are
+  // no coefficients at all and the solvers now refuse instead of returning nan.
+  input_file = "test/2D_biblis_test/biblis_SDP1.prm";
+  test_keff_problem(input_file, 1.0257116);
+  input_file = "test/2D_biblis_test/biblis_SDP2.prm";
+  test_keff_problem(input_file, 1.0257073);
+  input_file = "test/2D_biblis_test/biblis_SDP3.prm";
+  test_keff_problem(input_file, 1.0257078);
+
+  // The Nazari closure instead of the Damian one.
+  input_file = "test/2D_biblis_test/biblis_SDP2_nazari.prm";
+  test_keff_problem(input_file, 1.0257073);
+
+  // Same SDP3 problem with every block assembled. The off-diagonal blocks are
+  // applied matrix-free by default, so this pins the two paths together.
+  input_file = "test/2D_biblis_test/biblis_SDP3_allocated.prm";
+  test_keff_problem(input_file, 1.0257078);
+
+  // Albedo boundary conditions through the three Matrix_Free_Types. They must
+  // all give the same k-effective: the matrix-free blocks used to apply a
+  // hard-coded factor of 100 in place of Albedo_Factors (the mass blocks) and
+  // to index it per energy group without the Marshak weight (the diagonal
+  // blocks), so they disagreed with the assembled ones and the eigenvalue
+  // solver did not converge at all under the default non_diagonal.
+  const double keff_albedo = 1.0257141;
+  input_file = "test/2D_biblis_test/biblis_SP3_albedo_full_allocated.prm";
+  test_keff_problem(input_file, keff_albedo);
+  input_file = "test/2D_biblis_test/biblis_SP3_albedo_non_diagonal.prm";
+  test_keff_problem(input_file, keff_albedo);
+  input_file = "test/2D_biblis_test/biblis_SP3_albedo_full_matrixfree.prm";
+  test_keff_problem(input_file, keff_albedo);
+
+  // The SDPN operators share that boundary code.
+  input_file = "test/2D_biblis_test/biblis_SDP3_albedo.prm";
+  test_keff_problem(input_file, 1.0257190);
+
+  //
+  //-----------------------------------------------------------------//
+  // TEST 1D_read_xs_file
+  // Type_Perturbation = Read_XS_File: a table of cross sections against time,
+  // interpolated linearly between its entries. The reader used to sit inside a
+  // commented-out block, so the table stayed empty and the transient ran with
+  // the cross sections never perturbed - the power stayed flat at 1.0 and even
+  // a missing Read_XS_Filename went unreported. Material 2 here loses 2% of its
+  // thermal absorption over the first half second, which has to move the power.
+  // The table's Sigma_f used to be left undivided by keff, which pulled the
+  // first power down to 0.99873.
+  double power_read_xs[] =
+                             { 9.9999851853e-01, 1.0162026366e+00,
+                               1.0352506995e+00, 1.0561133203e+00,
+                               1.0788624504e+00, 1.1036983565e+00,
+                               1.1308666507e+00, 1.1606574203e+00,
+                               1.1934137901e+00, 1.2295437751e+00,
+                               1.2695356317e+00 };
+  std::vector<double> power_read_xs_file(power_read_xs,
+    power_read_xs + sizeof(power_read_xs) / sizeof(double));
+
+  input_file = "test/1D_read_xs_file/1D_read_xs.prm";
+  test_keff_problem(input_file, 0.982768);
+  test_power_evolution(input_file, power_read_xs_file, 1e-6);
+
+  //
+  //-----------------------------------------------------------------//
+  // TEST 1D_perturbation_functions
+  // The perturbation shapes that used to abort with "not implemented yet" or
+  // "Invalid type of perturbation" and are now real: a step, a randomised step,
+  // and the two forms of the sinusoid.
+
+  // Constant: the cross section named by XS_Name jumps by Amplitude at t > 0.
+  // Material 2 loses 1e-3 of its absorption, so the power climbs.
+  double power_constant[] =
+                              { 9.9999922405e-01, 1.9105648716e+00,
+                                2.5629163975e+00, 3.0228323333e+00,
+                                3.3502678191e+00, 3.5881836277e+00,
+                                3.7659137728e+00, 3.9032504284e+00,
+                                4.0135088900e+00, 4.1056414844e+00,
+                                4.1856669660e+00 };
+  std::vector<double> power_const(power_constant,
+    power_constant + sizeof(power_constant) / sizeof(double));
+  input_file = "test/1D_perturbation_functions/1D_constant.prm";
+  test_keff_problem(input_file, 0.982768);
+  test_power_evolution(input_file, power_const, 1e-6);
+
+  // Random_XS: seven cross sections of every material moved once by up to
+  // XS_Perturbation_Fraction and then held. The draw is seeded, so this is
+  // reproducible.
+  double power_random[] =
+                            { 9.9999922405e-01, 1.1636859652e+00,
+                              1.2275146292e+00, 1.2530222738e+00,
+                              1.2637398851e+00, 1.2687395465e+00,
+                              1.2715234160e+00, 1.2734439122e+00,
+                              1.2750234175e+00, 1.2764638333e+00,
+                              1.2778433367e+00 };
+  std::vector<double> power_rand(power_random,
+    power_random + sizeof(power_random) / sizeof(double));
+  input_file = "test/1D_perturbation_functions/1D_random_xs.prm";
+  test_keff_problem(input_file, 0.982768);
+  test_power_evolution(input_file, power_rand, 1e-6);
+
+  // Sinus driven by Amplitude on one named cross section.
+  double power_sinus_one[] =
+                                { 9.9999922405e-01, 1.0204373754e+00,
+                                  1.0496649225e+00, 1.0843999891e+00,
+                                  1.1239187240e+00, 1.1683721409e+00,
+                                  1.2182595998e+00, 1.2742628916e+00,
+                                  1.3371969542e+00, 1.4079977238e+00,
+                                  1.4877193518e+00 };
+  std::vector<double> power_sin_one(power_sinus_one,
+    power_sinus_one + sizeof(power_sinus_one) / sizeof(double));
+  input_file = "test/1D_perturbation_functions/1D_sinus_one_xs.prm";
+  test_keff_problem(input_file, 0.982768);
+  test_power_evolution(input_file, power_sin_one, 1e-6);
+
+  // Sinus driven by the Amplitudes list over every cross section of a material.
+  // Seven energy groups, so 4 * 7 - 1 = 27 amplitudes; this perturbation used
+  // to refuse anything but two groups.
+  double power_sinus_all[] =
+                                { 9.9999999986e-01, 1.0341214336e+00,
+                                  1.0739076057e+00, 1.1170088721e+00,
+                                  1.1633572892e+00, 1.2130836333e+00,
+                                  1.2663220305e+00, 1.3231831296e+00,
+                                  1.3837408606e+00, 1.4480181659e+00,
+                                  1.5159701326e+00 };
+  std::vector<double> power_sin_all(power_sinus_all,
+    power_sinus_all + sizeof(power_sinus_all) / sizeof(double));
+  input_file = "test/1D_perturbation_functions/1D_sinus_all_7g.prm";
+  test_keff_problem(input_file, 0.837574);
+  test_power_evolution(input_file, power_sin_all, 1e-6);
+
+  // Read_XML_File: interpolate from the cross sections the run started with to
+  // the ones of an XML file, reaching them exactly at Time_End. Every material
+  // ends with 0.5% more thermal absorption, so the power falls smoothly to
+  // about 0.62. Setting that XML to the initial cross sections instead leaves
+  // the power flat, which is how the interpolation was checked.
+  double power_read_xml[] =
+                              { 9.9999922405e-01, 9.6081930665e-01,
+                                9.1239145833e-01, 8.6461399862e-01,
+                                8.2026472880e-01, 7.7977528723e-01,
+                                7.4289183729e-01, 7.0921394789e-01,
+                                6.7835257224e-01, 6.4996700500e-01,
+                                6.2376672434e-01 };
+  std::vector<double> power_xml(power_read_xml,
+    power_read_xml + sizeof(power_read_xml) / sizeof(double));
+  input_file = "test/1D_perturbation_functions/1D_read_xml.prm";
+  test_keff_problem(input_file, 0.982768);
+  test_power_evolution(input_file, power_xml, 1e-6);
 
   //
   //-----------------------------------------------------------------//
@@ -394,6 +565,11 @@ int run_tests ()
   // TEST 2D_pin_structured
   input_file = "test/2D_pin_structured/pin_zerocurrent.prm";
   test_keff_problem(input_file, 2.5);
+
+  // Vacuum boundaries, coarse: refinement 2 at degree 1. Came from the former
+  // 2D_pin_save_load directory, which existed to exercise the mesh cache.
+  input_file = "test/2D_pin_structured/pin_vacuum_fe1.prm";
+  test_keff_problem(input_file, 0.330654);
 
   input_file = "test/2D_pin_structured/pin_zeroflux.prm";
   test_keff_problem(input_file, 0.143272);
@@ -428,17 +604,6 @@ int run_tests ()
   input_file = "test/2D_pin_unstructured/pin_vacuum.prm";
   test_keff_problem(input_file, 0.332854);
 
-  //
-  //-----------------------------------------------------------------//
-  // TEST 2D_pin_save_load
-  std::remove("test/2D_pin_save_load/mesh.tri.vec");
-  std::remove("test/2D_pin_save_load/mesh.tri");
-
-  input_file = "test/2D_pin_save_load/pin_vacuum.prm";
-  test_keff_problem(input_file, 0.330654);
-  // Make it twice to ensure load mesh is working properly
-  input_file = "test/2D_pin_save_load/pin_vacuum.prm";
-  test_keff_problem(input_file, 0.330654);
 
   //
   //-----------------------------------------------------------------//
@@ -495,8 +660,11 @@ int run_tests ()
   input_file = "test/3D_structured/pin_axialrefs.prm";
   test_keff_problem(input_file, 0.147951);
 
+  // Its Z+ face is zero current. The Composed reader used to give every axis
+  // the X pair of the geometry file, so this ran vacuum on all six faces and
+  // gave 0.117764.
   input_file = "test/3D_structured/assembly.prm";
-  test_keff_problem(input_file, 0.117764);
+  test_keff_problem(input_file, 0.156412);
 
   //
   // --------------------------------------------------------------- //
@@ -511,9 +679,58 @@ int run_tests ()
   // ALPHA AND GAMMA MODES
   // --------------------------------------------------------------- //
   input_file = "test/2D_biblis_matrixfree/biblis_FE1_fullmatrixfree.prm";
-  test_keff_problem(input_file, 1.02180);
+  test_keff_problem(input_file, 1.021657);
   input_file = "test/2D_biblis_matrixfree/biblis_FE1_fullmatfree_zerocurrent.prm";
-  test_keff_problem(input_file, 1.02183);
+  test_keff_problem(input_file, 1.021684);
+
+  // The two cases above are 2D and two-group, which for a long time was the
+  // only shape full_matrixfree actually worked in. These three cover the rest:
+  // three dimensions, more than two energy groups, and a Composed geometry,
+  // which keys its cross sections by material id rather than by cell index.
+  input_file = "test/3D_IAEA_test/IAEA_FE1_fullmatrixfree.prm";
+  test_keff_problem(input_file, 1.044931);
+
+  input_file = "test/1D_C5G7_3cells/1D_C5G7_static_fullmatrixfree.prm";
+  test_keff_problem(input_file, 0.7046285);
+
+  input_file = "test/2D_pin_structured/pin_zeroflux_fullmatrixfree.prm";
+  test_keff_problem(input_file, 0.1432704);
+
+  // Curved fuel boundary on the coarsest possible pin, where the fuel edge is a
+  // four-sided polygon and curving it changes the cell shapes as much as it
+  // ever will. The same case at mapping degree 1 gives 0.1145821, so this is a
+  // thousand times the tolerance apart and fails loudly if the pin manifolds
+  // stop reaching the mapping.
+  input_file = "test/2D_pin_structured/pin_zeroflux_mapping2.prm";
+  test_keff_problem(input_file, 0.1355410);
+
+  // The one that actually reproduces the crash. On a mesh this size the cell
+  // user index runs past the end of the material table, which the smaller
+  // Composed cases above do not expose because there the two indexings agree.
+  input_file = "test/2D_C5G7_matrixfree/c5g7_ref0_fullmatrixfree.prm";
+  test_keff_problem(input_file, 1.185103, 1e-4);
+
+  //
+  // --------------------------------------------------------------- //
+  // PARALLEL
+  // --------------------------------------------------------------- //
+  // Every parallel defect this code had survived because the suite only ever
+  // ran on one process. These two run the real binary on two.
+  // slepc_2g exercises the shell matrix sizing and the serial gather in
+  // postprocess; bifpam exercises the projected eigenproblem and the
+  // multilevel initialization.
+  input_file = "test/2D_biblis_test/biblis_FE3.prm";
+  test_keff_problem_mpi(input_file, 1.02518, 2);
+
+  input_file = "test/2D_biblis_test/biblis_bipfam.prm";
+  test_keff_problem_mpi(input_file, 1.02518, 2);
+
+  // Gauss-Davidson used to return a plausible but wrong eigenvalue above one
+  // process and then crash, because the flat work vector and the block vector
+  // are laid out differently across processes.
+  input_file = "test/2D_biblis_test/biblis_FE3_gd.prm";
+  test_keff_problem(input_file, 1.025180);
+  test_keff_problem_mpi(input_file, 1.025180, 2);
 
   // --------------------------------------------------------------- //
   //
@@ -526,7 +743,12 @@ int run_tests ()
   // 2D BIBLIS Noise
   // --------------------------------------------------------------- //
   input_file = "test/2D_biblis_noise/biblis_FE2.prm";
-  test_noise_problem(input_file, 0.816894, 1e-4);
+  test_noise_problem(input_file, 0.815881, 1e-4);
+
+  // Same problem through the gs_gs preconditioner with algebraic multigrid on
+  // the one-block solves. Neither path is exercised by any other case.
+  input_file = "test/2D_biblis_noise/biblis_FE2_amg.prm";
+  test_noise_problem(input_file, 0.815881, 1e-4);
 
   //
   // --------------------------------------------------------------- //
@@ -571,6 +793,10 @@ int run_tests ()
   // --------------------------------------------------------------- //
   // 1D SPN Noise
   // --------------------------------------------------------------- //
+  // One group. Every Gauss-Seidel preconditioner is ill-posed here, because the
+  // real diagonal block it inverts is the critical operator itself, so the
+  // input asks for block_jacobi, which the solver would fall back to anyway.
+  // This case was commented out as "Not converged".
   input_file = "test/1D_noise_SPN_1g/1D_noise_diffusion.prm";
   test_noise_problem(input_file, 26.095462);
   input_file = "test/1D_noise_SPN_1g/1D_noise_sp1.prm";
@@ -609,10 +835,47 @@ int run_tests ()
 
   input_file = "test/1D_noise_SPN/1D_noise_diffusion.prm";
   test_noise_problem(input_file, 0.343722);
+  // 0.343260 with every storage on deal.II 9.7.1 and with full_allocated on
+  // 9.8. The value used to be 0.342197, recorded on 9.8 from a static SP3 solve
+  // 2.8 pcm off (see TransportMatrixSPN::reinit). Before that the matrix-free
+  // noise operator gave 0.338155: it added the Marshak boundary term twice to
+  // the diagonal blocks and left it out of the coupling between moments. The
+  // absolute tolerance of 1e-2 hid that.
   input_file = "test/1D_noise_SPN/1D_noise_sp3.prm";
-  test_noise_problem(input_file, 0.3433418244);
+  test_noise_problem(input_file, 0.34326040336, 1e-5);
   input_file = "test/1D_noise_SPN/1D_noise_fsp3.prm";
   test_noise_problem(input_file, 0.349394);
+
+  // Reduced-basis noise model over frequency, greedy at 6 snapshot
+  // frequencies: max relative L2 error 2.67e-4 over 20 test frequencies
+  input_file = "test/1D_rom_noise/1D_rom_noise.prm";
+  test_rom_noise(input_file, 5e-4);
+  // The same over SP3: max relative L2 error 1.62e-4
+  input_file = "test/1D_rom_noise/1D_rom_noise_sp3.prm";
+  test_rom_noise(input_file, 5e-4);
+  // The same model parametrised by the fuel assembly the perturbation sits
+  // in, on a slab of eight fuel assemblies two cells each, with training
+  // assemblies from a Latin hypercube and from the residual greedy: the
+  // assembly sources add up to the whole source to 2.7e-16, and with every
+  // assembly trained the model is exact (max relative L2 error 6.9e-13)
+  input_file = "test/1D_rom_noise_location/slab_location.prm";
+  test_rom_noise(input_file, 1e-10);
+  // Over the assembly and the frequency, the same two rules, the greedy adding
+  // two assemblies per step and the models measured at a sample of five
+  // assemblies: every assembly at four training frequencies, max relative L2
+  // error 6.6e-7 over 9 test frequencies
+  input_file = "test/1D_rom_noise_location/slab_joint.prm";
+  test_rom_noise(input_file, 2e-6);
+  // Over the frequency with the source restricted to one assembly, six
+  // precursor families: max relative L2 error 9.5e-6
+  input_file = "test/1D_rom_noise_location/slab_frequency.prm";
+  test_rom_noise(input_file, 3e-5);
+  // Locations on a Composed geometry, where a location is a pin: a 3x3
+  // lattice of C5G7 pins whose .dxs perturbs the seven fuel pins and not the
+  // two guide tubes. Sources add up to 8.2e-16; with all seven trained the
+  // model is exact (max relative L2 error 6.1e-11)
+  input_file = "test/2D_rom_noise_pins/pins_location.prm";
+  test_rom_noise(input_file, 1e-9);
 
   //
   // --------------------------------------------------------------- //
@@ -682,6 +945,21 @@ int run_tests ()
   input_file = "test/3D_Langenbuch/3D_Langenbuch_ds_rods_mov.prm";
   test_power_evolution(input_file, power_langen, 1e-4);
 
+  // Same transient with Backward-Euler on the precursors. At this coarse step
+  // (1 s) the two precursor treatments differ by about 1%, which is the point.
+  double power_langenbuch_be[] =
+                                   { 1, 1.06134, 1.14746 };
+  std::vector<double> power_langen_be(power_langenbuch_be,
+    power_langenbuch_be + sizeof(power_langenbuch_be) / sizeof(double));
+  input_file = "test/3D_Langenbuch/3D_Langenbuch_ds_rods_mov_be.prm";
+  test_power_evolution(input_file, power_langen_be, 1e-4);
+
+  // Same transient again through the Broyden secant update on a diagonal base
+  // preconditioner. A preconditioner cannot change the answer, so this reuses
+  // the reference above; it is here because nothing else exercises either the
+  // Broyden path or Initial_Time_Preconditioner.
+  input_file = "test/3D_Langenbuch/3D_Langenbuch_ds_rods_mov_bb.prm";
+  test_power_evolution(input_file, power_langen, 1e-4);
   // SPN transient with the full_matrixfree time operator and the diagonal
   // preconditioner: its inverse diagonal is that of the non_diagonal time
   // operator, every time step converges, and the last power is that of the
@@ -928,9 +1206,9 @@ int run_tests ()
   test_power_evolution(input_file, power_langen_load, 1e-4);
 
   // Test Read_XS_File with a table of the static cross sections (2 groups)
-  std::vector<double> power_read_xs(11, 1.0);
+  std::vector<double> power_read_xs_static(11, 1.0);
   input_file = "test/1D_read_xs_file/1D_read_xs_file.prm";
-  test_power_evolution(input_file, power_read_xs, 1e-6);
+  test_power_evolution(input_file, power_read_xs_static, 1e-6);
 
   // Read_XS_File with the material change of the Step_Change_Material test
   // below as table rows: material 1 at t = 0, material 2 from t = 0.001 to
@@ -983,6 +1261,7 @@ int run_tests ()
   std::vector<double> power_7_groups_s(power_7_groups_S,
     power_7_groups_S + sizeof(power_7_groups_S) / sizeof(double));
 
+  // 7-group 1D cases: the three time schemes driven by the Ramp perturbation.
   // Implicit-Exponential scheme with delayed spectra that depend on the
   // precursor family and no perturbation: the power stays 1 with every time
   // operator. A -matrixfree_type_time given on the command line is restored
@@ -1010,7 +1289,6 @@ int run_tests ()
     AssertRelease(ierr == 0, "Error restoring -matrixfree_type_time");
   }
 
-  /** FIXME
   //  Static cases:
   input_file = "test/1D_C5G7_3cells/1D_C5G7_all_cte_xsec_static_ix.prm";
   test_power_evolution(input_file, power_7_groups_s, 1e-4);
@@ -1034,6 +1312,21 @@ int run_tests ()
 
   input_file = "test/1D_C5G7_3cells/1D_C5G7_all_cte_xsec_din_ix.prm";
   test_power_evolution(input_file, power_7_groups, 1e-8);
+
+  // The only SPN transient in the suite: seven groups, SP3, with the Broyden
+  // preconditioner the SPN solver used to discard. The precursors used to be
+  // updated with the flux of the previous step, which left the last power at
+  // 1.16864.
+  double power_7_groups_Sp3[] =
+                                  { 0.99999999771, 1.0138234914, 1.0287774597,
+                                    1.0442744809,
+                                    1.0603088570, 1.0769051062, 1.0940909027,
+                                    1.1118958597,
+                                    1.1303516180, 1.1494920134, 1.1693532674 };
+  std::vector<double> power_7_groups_sp3(power_7_groups_Sp3,
+    power_7_groups_Sp3 + sizeof(power_7_groups_Sp3) / sizeof(double));
+  input_file = "test/1D_C5G7_3cells/1D_C5G7_sp3_broyden.prm";
+  test_power_evolution(input_file, power_7_groups_sp3, 1e-6);
 
   double power_7_groups_Six[] =
                                   { 1.0000000005, 1.0137762653, 1.0286647111,
@@ -1158,11 +1451,102 @@ int run_tests ()
   std::vector<double> power_7_groups_fi_nc(power_7_groups_Fi_nc,
     power_7_groups_Fi_nc + sizeof(power_7_groups_Fi_nc) / sizeof(double));
 
-  //run_test_rom_LUPOD_1();
-  //run_test_rom_LUPOD_2();
-  //input_file = "test/3D_Langenbuch/3D_Langenbuch_rom_rods.prm";
-  //run_test_static_rom(input_file, 3);
-   */
+  //
+  // --------------------------------------------------------------- //
+  // ROM, end to end
+  // --------------------------------------------------------------- //
+  // Until now the suite only exercised the basis construction of rom_utils.cc;
+  // nothing ran a reduced model and looked at its answer. ROMStatic solves
+  // N_Test randomly perturbed configurations with both the reduced and the full
+  // model, so these check the reduction itself: group-wise bases reproduce the
+  // full order solve to machine precision on this reactor, which makes the
+  // tolerances below a real assertion rather than a recorded number.
+  // Every LUPOD_Type is covered here, all of them group-wise. The two
+  // collocation techniques are refused with ROM_Group_Wise = Monolithic, whose
+  // point selection cannot match the shape the reduced operator is assembled
+  // in; monolithic POD is fine and simply keeps N_Snapshots modes in total
+  // rather than that many per block.
+  input_file = "test/1D_hom_ROM_static/1D_hom_POD_groupwise.prm";
+  test_rom_static(input_file, 1e-6, 1e-9);
+  input_file = "test/1D_hom_ROM_static/1D_hom_LUPODext_groupwise.prm";
+  test_rom_static(input_file, 1e-6, 1e-9);
+  input_file = "test/1D_hom_ROM_static/1D_hom_SOPT_groupwise.prm";
+  test_rom_static(input_file, 1e-6, 1e-9);
+  input_file = "test/1D_hom_ROM_static/1D_hom_random_groupwise.prm";
+  test_rom_static(input_file, 1e-6, 1e-9);
+  input_file = "test/1D_hom_ROM_static/1D_hom_FEM1_groupwise.prm";
+  test_rom_static(input_file, 1e-6, 1e-9);
+
+  // LUPOD is a collocation method: it builds its basis from a handful of
+  // selected points rather than the whole snapshot, so unlike the others it is
+  // not expected to reproduce the full order solve to machine precision. It
+  // lands at 1.26 pcm and 0.014% here. This one used to crash outright.
+  input_file = "test/1D_hom_ROM_static/1D_hom_LUPOD_groupwise.prm";
+  test_rom_static(input_file, 5.0, 1e-1);
+
+  // A second reactor, two groups and FE degree 3.
+  input_file = "test/1D_hom_slab_2g_2cm/1D_hom_ROM.prm";
+  test_rom_static(input_file, 1e-2, 1e-2);
+
+  // The reduced-order transient, monolithic POD from two static snapshots at
+  // t = 0 and t = 1 s. Against the full order transient of the same input
+  // (dt = 0.0025) it is 0.04% low at t = 0.5 s and 0.11% low at t = 1 s
+  // (1.05714 against 1.05830); with 5 snapshots it is within 0.04% at both.
+  //
+  // It used to settle 3% low (1.0260) whatever N_Snapshots was: the static_time
+  // snapshots set the state with apply_function_to_perturb(), which ignores
+  // Rods, so every snapshot was the unperturbed core and the basis had one mode.
+  // The monolithic projection also lost its velocity matrix in the time POD
+  // rewrite, which made the reduced system singular. Both are fixed; this
+  // reference is the trajectory after the fix.
+  //
+  // The run must not depend on what ran before it in the same process:
+  // ROMKinetics::delta_t is initialised before run() reads it. It was not, and
+  // through -t the trajectory used to drift from the standalone one by up to
+  // 1.3e-4. 1e-6 catches that and leaves room for the snapshots, static solves
+  // converged to their eigenvalue tolerance: deal.II 9.8 / PETSc 3.15 and
+  // Ubuntu 26.04 differ by 5.6e-8.
+  double power_rom[] =
+                         {
+                           1.0000000000e+00, 1.0004043800e+00, 1.0008585239e+00,
+                           1.0013205628e+00, 1.0017857208e+00, 1.0022534646e+00,
+                           1.0027237032e+00, 1.0031964422e+00, 1.0036716422e+00,
+                           1.0041493076e+00, 1.0046294108e+00, 1.0051119513e+00,
+                           1.0055969077e+00, 1.0060842826e+00, 1.0065740548e+00,
+                           1.0070662298e+00, 1.0075607766e+00, 1.0080576905e+00,
+                           1.0085569772e+00, 1.0090586092e+00, 1.0095625936e+00,
+                           1.0100689128e+00, 1.0105775763e+00, 1.0110885457e+00,
+                           1.0116018328e+00, 1.0121174247e+00, 1.0126353365e+00,
+                           1.0131555278e+00, 1.0136780222e+00, 1.0142027823e+00,
+                           1.0147298331e+00, 1.0152591510e+00, 1.0157907437e+00,
+                           1.0163245881e+00, 1.0168606849e+00, 1.0173990578e+00,
+                           1.0179396666e+00, 1.0184825195e+00, 1.0190276201e+00,
+                           1.0195749467e+00, 1.0201245204e+00, 1.0206763198e+00,
+                           1.0212303460e+00, 1.0217865939e+00, 1.0223450496e+00,
+                           1.0229057425e+00, 1.0234686540e+00, 1.0240337803e+00,
+                           1.0246011134e+00, 1.0251706392e+00, 1.0257423965e+00,
+                           1.0263163489e+00, 1.0268925005e+00, 1.0274708674e+00,
+                           1.0280514320e+00, 1.0286341969e+00, 1.0292191467e+00,
+                           1.0298063160e+00, 1.0303956803e+00, 1.0309872409e+00,
+                           1.0315809689e+00, 1.0321769259e+00, 1.0327750669e+00,
+                           1.0333753974e+00, 1.0339779215e+00, 1.0345826336e+00,
+                           1.0351895538e+00, 1.0357986648e+00, 1.0364099687e+00,
+                           1.0370234773e+00, 1.0376391527e+00, 1.0382570442e+00,
+                           1.0388771332e+00, 1.0394994057e+00, 1.0401238830e+00,
+                           1.0407505519e+00, 1.0413794212e+00, 1.0420104889e+00,
+                           1.0426437682e+00, 1.0432792507e+00, 1.0439169448e+00,
+                           1.0445568420e+00, 1.0451989104e+00, 1.0458431863e+00,
+                           1.0464896953e+00, 1.0471384153e+00, 1.0477893420e+00,
+                           1.0484424763e+00, 1.0490978326e+00, 1.0497553918e+00,
+                           1.0504152014e+00, 1.0510772050e+00, 1.0517414271e+00,
+                           1.0524078981e+00, 1.0530765677e+00, 1.0537474918e+00,
+                           1.0544206137e+00, 1.0550960259e+00, 1.0557736156e+00,
+                           1.0564535006e+00, 1.0571355968e+00 };
+  std::vector<double> power_rom_langenbuch(power_rom,
+    power_rom + sizeof(power_rom) / sizeof(double));
+
+  input_file = "test/3D_Langenbuch/3D_Langenbuch_rom_rods.prm";
+  test_rom_power_evolution(input_file, power_rom_langenbuch, 1e-6);
   // ---------------------------------------------------------------------//
   // SPN transient with faces in two Albedo sets and no perturbation, the
   // static problem with allocated matrices: the power stays 1 with the
@@ -1186,6 +1570,11 @@ int run_tests ()
   test_power_evolution_spn(input_file, 9.1438968027e-01, 1e-8);
   // SP3 with vacuum faces and no perturbation: the power stays 1.
   input_file = "test/1D_time_spn_precursors/1D_time_sp3_static.prm";
+  test_power_evolution_spn(input_file, 1.0, 1e-8);
+  // The same on XS2G cross sections, with Type_Perturbation = None. The
+  // higher moments of the time operator used sigma_r + sigma_s(g->g), which is
+  // sigma_t only for XSEC input; here the power went negative.
+  input_file = "test/1D_time_spn_xs2g/1D_time_sp3_xs2g.prm";
   test_power_evolution_spn(input_file, 1.0, 1e-8);
   // SP1 transient with Step_Change_Material: the last power is that of the
   // diffusion case.
@@ -1227,7 +1616,61 @@ void test_power_evolution (const std::string &input_file,
   lower_case(distributed_time_scheme);
   get_string_from_options("-time_scheme", distributed_time_scheme);
 
-  if (dim == 1)
+  // main() dispatches on Transport_Appr; this harness used to build the
+  // diffusion solver whatever the input said, so an SPN transient would have
+  // been silently run as diffusion and compared against the wrong reference.
+  std::string transport = prm.get("Transport_Appr");
+  lower_case(transport);
+  AssertRelease(transport == "diffusion" or transport == "spn",
+    "test_power_evolution handles Transport_Appr = Diffusion or SPN, not "
+      + transport);
+
+  if (transport == "spn")
+  {
+    if (dim == 1)
+    {
+      if (fe_degree == 1)
+      { StaticSPN<1, 1> sp(prm, input_file, verb, sil, false);
+        TimeNeutronSPN<1, 1> tp(prm, sp, verb, sil); test_power = tp.power_vector; }
+      else if (fe_degree == 2)
+      { StaticSPN<1, 2> sp(prm, input_file, verb, sil, false);
+        TimeNeutronSPN<1, 2> tp(prm, sp, verb, sil); test_power = tp.power_vector; }
+      else if (fe_degree == 3)
+      { StaticSPN<1, 3> sp(prm, input_file, verb, sil, false);
+        TimeNeutronSPN<1, 3> tp(prm, sp, verb, sil); test_power = tp.power_vector; }
+      else
+        AssertRelease(false, "SPN transient test: FE_Degree 1 to 3 only");
+    }
+    else if (dim == 2)
+    {
+      if (fe_degree == 1)
+      { StaticSPN<2, 1> sp(prm, input_file, verb, sil, false);
+        TimeNeutronSPN<2, 1> tp(prm, sp, verb, sil); test_power = tp.power_vector; }
+      else if (fe_degree == 2)
+      { StaticSPN<2, 2> sp(prm, input_file, verb, sil, false);
+        TimeNeutronSPN<2, 2> tp(prm, sp, verb, sil); test_power = tp.power_vector; }
+      else if (fe_degree == 3)
+      { StaticSPN<2, 3> sp(prm, input_file, verb, sil, false);
+        TimeNeutronSPN<2, 3> tp(prm, sp, verb, sil); test_power = tp.power_vector; }
+      else
+        AssertRelease(false, "SPN transient test: FE_Degree 1 to 3 only");
+    }
+    else
+    {
+      if (fe_degree == 1)
+      { StaticSPN<3, 1> sp(prm, input_file, verb, sil, false);
+        TimeNeutronSPN<3, 1> tp(prm, sp, verb, sil); test_power = tp.power_vector; }
+      else if (fe_degree == 2)
+      { StaticSPN<3, 2> sp(prm, input_file, verb, sil, false);
+        TimeNeutronSPN<3, 2> tp(prm, sp, verb, sil); test_power = tp.power_vector; }
+      else if (fe_degree == 3)
+      { StaticSPN<3, 3> sp(prm, input_file, verb, sil, false);
+        TimeNeutronSPN<3, 3> tp(prm, sp, verb, sil); test_power = tp.power_vector; }
+      else
+        AssertRelease(false, "SPN transient test: FE_Degree 1 to 3 only");
+    }
+  }
+  else if (dim == 1)
   {
     if (fe_degree == 1)
     {
@@ -1722,6 +2165,8 @@ void test_keff_problem (const std::string &input_file,
   /* ------------------------------------------------------ */
   /* --------------------- FUll  SPN   -------------------- */
   /* ------------------------------------------------------ */
+  // This used to test transport == "spn" again, so it was unreachable and a
+  // Full_SPN input was silently solved by StaticSPN instead.
   else if (transport == "full_spn")
   {
     if (dim == 1)
@@ -1984,8 +2429,99 @@ template <int dim, int n_fe_degree>
   }
 
 /**
+ * @brief Run @p input_file on @p n_procs MPI processes and check k-effective.
  *
+ * Every parallel defect found in this code survived because the suite only
+ * ever ran on one process. The suite cannot easily be run under mpirun as a
+ * whole, since the transient and noise solvers are still serial, so this
+ * launches the real binary on the requested number of processes and reads the
+ * eigenvalue back out of the generated file.
  */
+void test_keff_problem_mpi (const std::string &input_file,
+  const double reference_keff,
+  const unsigned int n_procs,
+  const double tol)
+{
+  std::cout << "MPI " << n_procs << "... " << input_file << " " << std::flush;
+
+  AssertRelease(fexists(input_file),
+    "ERROR!: Input File .prm Does NOT exist: " + input_file);
+
+  // Nothing to prove if the suite is already running in parallel.
+  if (Utilities::MPI::n_mpi_processes(MPI_COMM_WORLD) > 1)
+  {
+    std::cout << " Skipped, the suite is already parallel." << std::endl;
+    return;
+  }
+
+  if (std::system("command -v mpirun > /dev/null 2>&1") != 0)
+  {
+    std::cout << " Skipped, mpirun not found." << std::endl;
+    return;
+  }
+
+  const std::string out_file = input_file + ".mpi" + num_to_str(n_procs)
+                               + ".out";
+
+  // The suite is itself an MPI singleton, so PMIX_* and OMPI_* are already in
+  // the environment and a nested mpirun refuses to start. Clear them for the
+  // child only.
+  const std::string strip_mpi_env =
+      "for v in $(env | sed -n "
+      "\"s/^\\(OMPI_[^=]*\\)=.*/\\1/p;s/^\\(PMIX_[^=]*\\)=.*/\\1/p\"); "
+      "do unset \"$v\"; done; ";
+
+  // Under a timeout, because the failure mode these cases exist to catch is a
+  // deadlock: ranks that disagree on how many collectives to call sit in MPI
+  // forever at full CPU, and without this the whole suite would hang there
+  // instead of failing. Every case run here takes seconds, so the limit only
+  // has to be far above that.
+  const unsigned int timeout_seconds = 600;
+
+  // The binary that is running, not ./femffusion.exe: a build out of the
+  // source tree (the Ubuntu 26.04 container builds into /build) would launch
+  // whatever other binary sits in the working directory.
+  char exe[4096];
+  const ssize_t exe_length = readlink("/proc/self/exe", exe, sizeof(exe) - 1);
+  AssertRelease(exe_length > 0, "Cannot find the path of this executable");
+  exe[exe_length] = '\0';
+
+  const std::string log_file = out_file + ".mpirun.log";
+  const std::string command = "/bin/sh -c '" + strip_mpi_env
+                              + "exec timeout -k 10 "
+                              + num_to_str(timeout_seconds)
+                              + " mpirun --oversubscribe -n "
+                              + num_to_str(n_procs)
+                              + " " + std::string(exe) + " -f " + input_file
+                              + " -out_file " + out_file
+                              + " -out_flag false -s' > " + log_file + " 2>&1";
+
+  const int status = std::system(command.c_str());
+
+  // timeout(1) reports 124 when it had to kill the child.
+  const int exit_code = WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+  AssertRelease(exit_code != 124,
+    "Run on " + num_to_str(n_procs) + " processes timed out after "
+    + num_to_str(timeout_seconds) + " s for " + input_file
+    + " (deadlock?). See " + log_file);
+
+  AssertRelease(status == 0,
+    "Run on " + num_to_str(n_procs) + " processes failed for " + input_file
+    + ". See " + log_file);
+
+  std::vector<double> eig;
+  parse_vector_in_file(out_file, "The Eigenvalues are:", eig, 1, 1);
+  AssertRelease(eig.size() >= 1,
+    "No eigenvalue found in " + out_file);
+
+  AssertRelease(std::abs(eig[0] - reference_keff) < tol,
+    "Wrong k-effective on " + num_to_str(n_procs) + " processes for "
+    + input_file + ": got " + num_to_str(eig[0]) + ", expected "
+    + num_to_str(reference_keff));
+
+  std::cout << " Passed!" << std::endl;
+}
+
 void chek_output_vector (const std::string &out_file,
   const std::string &headline,
   const std::vector<double> &vector_correct,
@@ -2565,7 +3101,8 @@ void test_round ()
 }
 
 /**
- *
+ * @brief Unit test of child_pos(), the helper that maps a child cell index to
+ *        its position within the parent for 1D, 2D and 3D refinement.
  */
 void test_child_pos ()
 {
@@ -2646,7 +3183,8 @@ void test_child_pos ()
 }
 
 /**
- *
+ * @brief Unit test of child_at_face(), which decides whether a given child
+ *        cell touches a given face of its parent.
  */
 void test_child_at_face ()
 {
@@ -2692,6 +3230,79 @@ void run_tests_utils ()
   test_copy_to();
   test_child_pos();
   test_child_at_face();
+
+  std::cout << " Passed!" << std::endl;
+}
+
+/**
+ * @brief Run a ROM_Static problem end to end and check the reduced model
+ *        against the full order one.
+ *
+ * This replaces a commented-out run_test_static_rom() that reached inside
+ * ROMKinetics to rebuild a basis by hand. ROMStatic already solves N_Test
+ * randomly perturbed configurations with both models and measures the gap, so
+ * the test only has to assert that the gap stays small.
+ */
+void test_rom_static (const std::string &input_file,
+  const double max_delta_keff_pcm,
+  const double max_rms_phi)
+{
+  std::cout << "ROM sta. " << input_file << " " << std::flush;
+
+  ParameterHandler prm;
+  prm_declare_entries(prm);
+  AssertRelease(fexists(input_file),
+    "ERROR!: Input File .prm Does NOT exist: " + input_file);
+  prm.parse_input(input_file);
+
+  AssertRelease(prm.get_bool("ROM_Static"),
+    "test_rom_static needs ROM_Static = true in " + input_file);
+
+  const int dim = prm.get_integer("Dimension");
+  const int fe_degree = prm.get_integer("FE_Degree");
+  std::string transport = prm.get("Transport_Appr");
+  lower_case(transport);
+  AssertRelease(transport == "diffusion",
+    "test_rom_static handles Transport_Appr = Diffusion, not " + transport);
+  AssertRelease(dim == 1,
+    "test_rom_static is instantiated for dim 1 only");
+
+  double delta_keff_pcm = 0.0, rms_phi_percent = 0.0;
+  if (fe_degree == 1)
+  {
+    StaticDiffusion<1, 1> static_prob(prm, input_file, false, true);
+    ROMStatic<1, 1> rom_prob(prm, static_prob, false, true);
+    delta_keff_pcm = rom_prob.max_delta_keff_pcm;
+    rms_phi_percent = rom_prob.max_rms_phi_percent;
+  }
+  else if (fe_degree == 2)
+  {
+    StaticDiffusion<1, 2> static_prob(prm, input_file, false, true);
+    ROMStatic<1, 2> rom_prob(prm, static_prob, false, true);
+    delta_keff_pcm = rom_prob.max_delta_keff_pcm;
+    rms_phi_percent = rom_prob.max_rms_phi_percent;
+  }
+  else if (fe_degree == 3)
+  {
+    StaticDiffusion<1, 3> static_prob(prm, input_file, false, true);
+    ROMStatic<1, 3> rom_prob(prm, static_prob, false, true);
+    delta_keff_pcm = rom_prob.max_delta_keff_pcm;
+    rms_phi_percent = rom_prob.max_rms_phi_percent;
+  }
+  else
+    AssertRelease(false, "test_rom_static: FE_Degree 1 to 3 only");
+
+  AssertRelease(delta_keff_pcm < max_delta_keff_pcm,
+    "  Error solving test " + input_file + '\n'
+    + "  The ROM k-effective is " + num_to_str(delta_keff_pcm)
+    + " pcm away from the full order one, more than the "
+    + num_to_str(max_delta_keff_pcm) + " pcm allowed.");
+
+  AssertRelease(rms_phi_percent < max_rms_phi,
+    "  Error solving test " + input_file + '\n'
+    + "  The ROM flux is " + num_to_str(rms_phi_percent)
+    + " % away from the full order one, more than the "
+    + num_to_str(max_rms_phi) + " % allowed.");
 
   std::cout << " Passed!" << std::endl;
 }
@@ -2818,6 +3429,90 @@ void test_power_evolution_spn (const std::string &input_file,
 }
 
 /**
+ * @brief Run a ROM_Noise problem and check the reduced model against the full
+ *        order one.
+ */
+void test_rom_noise (const std::string &input_file,
+  const double max_rel_error,
+  const double max_affine_check)
+{
+  std::cout << "ROM noise " << input_file << " " << std::flush;
+
+  ParameterHandler prm;
+  prm_declare_entries(prm);
+  AssertRelease(fexists(input_file),
+    "ERROR!: Input File .prm Does NOT exist: " + input_file);
+  prm.parse_input(input_file);
+
+  AssertRelease(prm.get_bool("ROM_Noise"),
+    "test_rom_noise needs ROM_Noise = true in " + input_file);
+  const int dim = prm.get_integer("Dimension");
+  const int fe_degree = prm.get_integer("FE_Degree");
+  AssertRelease((dim == 1 or dim == 2) and fe_degree == 1,
+    "test_rom_noise is instantiated for dim 1 and 2, FE_Degree 1 only");
+  std::string transport = prm.get("Transport_Appr");
+  lower_case(transport);
+
+  double affine_check = 0.0, rel_error = 0.0, source_check = 0.0,
+      rel_error_trained = 0.0;
+  if (transport == "diffusion" and dim == 1)
+  {
+    StaticDiffusion<1, 1> static_prob(prm, input_file, false, true);
+    ROMNoise<1, 1> rom_prob(prm, static_prob, false, true);
+    affine_check = rom_prob.affine_check;
+    rel_error = rom_prob.max_rel_error;
+    source_check = rom_prob.source_check;
+    rel_error_trained = rom_prob.max_rel_error_trained;
+  }
+  else if (transport == "diffusion" and dim == 2)
+  {
+    StaticDiffusion<2, 1> static_prob(prm, input_file, false, true);
+    ROMNoise<2, 1> rom_prob(prm, static_prob, false, true);
+    affine_check = rom_prob.affine_check;
+    rel_error = rom_prob.max_rel_error;
+    source_check = rom_prob.source_check;
+    rel_error_trained = rom_prob.max_rel_error_trained;
+  }
+  else if (transport == "spn" and dim == 1)
+  {
+    StaticSPN<1, 1> static_prob(prm, input_file, false, true);
+    ROMNoise<1, 1> rom_prob(prm, static_prob, false, true);
+    affine_check = rom_prob.affine_check;
+    rel_error = rom_prob.max_rel_error;
+  }
+  else
+    AssertRelease(false, "test_rom_noise handles Diffusion in 1D and 2D and SPN"
+      " in 1D, not " + transport + " in " + num_to_str(dim) + "D");
+
+  AssertRelease(affine_check < max_affine_check,
+    "  Error solving test " + input_file + '\n'
+    + "  The affine reduced operator is " + num_to_str(affine_check)
+    + " away from the projection of A(omega).");
+  AssertRelease(rel_error < max_rel_error,
+    "  Error solving test " + input_file + '\n'
+    + "  The reduced noise is " + num_to_str(rel_error)
+    + " away from the full order one, more than the "
+    + num_to_str(max_rel_error) + " allowed.");
+
+  // Sources per assembly: they must add up to the source the noise solver
+  // builds for the whole perturbation, and a training point is a snapshot the
+  // basis holds exactly
+  const std::string parameter = prm.get("ROM_Noise_Parameter");
+  if (parameter != "frequency" or prm.get("ROM_Perturbed_Assembly") != "")
+    AssertRelease(source_check < 1e-12,
+      "  Error solving test " + input_file + '\n'
+      + "  The assembly sources add up to " + num_to_str(source_check)
+      + " away from the source of the whole perturbation.");
+  if (parameter != "frequency")
+    AssertRelease(rel_error_trained < 1e-8,
+      "  Error solving test " + input_file + '\n'
+      + "  The reduced model reproduces its training points only to "
+      + num_to_str(rel_error_trained) + ".");
+
+  std::cout << " Passed!" << std::endl;
+}
+
+/**
  *  @brief Test the zero-flux faces of a static 1D Full SPN problem through the
  *  .vtk output of the run of input_file just made (Output_Flag true): in every
  *  mode and group, the nodal flux phi_g<g>_eig_<m> at a face with boundary
@@ -2917,284 +3612,45 @@ void test_full_spn_zero_flux_faces (const std::string &input_file,
 
   std::cout << " Passed!" << std::endl;
 }
-
-///**
-// * @brief run_test_static_rom
-// */
-//void run_test_static_rom (
-//  const std::string &input_file,
-//  unsigned int n_tests)
-//{
-//  std::cout << "Testing ROM Static.. " << input_file << " " << std::flush;
-//
-//  ParameterHandler prm;
-//  prm_declare_entries(prm);
-//  AssertRelease(fexists(input_file),
-//    "ERROR!: Input File .prm Does NOT exist\n Use -f input_file.rm  option");
-//  prm.parse_input(input_file);
-//
-//  int dim = prm.get_integer("Dimension");
-//  AssertRelease(dim == 3,
-//    "This test is only implemented for problems of dimension 3.");
-//
-//  int fe_degree = prm.get_integer("FE_Degree");
-//  AssertRelease(fe_degree == 1,
-//    "This test is only implemented for problems of FE Degree 1.");
-//
-//  std::string transport = prm.get("Transport_Appr");
-//  lower_case(transport);
-//  AssertRelease(transport == "diffusion",
-//    "This test is only implemented for diffusion.");
-//
-//  std::string type_per = prm.get("Type_Perturbation");
-//  AssertRelease(type_per == "Rods",
-//    "This test is implemented for Bars Transient");
-//
-//  bool rom = prm.get_bool("ROM_Transient");
-//  AssertRelease(rom, "This test is implemented for ROM Computation");
-//
-//  double rom_eig;
-//  std::vector<double> static_eig(n_tests);
-//  std::vector<double> rom_eigs(n_tests);
-//
-//  StaticDiffusion<3, 1> static_prob(prm, input_file, false, true);
-//  ROMKinetics<3, 1> rom_prob(prm, static_prob, false, true, false);
-//
-//  const double time_step = rom_prob.t_end / n_tests;
-//
-//  rom_prob.snapshots.resize(1);
-//  rom_prob.snapshots[0].resize(n_tests);
-//  for (unsigned int nt = 0; nt < n_tests; nt++)
-//  {
-//    static_prob.perturbation.move_bars(nt * time_step);
-//
-//    // Compute eigenvalues with static_problem
-//    static_prob.assemble_system_lambda();
-//    static_prob.solve_eps();
-//    static_eig[nt] = static_prob.eigenvalues[0];
-//    static_prob.phi[0].compress(VectorOperation::insert);
-//    rom_prob.snapshots[0][nt] = static_prob.phi[0];
-//  }
-//
-//  for (unsigned int nt = 0; nt < n_tests; nt++)
-//  {
-//    LAPACKFullMatrix<double> romT(n_tests);
-//    LAPACKFullMatrix<double> romTM(n_tests);
-//    LAPACKFullMatrix<double> romM(n_tests);
-//
-//    static_prob.perturbation.move_bars(nt * time_step);
-//
-//    // Compute eigenvalues with ROM method
-//    rom_prob.compute_pod_basis_LUPOD_monolithic(rom_prob.snapshots[0]);
-//
-//    // We use the matrices of the static problem because F in ROM is multiplied by (1-beta)
-//    static_prob.assemble_system_lambda();
-//
-//    for (unsigned int b1 = 0; b1 < n_tests; b1++)
-//      for (unsigned int b2 = 0; b2 < n_tests; b2++)
-//      {
-//        romT(b1, b2) = static_prob.T.vmult_dot(rom_prob.snap_basis[b1],
-//          rom_prob.snap_basis[b2]);
-//        romM(b1, b2) = static_prob.F.vmult_dot(rom_prob.snap_basis[b1],
-//          rom_prob.snap_basis[b2]);
-//      }
-//
-//    static_prob.T.clear();
-//    static_prob.F.clear();
-//
-//    romT.invert();
-//    romT.mmult(romTM, romM);
-//    romTM.compute_eigenvalues(true);
-//    for (unsigned int e = 0; e < n_tests; e++)
-//      rom_eigs[e] = romTM.eigenvalue(e).real();
-//    rom_eig = *std::max_element(rom_eigs.begin(), rom_eigs.end());
-//
-//    AssertRelease(std::abs(rom_eig - static_eig[nt]) < 1e-5,
-//      "  Error solving test " + input_file + '\n'
-//      + "  Calculated ROM "
-//      + num_to_str(rom_eig)
-//      + " and calculated Static "
-//      + num_to_str(static_eig[nt])
-//      + '.');
-//  }
-//
-//  std::cout << " Passed!" << std::endl;
-//}
-
 /**
- * @brief run_test_rom_LUPOD
- * Test LUPOD Technique
+ * @brief Run a ROM_Transient problem end to end and compare its power against
+ *        a recorded reference.
+ *
+ * Nothing else covers the reduced-order transient: the ROM unit tests only
+ * exercise the basis construction in rom_utils.cc, and the two tests that used
+ * to live here (run_test_rom_LUPOD_1 and _2) were commented out and read
+ * ROMKinetics internals rather than its answer.
  */
-/**
- void run_test_rom_LUPOD_1 ()
- {
- std::string input_file = "test/1D_hom_5cells_mov_prec/1D_5cells_f1_rom_LUPOD.prm";
- std::cout << "Testing ROM LUPOD 1... " << input_file << " " << std::flush;
+void test_rom_power_evolution (const std::string &input_file,
+  const std::vector<double> &ref_power,
+  const double tol)
+{
+  std::cout << "ROM tra. " << input_file << " " << std::flush;
 
- ParameterHandler prm;
- prm_declare_entries(prm);
- AssertRelease(fexists(input_file),
- "ERROR!: Input File .prm Does NOT exist\n Use -f input_file.rm  option");
- prm.parse_input(input_file);
+  ParameterHandler prm;
+  prm_declare_entries(prm);
+  AssertRelease(fexists(input_file),
+    "ERROR!: Input File .prm Does NOT exist: " + input_file);
+  prm.parse_input(input_file);
 
- std::string transport = prm.get("Transport_Appr");
- lower_case(transport);
- AssertRelease(transport == "diffusion",
- "This test is only implemented for diffusion.");
+  AssertRelease(prm.get_bool("ROM_Transient"),
+    "test_rom_power_evolution needs ROM_Transient = true in " + input_file);
 
- int fe_degree = prm.get_integer("FE_Degree");
- AssertRelease(fe_degree == 1, "This test is implemented for FE_Degree==1");
+  const int dim = prm.get_integer("Dimension");
+  const int fe_degree = prm.get_integer("FE_Degree");
+  std::string transport = prm.get("Transport_Appr");
+  lower_case(transport);
+  AssertRelease(transport == "diffusion",
+    "test_rom_power_evolution handles Transport_Appr = Diffusion, not "
+      + transport);
+  AssertRelease(dim == 3 and fe_degree == 1,
+    "test_rom_power_evolution is instantiated for dim 3 and FE_Degree 1 only");
 
- bool rom = prm.get_bool("ROM_Transient");
- AssertRelease(rom, "This test is implemented for ROM Computation");
+  StaticDiffusion<3, 1> static_prob(prm, input_file, false, true);
+  ROMKinetics<3, 1> rom_prob(prm, static_prob, false, true);
 
- StaticDiffusion<1, 1> static_prob(prm, input_file, false, true);
- ROMKinetics<1, 1> rom_prob(prm, static_prob, false, true, true);
- const double tol = 1e-5;
- std::vector<unsigned int> points_reference =
- { 3, 1, 4 };
- std::vector<unsigned int> snaps_reference =
- { 3, 1, 4 };
- std::cout << "rom_prob.snaps" << std::endl;
- print_vector(rom_prob.snaps);
- std::cout << " rom_prob.points" << std::endl;
- print_vector(rom_prob.points);
- std::cout << " rom_prob.epsilon_M " << rom_prob.epsilon_M << std::endl;
- std::cout << " rom_prob.epsilon_N " << rom_prob.epsilon_N << std::endl;
+  assert_vectors_similar(rom_prob.power_vector, ref_power, tol);
 
- assert_vectors_similar(rom_prob.snaps, snaps_reference, tol);
- assert_vectors_similar(rom_prob.points, points_reference, tol);
+  std::cout << " Passed!" << std::endl;
+}
 
- PETScWrappers::MPI::Vector dst0;
- std::vector<std::vector<double> >
- U_red_ref =
- {
- { -7.554602e-01, +4.166607e-01, -5.056419e-01 },
- { -4.931731e-01, -8.696971e-01, +2.018046e-02 },
- { -4.313468e-01, +2.646145e-01, +8.625074e-01 }
- };
-
- // Test Elements
- for (unsigned int i = 0; i < rom_prob.snap_basis_red.size(); ++i)
- for (unsigned int j = 0; j < rom_prob.snap_basis_red[0].size(); ++j)
- {
- AssertRelease(is_similar(U_red_ref[j][i], rom_prob.snap_basis_red[i][j], tol),
- "Error in U_red_ref[" + num_to_str(i) + "]" + "[" + num_to_str(i) + "]");
- }
- // singular_values = { 1.52834, 0.587737, 0.0365, 3.23611e-16}
-
- //Test U_full
- std::vector<std::vector<double> >
- U_full_ref =
- {
- { +1.775534e-17, -9.415731e-17, -2.753979e-15 },
- { -4.931731e-01, -8.696971e-01, +2.018046e-02 },
- { -7.366730e-01, -3.752936e-01, +8.965586e-01 },
- { -7.554602e-01, +4.166607e-01, -5.056419e-01 },
- { -4.313468e-01, +2.646145e-01, +8.625074e-01 },
- { +5.697307e-17, -1.716882e-16, -1.704035e-15 },
- };
-
- // Test Elements
- for (unsigned int i = 0; i < rom_prob.snap_basis.size(); ++i)
- for (unsigned int j = 0; j < rom_prob.snap_basis[0].size(); ++j)
- {
- AssertRelease(is_similar(U_full_ref[j][i], rom_prob.snap_basis[i][j], tol),
- "Error in U_full[" + num_to_str(i) + "]" + "[" + num_to_str(i) + "]");
- }
-
- std::cout << " Passed!" << std::endl;
- }
- */
-
-/**
- * @brief run_test_rom_LUPOD_2
- * Test LUPOD Technique
- */
-/**
- void run_test_rom_LUPOD_2 ()
- {
- std::string input_file = "test/1D_hom_5cells_mov_prec/1D_5cells_f1_rom_LUPOD2.prm";
- std::cout << "Testing ROM LUPOD 2... " << input_file << " " << std::flush;
-
- ParameterHandler prm;
- prm_declare_entries(prm);
- AssertRelease(fexists(input_file),
- "ERROR!: Input File .prm Does NOT exist\n Use -f input_file.rm  option");
- prm.parse_input(input_file);
-
- std::string transport = prm.get("Transport_Appr");
- lower_case(transport);
- AssertRelease(transport == "diffusion",
- "This test is only implemented for diffusion.");
-
- int fe_degree = prm.get_integer("FE_Degree");
- AssertRelease(fe_degree == 2, "This test is implemented for FE_Degree==1");
-
- bool rom = prm.get_bool("ROM_Transient");
- AssertRelease(rom, "This test is implemented for ROM Computation");
-
- StaticDiffusion<1, 2> static_prob(prm, input_file, false, true);
- ROMKinetics<1, 2> rom_prob(prm, static_prob, false, true, true);
- const double tol = 1e-6;
- std::vector<unsigned int> snaps_reference =
- { 1, 2 };
- std::vector<unsigned int> points_reference =
- { 4, 5 };
-
- assert_vectors_similar(rom_prob.snaps, snaps_reference, tol);
- assert_vectors_similar(rom_prob.points, points_reference, tol);
- std::vector<std::vector<double> >
- U_red_ref =
- {
- { -0.729106, -0.684401 },
- { -0.684401, +0.729106 }
- };
-
- // Test Elements
- for (unsigned int i = 0; i < rom_prob.snap_basis_red.size(); ++i)
- for (unsigned int j = 0; j < rom_prob.snap_basis_red[0].size(); ++j)
- {
- AssertRelease(is_similar(U_red_ref[j][i], rom_prob.snap_basis_red[i][j], tol),
- "Error in U_red[" + num_to_str(i) + "]" + "[" + num_to_str(i) + "]");
- }
-
- // Test U_full
- std::vector<std::vector<double> >
- U_full_ref =
- {
- { -0.000000001266899, +0.000000001404289 },
- { -0.588889993842957, -0.762939586299597 },
- { -0.330700849029543, -0.481982160696203 },
- { -0.758143532925241, -0.159583583017522 },
- { -0.729105631228219, -0.684401182429795 },
- { -0.684401182429795, +0.729105631228219 },
- { -0.741655760998246, +0.443931888864489 },
- { -0.375852267581478, +0.439099210411635 },
- { -0.561536596313876, +0.710273354101464 },
- { -0.000000002552288, +0.000000002829072 },
- { -0.180285863103333, +0.163023661494686 },
- };
-
- // Test Elements
- for (unsigned int i = 0; i < rom_prob.snap_basis.size(); ++i)
- for (unsigned int j = 0; j < rom_prob.snap_basis[0].size(); ++j)
- {
- AssertRelease(is_similar(U_full_ref[j][i], rom_prob.snap_basis[i][j], tol),
- "Error in U_full[" + num_to_str(i) + "]" + "[" + num_to_str(i) + "]");
- }
- //singular_values = { 0.740887, 0.337672}
-
- // Test vmult_row
- rom_prob.assemble_matrices();
- PETScWrappers::MPI::BlockVector src(rom_prob.n_groups, rom_prob.comm, rom_prob.n_dofs,
- rom_prob.n_dofs);
- double dst = 0.0;
- src = 1.0; // Set all vector entries to ones
- rom_prob.F.vmult_row(dst, src, 3);
-
- AssertRelease(is_similar(dst, 0.178074, tol), "  Error in vmult_row ");
-
- std::cout << " Passed!" << std::endl;
- }
- */

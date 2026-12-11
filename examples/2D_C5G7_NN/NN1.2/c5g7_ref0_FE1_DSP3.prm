@@ -31,7 +31,6 @@ set Geometry_Type       = Composed
 
 
 # Filename where the triangulation is saved/loaded the output
-set Triangulation_Filename = examples/2D_C5G7_NN/NN1.2/mesh_ref0.tri
 
 #
 # CROSS SECTIONS

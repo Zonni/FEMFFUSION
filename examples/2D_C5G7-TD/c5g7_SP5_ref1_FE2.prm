@@ -28,7 +28,6 @@ set Geometry_Type       = Composed
 set Geometry_Filename   = examples/2D_C5G7-TD/input.geom.xml
 
 # Filename where the triangulation is saved/loaded the output
-set Triangulation_Filename = examples/2D_C5G7-TD/mesh_ref1.tri
 
 #
 # CROSS SECTIONS

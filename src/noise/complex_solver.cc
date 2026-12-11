@@ -24,6 +24,7 @@
 
 #include "../../include/noise/complex_solver.h"
 #include "../../include/utils.h"
+#include "../../include/io/printing.h"
 #include "../../include/matrix_operators/matrix_operators_noise_diff.h"
 
 using namespace dealii;
@@ -58,6 +59,9 @@ template <int dim, int n_fe_degree>
     tol_ksp = 1e-7;
     max_iterations_ksp = 1e5;
     n_ksp_iterations = 0;
+    residual_norm_ksp = 0.0;
+    n_inner_iterations = 0;
+    solve_wall_time = 0.0;
     shell_mat_A = NULL;
 
     // 2x2 PC and KSP
@@ -74,8 +78,12 @@ template <int dim, int n_fe_degree>
     C_22 = NULL;
 
     // PC
-    tol_ksp_oneblock = 1e-5;
+    // Tolerance of the inner one-block solves used inside the shell
+    // preconditioner. The outer solver is FGMRES, so an inexact and even a
+    // varying preconditioner is admissible; this does not have to be tight.
+    tol_ksp_oneblock = 1e-2;
     max_iterations_ksp_oneblock = 100;
+    pc_oneblock = "ilu";
     //n_ksp_onegroup_its = 0;
 
     pc_complex = "";
@@ -124,10 +132,22 @@ template <int dim, int n_fe_degree>
       KSPSetOperators(ksp_blocks[i], A.block(2 * i, 2 * i), A.block(2 * i, 2 * i));
       KSPSetNormType(ksp_blocks[i], KSP_NORM_UNPRECONDITIONED);
       KSPGetPC(ksp_blocks[i], &pc_blocks[i]);
-      PCSetType(pc_blocks[i], PCBJACOBI); // ILU0 for one procesor
-      //PCSetType(pc_blocks[i], PCNONE); // ILU0 for one procesor
-      PCFactorSetMatOrderingType(pc_blocks[i], MATORDERINGRCM);
-      //KSPSetFromOptions(ksp_blocks[i]);
+      if (pc_oneblock == "amg")
+      {
+        // Algebraic multigrid on the diagonal blocks. They are diffusion-like,
+        // so it converges in far fewer iterations than an incomplete
+        // factorisation on a fine pin-resolved mesh, at the cost of a setup
+        // that only pays off when the blocks are hard.
+        PCSetType(pc_blocks[i], PCHYPRE);
+        PCHYPRESetType(pc_blocks[i], "boomeramg");
+        KSPSetOptionsPrefix(ksp_blocks[i], "noiseblock_");
+        KSPSetFromOptions(ksp_blocks[i]);
+      }
+      else
+      {
+        PCSetType(pc_blocks[i], PCBJACOBI); // ILU0 for one procesor
+        PCFactorSetMatOrderingType(pc_blocks[i], MATORDERINGRCM);
+      }
       KSPSetUp(ksp_blocks[i]);
     }
   }
@@ -187,6 +207,12 @@ template <int dim, int n_fe_degree>
 template <int dim, int n_fe_degree>
   void ComplexSolver<dim, n_fe_degree>::pc_gs_setup ()
   {
+    // pc_gs() applies a Gauss-Seidel sweep written out for exactly two real
+    // blocks: it solves block 0, updates block 1 and stops.
+    AssertRelease(n_blocks_real == 2,
+      "The gs_gs preconditioner is only implemented for two real blocks, "
+        "and this problem has " + num_to_str(n_blocks_real) + ".");
+
     double tol_ksp_block2x2 = 1e-3;
     int max_its_block2x2 = 1e5;
 
@@ -278,6 +304,12 @@ template <int dim, int n_fe_degree>
 template <int dim, int n_fe_degree>
   void ComplexSolver<dim, n_fe_degree>::pc_multilevel_setup ()
   {
+    // The complex multilevel preconditioner coarsens in FE degree only. It has
+    // never been extended to the SPN moment structure and crashes inside its
+    // own reinit for N_SPN > 1; diffusion and SP1 are the supported cases.
+    AssertRelease(A.get_n_moments() == 1,
+      "The multilevel complex preconditioner is only implemented for Diffusion "
+        "and SP1. Use gauss_seidel for higher SPN orders.");
 
     typename FullSmootherChebyshev<TransportMatrixComplexBase<dim, n_fe_degree> >::AdditionalData adddata;
 
@@ -380,8 +412,38 @@ template <int dim, int n_fe_degree>
   }
 
 /**
- *
+ * @brief Solve the eigenvalue problem.
  */
+/**
+ * @brief Swap a Gauss-Seidel preconditioner for block_jacobi on a one-group
+ *        problem, where it cannot work. Returns whether it did.
+ *
+ * Every Gauss-Seidel variant here splits the complex system into its real and
+ * imaginary halves and inverts the real diagonal block on its own. With a
+ * single energy group that block is the whole static operator, L - F/keff,
+ * which make_critical() left singular by construction, so its inverse
+ * amplifies enormously: on test/1D_noise_SPN_1g a unit source comes back with
+ * a norm of 2e12. The Jacobi variants live with that because each block is
+ * solved from the original source and the amplification stays where it is, so
+ * the flexible outer FGMRES still makes progress. Gauss-Seidel feeds the
+ * amplified first half into the second, squaring it to 1e23 and leaving the
+ * Arnoldi vectors with no significant digits left. For more than one group the
+ * diagonal block is only the within-group part and none of this applies.
+ */
+template <int dim, int n_fe_degree>
+  bool ComplexSolver<dim, n_fe_degree>::use_fallback_pc_for_one_group ()
+  {
+    if (n_blocks != 2)
+      return false;
+
+    if (pc_complex != "gauss_seidel" and pc_complex != "gauss_seidel_2x2"
+        and pc_complex != "gauss_seidel_up_2x2" and pc_complex != "gs_gs")
+      return false;
+
+    pc_complex = "block_jacobi";
+    return true;
+  }
+
 template <int dim, int n_fe_degree>
   void ComplexSolver<dim, n_fe_degree>::solve (
     PETScWrappers::MPI::BlockVector &rhs,
@@ -392,7 +454,10 @@ template <int dim, int n_fe_degree>
     PC pc;
     KSPCreate(comm, &ksp);
     KSPGetPC(ksp, &pc);
-    KSPSetTolerances(ksp, 0.0, tol_ksp, PETSC_DEFAULT, max_iterations_ksp);
+    // Relative to the norm of the right hand side, as everywhere else in the
+    // code. This used to be an absolute residual target, which made the
+    // effective accuracy depend on how the noise source happened to be scaled.
+    KSPSetTolerances(ksp, tol_ksp, 0.0, PETSC_DEFAULT, max_iterations_ksp);
     KSPSetType(ksp, KSPFGMRES); // KSPIBCGS or KSPBICG
 
     MatCreateShell(comm, n_size_local, n_size_local, n_size, n_size,
@@ -424,14 +489,16 @@ template <int dim, int n_fe_degree>
     }
     else
       AssertRelease(false,
-        "Not valid complex preconditioner. \n "
-          "Valid preconditioners gauss_seidel, block_jacobi, gauss_seidel_2x2, jacobi_2x2 or multilevel");
+        "Not a valid complex preconditioner: " + pc_complex + "\n "
+          "Valid preconditioners are gauss_seidel (default), block_jacobi, gs_gs, "
+          "gauss_seidel_2x2, gauss_seidel_up_2x2, jacobi_2x2, psss_2x2 and multilevel.");
 
     KSPSetNormType(ksp, KSP_NORM_UNPRECONDITIONED);
     //KSPSetInitialGuessNonzero(ksp, PETSC_TRUE);
     KSPSetOperators(ksp, shell_mat_A, shell_mat_A);
 
     // Set Preconditioner
+
     PCSetType(pc, PCSHELL);
     PCShellSetContext(pc, this);
 
@@ -445,10 +512,11 @@ template <int dim, int n_fe_degree>
       pc_multigroup_blocks_setup();
       PCShellSetApply(pc, block_jacobi<dim, n_fe_degree>);
     }
-    else if (pc_complex == "PSSS") // TODO No va
+    else if (pc_complex == "PSSS")
     {
-      pc_2x2blocks_setup();
-      //PCShellSetApply(pc, PSSS<dim, n_fe_degree>);
+      // The apply has never been finished; psss_2x2 is the working variant.
+      AssertRelease(false,
+        "The PSSS preconditioner is not implemented. Use psss_2x2 instead.");
     }
     else if (pc_complex == "psss_2x2")
     {
@@ -485,8 +553,9 @@ template <int dim, int n_fe_degree>
     else
     {
       AssertRelease(false,
-        "Not valid complex preconditioner. \n "
-          "Valid preconditioners gauss_seidel, block_jacobi, phss, gauss_seidel_2x2, jacobi_2x2");
+        "Not a valid complex preconditioner: " + pc_complex + "\n "
+          "Valid preconditioners are gauss_seidel (default), block_jacobi, gs_gs, "
+          "gauss_seidel_2x2, gauss_seidel_up_2x2, jacobi_2x2, psss_2x2 and multilevel.");
     }
 
     //
@@ -508,6 +577,16 @@ template <int dim, int n_fe_degree>
 
     copy_to_BlockVector(delta_phi, delta_phi_vec);
     KSPGetIterationNumber(ksp, &n_ksp_iterations);
+    KSPGetResidualNorm(ksp, &residual_norm_ksp);
+    n_inner_iterations = 0;
+    for (unsigned int b = 0; b < ksp_blocks.size(); b++)
+      if (ksp_blocks[b] != NULL)
+      {
+        int its_block;
+        KSPGetTotalIterations(ksp_blocks[b], &its_block);
+        n_inner_iterations += its_block;
+      }
+    solve_wall_time = timer.wall_time();
     int its_inner;
     std::vector<int> its_super_inner;
 
@@ -561,6 +640,35 @@ template <int dim, int n_fe_degree>
 
     rhsvec.clear();
     delta_phi_vec.clear();
+  }
+
+/**
+ * @brief Append the convergence data of the noise solve to the *.log file.
+ * The static solver writes that file with std::ios::out, so this must run
+ * after it and open the file in append mode.
+ */
+template <int dim, int n_fe_degree>
+  void ComplexSolver<dim, n_fe_degree>::append_log_file (const std::string &out_file)
+  {
+    if (Utilities::MPI::this_mpi_process(comm) != 0)
+      return;
+
+    std::ofstream log((out_file + ".log").c_str(), std::ios::app);
+
+    log << "\n";
+    log << "// Noise solver" << "\n";
+    log << " PC_Noise: " << pc_complex << "\n";
+    log << " KSP_Noise_Tolerance: " << tol_ksp << " (relative residual)" << "\n";
+    log << " Outer FGMRES iterations: " << n_ksp_iterations << "\n";
+    log << " Final residual norm: " << residual_norm_ksp << "\n";
+    if (!ksp_blocks.empty())
+    {
+      log << " Total inner block iterations: " << n_inner_iterations << "\n";
+      log << " Inner block tolerance: " << tol_ksp_oneblock << "\n";
+    }
+    print_in_file(solve_wall_time, log, "Noise Solve Wall Time: ", 3);
+
+    log.close();
   }
 
 /**

@@ -81,7 +81,10 @@ template <int dim, int n_fe_degree>
       const AffineConstraints<double> &constraints);
 
     /**
-     *
+     * @brief Allocate and assemble the transport (L) operator for this @p materials
+     *        and boundary configuration, in whichever MatrixFreeType was selected.
+     *        Dispatches to assemble_full_matrices(), reinit_non_diagonal() or
+     *        reinit_full_matrixfree().
      */
     void reinit (
       const Materials &materials,
@@ -90,7 +93,8 @@ template <int dim, int n_fe_degree>
       const MatrixFreeType & matrix_free_type = non_diagonal);
 
     /**
-     *
+     * @brief Bytes held by this operator: the sparsity pattern, the allocated
+     *        blocks and the matrix-free data, depending on the MatrixFreeType.
      */
     std::size_t memory_consumption () const;
 
@@ -110,7 +114,9 @@ template <int dim, int n_fe_degree>
 
     protected:
     /**
-     *
+     * @brief non_diagonal setup: assemble only the diagonal (within-group) blocks
+     *        as sparse matrices and keep the off-diagonal scattering blocks as
+     *        matrix-free mass operators.
      */
     void reinit_non_diagonal (
       const Materials &materials,
@@ -118,7 +124,8 @@ template <int dim, int n_fe_degree>
       const std::vector<double>& albedo_factors);
 
     /**
-     *
+     * @brief full_matrixfree setup: build the deal.II MatrixFree data and keep
+     *        every block, diagonal included, as a matrix-free operator.
      */
     void reinit_full_matrixfree (
       const Materials &materials,
@@ -126,7 +133,10 @@ template <int dim, int n_fe_degree>
       const std::vector<double>& albedo_factors);
 
     /**
-     *
+     * @brief full_allocated setup: assemble every block as a PETSc sparse matrix.
+     *        Diagonal blocks get D*grad(phi_i).grad(phi_j) + sigma_r*phi_i*phi_j
+     *        plus the albedo/vacuum boundary term; off-diagonal block (gi, gj)
+     *        gets -sigma_s(gj -> gi).
      */
     void assemble_full_matrices (
       const Materials & materials,
@@ -134,7 +144,8 @@ template <int dim, int n_fe_degree>
       const std::vector<double>& albedo_factors);
 
     /**
-     *
+     * @brief Assemble only the diagonal (within-group) blocks as sparse matrices,
+     *        leaving the off-diagonal scattering to the matrix-free path.
      */
     void assemble_diagonal_matrices (
       const Materials & materials,
@@ -167,7 +178,8 @@ template <int dim, int n_fe_degree>
       const AffineConstraints<double> &constraints);
 
     /**
-     *
+     * @brief Allocate and assemble the leakage operator for this @p materials and
+     *        boundary configuration.
      */
     void reinit (
       const Materials &materials,
@@ -176,7 +188,7 @@ template <int dim, int n_fe_degree>
       const MatrixFreeType & matrix_free_type = non_diagonal);
 
     /**
-     *
+     * @brief Bytes held by this operator (see TransportMatrix::memory_consumption()).
      */
     std::size_t memory_consumption () const;
 
@@ -192,7 +204,7 @@ template <int dim, int n_fe_degree>
     protected:
 
     /**
-     *
+     * @brief full_matrixfree setup for the leakage operator.
      */
     void reinit_full_matrixfree (
       const Materials &materials,
@@ -200,7 +212,10 @@ template <int dim, int n_fe_degree>
       const std::vector<double>& albedo_factors);
 
     /**
-     *
+     * @brief Assemble the diagonal blocks D*grad(phi_i).grad(phi_j)
+     *        + sigma_r*phi_i*phi_j plus the boundary term. Unlike TransportMatrix
+     *        this operator is block-diagonal: the group-to-group scattering is
+     *        carried by GammaMatrix on the right-hand side instead.
      */
     void assemble_full_matrices (
       const Materials & materials,
@@ -237,7 +252,8 @@ template <int dim, int n_fe_degree>
       const AffineConstraints<double> &constraints);
 
     /**
-     *
+     * @brief Allocate and assemble the alpha-mode operator for this @p materials
+     *        and boundary configuration.
      */
     void reinit (
       const Materials &materials,
@@ -246,7 +262,7 @@ template <int dim, int n_fe_degree>
       const MatrixFreeType & matrix_free_type = non_diagonal);
 
     /**
-     *
+     * @brief Bytes held by this operator (see TransportMatrix::memory_consumption()).
      */
     std::size_t memory_consumption () const;
 
@@ -261,7 +277,7 @@ template <int dim, int n_fe_degree>
 
     protected:
     /**
-     *
+     * @brief non_diagonal setup for the alpha-mode operator.
      */
     void reinit_non_diagonal (
       const Materials &materials,
@@ -269,7 +285,7 @@ template <int dim, int n_fe_degree>
       const std::vector<double>& albedo_factors);
 
     /**
-     *
+     * @brief full_matrixfree setup for the alpha-mode operator.
      */
     void reinit_full_matrixfree (
       const Materials &materials,
@@ -277,7 +293,10 @@ template <int dim, int n_fe_degree>
       const std::vector<double>& albedo_factors);
 
     /**
-     *
+     * @brief Assemble the alpha-mode operator: the negated transport operator plus
+     *        the fission term, -D*grad(phi_i).grad(phi_j)
+     *        + (nu_sigma_f - sigma_r)*phi_i*phi_j, with the boundary term added.
+     *        Solving against VelocityMatrix then gives the alpha eigenvalues.
      */
     void assemble_full_matrices (
       const Materials & materials,
@@ -285,7 +304,7 @@ template <int dim, int n_fe_degree>
       const std::vector<double>& albedo_factors);
 
     /**
-     *
+     * @brief Assemble only the diagonal blocks of the alpha-mode operator.
      */
     void assemble_diagonal_matrices (
       const Materials & materials,
@@ -299,7 +318,10 @@ template <int dim, int n_fe_degree>
   };
 
 /**
+ * @brief Fission operator M of the L*phi = (1/keff) * M*phi eigenproblem.
  *
+ * Block (gi, gj) is chi(gi) * nu_sigma_f(gj), i.e. neutrons produced by fissions
+ * induced in group gj and born in group gi.
  */
 template <int dim, int n_fe_degree>
   class FisionMatrix : public FisionMatrixBase<dim, n_fe_degree>
@@ -345,7 +367,10 @@ template <int dim, int n_fe_degree>
   };
 
 /**
+ * @brief Prompt part of the fission operator, chi * (1 - beta) * nu_sigma_f.
  *
+ * Used by the time-dependent and noise solvers, where the delayed fraction beta
+ * is carried separately by SpectraBetaFission and the precursor equations.
  */
 template <int dim, int n_fe_degree>
   class FisionDelayedMatrix : public FisionMatrixBase<dim, n_fe_degree>
@@ -395,7 +420,11 @@ template <int dim, int n_fe_degree>
 // -------------------------------------------------------------------------------------------------------//
 
 /**
+ * @brief Right-hand-side operator of the gamma-mode eigenproblem.
  *
+ * Block (gi, gj) collects both production channels,
+ * chi(gi) * nu_sigma_f(gj) + sigma_s(gj -> gi), so that the scattering that
+ * LeackageMatrix leaves out appears here instead.
  */
 template <int dim, int n_fe_degree>
   class GammaMatrix : public FisionMatrixBase<dim, n_fe_degree>
@@ -445,7 +474,7 @@ template <int dim, int n_fe_degree>
 // -------------------------------------------------------------------------------------------------------//
 
 /**
- *
+ * @brief Plain mass matrix, block-diagonal with entries phi_i * phi_j.
  */
 template <int dim, int n_fe_degree>
   class MassMatrix : public FisionMatrixBase<dim, n_fe_degree>
@@ -495,7 +524,11 @@ template <int dim, int n_fe_degree>
 // -------------------------------------------------------------------------------------------------------//
 
 /**
+ * @brief Inverse-velocity mass matrix, block-diagonal with entries
+ *        (1 / v(g)) * phi_i * phi_j.
  *
+ * This is the operator multiplying dphi/dt in the time-dependent equations, and
+ * the right-hand side of the alpha-mode eigenproblem.
  */
 template <int dim, int n_fe_degree>
   class VelocityMatrix : public FisionMatrixBase<dim, n_fe_degree>
@@ -541,7 +574,10 @@ template <int dim, int n_fe_degree>
   };
 
 /**
+ * @brief Delayed fission source of one precursor group.
  *
+ * Block (gi, gj) is delayed_spectra(gi) * beta(precursor) * nu_sigma_f(gj) for
+ * the precursor family this object was constructed with.
  */
 template<int dim, int n_fe_degree>
 class SpectraBetaFission: public FisionMatrixBase<dim, n_fe_degree> {

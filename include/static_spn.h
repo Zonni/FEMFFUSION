@@ -63,12 +63,15 @@
 #include "eps_solvers/eps_solver_2g.h"
 #include "matrix_operators/matrix_operators_spn.h"
 
-/**
- *
- */
 using namespace dealii;
 
-// Here begins the important class StaticSPN that defines all the problem
+/**
+ * @brief Steady-state solver for the SPN (Simplified PN) approximation.
+ *
+ * As StaticDiffusion, but the unknowns are the SPN angular moments of every
+ * energy group, so the operators are indexed over (group, moment) pairs. The
+ * SPN order is set by N_SPN in the .prm file.
+ */
 template <int dim, int n_fe_degree>
   class StaticSPN
   {
@@ -83,7 +86,6 @@ template <int dim, int n_fe_degree>
     void run ();
 
     // Parse input files
-    void parse_xsec_ext_file (std::string);
     void get_parameters_from_command_line ();
 
     // Build grid
@@ -180,8 +182,10 @@ template <int dim, int n_fe_degree>
     double tol_eps;
     double tol_ksp;
 
-    std::string renumbering;
     std::string solver_type;
+    std::string precond_type;
+    /** Degree of the geometric mapping; 1 draws every cell with straight edges. */
+    unsigned int mapping_degree;
 
     std::vector<double> albedo_factors;
     double memory_consumption;
