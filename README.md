@@ -31,20 +31,20 @@
 
 
 
-Actually, *FEMFFUSION* can be seen as deal.II specialization for the neutron transport equation that uses large sparse matrix solvers ([SLEPc](http://www.grycap.upv.es/slepc/) among others). That is to say, *FEMFFUSION* builds the matrices ![](https://latex.codecogs.com/gif.download?L) and ![](https://latex.codecogs.com/gif.download?M) that cast the multigroup neutron transport/diffusion equation as a matrix-based eigenvalue problem:
-$$
-L \phi = \frac{1}{k_{\text{eff}}} M \phi
-$$
+Actually, *FEMFFUSION* can be seen as deal.II specialization for the neutron transport equation that uses large sparse matrix solvers ([SLEPc](http://www.grycap.upv.es/slepc/) among others). That is to say, *FEMFFUSION* builds the matrices $L$ and $M$ that cast the multigroup neutron transport/diffusion equation as a matrix-based eigenvalue problem:
+
+```math
+L \phi = \frac{1}{k_{\mathrm{eff}}} M \phi
+```
 
 These matrices are expected to be sparse, as they are the result of the discretization of the differential transport operator using the finite element method, over a certain spatial grid either. Said matrices are thus built in [PETSc](http://www.mcs.anl.gov/petsc/) format, so they can either be passed to a solver (default is [SLEPc](http://www.grycap.upv.es/slepc/), whose algorithms and parameters may be chosen at run-time). 
 
-*FEMFFUSION* also provides a second glue layer that links the output of the linear/eigen-solver to the input of a post-processing tool ([ParaView](http://www.paraview.org/) ). The effective multiplication factor, keff, is shown in the output file along with the fluxes and power distribution.
+*FEMFFUSION* also provides a second glue layer that links the output of the linear/eigen-solver to the input of a post-processing tool ([ParaView](http://www.paraview.org/) ). The effective multiplication factor, $k_{\mathrm{eff}}$, is shown in the output file along with the fluxes and power distribution.
 
 ## Table of Contents
 - [Overview](#femffusion-a-finite-element-method-code-for-nuclear-reactor-modelling)
 - [Citing](#citing)
 - [Install](#install)
-- [Problem with parallel jobs](#problem-with-parallel-jobs)
 - [Examples](#examples)
 - [Further information](#further-information)
 - [License](#license)
@@ -71,15 +71,30 @@ These matrices are expected to be sparse, as they are the result of the discreti
 
 # Install
 
-*FEMFFUSION* works under GNU/Linux. Windows or macOS are not supported. It is tested with the Ubuntu 26.04 apt packages: deal.II 9.7.1, PETSc 3.24 and SLEPc 3.24.
-Other Linux distributions may work with the same libraries.
+*FEMFFUSION* works under GNU/Linux. Windows or macOS are not supported. The reference platform is Ubuntu 26.04 LTS, and the code is built and tested with its own apt packages, nothing compiled from source:
 
-First, install some important tools and libraries by typing in the terminal:
+| Package | Version |
+|---|---|
+| deal.II (`libdeal.ii-dev`) | 9.7.1 |
+| PETSc (`petsc-dev`) | 3.24.4 |
+| SLEPc (`slepc-dev`) | 3.24.2 |
+| Open MPI (`openmpi-bin`, `libopenmpi-dev`) | 5.0.10 |
+| GCC (`build-essential`) | 15.2 |
+| CMake | 4.2 |
+
+Other Linux distributions may work with the same library versions.
+
+First, install the compiler, the libraries and the mesh generator by typing in the terminal:
 
 ```
-sudo apt-get install make autoconf automake gcc g++ git findutils cmake
+sudo apt-get install build-essential cmake make git
 sudo apt-get install libdeal.ii-dev petsc-dev slepc-dev
-sudo apt-get install gmsh gnuplot paraview 
+sudo apt-get install openmpi-bin libopenmpi-dev gmsh
+```
+
+Optionally, for plotting and viewing the `.vtk` results:
+```
+sudo apt-get install gnuplot paraview
 ```
 
 Then, clone the repository and build it.
@@ -102,23 +117,13 @@ For example,
 
 If you have any problem, you can contact [anvifer2@upv.es](mailto:anvifer2@upv.es).
 
-# Problem with parallel jobs
-
-In some computers FEMFFUSION is using all available cores even though this is not requested. To avoid it, run FEMFFUSION as:
-```
-mpirun -n 1 ./femffusion.exe -Other_parameters
-```
-Or, you can export the following environment variable before using the program:
-```
-export OMP_NUM_THREADS=1
-```
-
 # Examples 
 
 After the successful compilation of the code one recommended step is to run the tests by: 
 ```
 ./femffusion.exe -t
 ```
+The tests only run in a Release build (`make release`). A few of them run a case on two processes through `mpirun`, from `openmpi-bin`; they are skipped if `mpirun` is not installed.
 
 Also, you can run the examples by:
 ```
