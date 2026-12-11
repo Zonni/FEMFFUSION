@@ -745,7 +745,7 @@ template <int dim, int n_fe_degree>
     unsigned int moment_i, moment_j;
     unsigned int group_i, group_j;
     unsigned int mi, mj;
-    unsigned int vacuum = 0.0;
+    double vacuum = 0.0;
 
     QGauss<dim> quadrature_formula(n_fe_degree + 1);
     QGauss<dim - 1> face_quadrature_formula(n_fe_degree + 1);
@@ -909,7 +909,7 @@ template <int dim, int n_fe_degree>
                 vacuum = 1.0;
                 break;
               default: // Custom Albedo BC
-                vacuum = 100.0;
+                vacuum = albedo_factors[boundary_conditions[boundary_id] - 3];
                 break;
             }
 
