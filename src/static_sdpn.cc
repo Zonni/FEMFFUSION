@@ -725,8 +725,6 @@ template <int dim, int n_fe_degree>
     std::vector<std::vector<double> > sdpn_u_to_phi_coeff = get_sdpn_u_to_phi_coeff(
       sdpn_type, n_moments);
 
-    std::cout << "n_moments " << n_moments << std::endl;
-    print_vector(sdpn_u_to_phi_coeff[0]);
     materials.make_critical(eigenvalues[0]);
 
     // Create Folder if Does not exist
