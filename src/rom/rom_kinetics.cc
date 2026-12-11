@@ -197,7 +197,6 @@ template <int dim, int n_fe_degree>
 
     // For static_bank_swept bars
     parse_matrix(prm.get("ROM_Banks"), banks_per_set, 0, 0);
-    std::cout<<"hola"<<std::endl;
     if (!banks_per_set.empty()){
     unsigned int max_bank = 0;
         for (const auto &grupo : banks_per_set)
@@ -1663,10 +1662,6 @@ void ROMKinetics<dim, n_fe_degree>::solve_system_petsc() {
 	aux_power = power_total;
 	if (out_flag)
 		output_results();
-
-	PetscLogDouble mem;
-	PetscMemoryGetCurrentUsage(&mem);
-	PetscPrintf(PETSC_COMM_WORLD, ">>> RAM tras intervalo: %.1f MB\n", mem/1e6);
 }
 
 /*
@@ -2160,8 +2155,6 @@ template <int dim, int n_fe_degree>
       init_time_computation_monolithic();
       else if (rom_group_wise == "Group_Wise")
     	  init_time_computation_group_wise();
-
-      std::cout<<"dim_rom: "<<dim_rom<<std::endl;
 
       if (rom == 0)
       {
