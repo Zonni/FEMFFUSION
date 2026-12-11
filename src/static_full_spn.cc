@@ -54,8 +54,10 @@ template <int dim, int n_fe_degree>
   {
     verbose_cout << "Start of the program " << std::endl;
     AssertRelease(n_fe_degree > 0, "FE cannot be 0");
-    AssertRelease(n_moments <= max_n,
-      "N_SPN > 3 is not implemented for Full_SPN");
+    // The coupling tables hold up to four moments (SP3), and the moment loops
+    // run over n_moments / 2 pairs, so an even N_SPN would run as N_SPN - 1
+    AssertRelease(n_moments == 2 or n_moments == 4,
+      "Full_SPN needs N_SPN = 1 or 3");
 
     // General Options
     n_eigenvalues = prm.get_integer("N_Eigenvalues");
