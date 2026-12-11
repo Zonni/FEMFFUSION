@@ -8,17 +8,19 @@ rc('font',**{'family':'serif','serif':['Palatino']})
 rc('text', usetex=True)
 
 
+# The outputs of examples/2D_BIBLIS/biblis_SP{1,3,5}.prm, as run_examples.sh
+# writes them from the repository root
 problem = '2D_BIBLIS_ErrorSP1'
 #problem = '2D_BIBLIS_ErrorSP3'
 
 
 if problem == '2D_BIBLIS_ErrorSP1':
-    filename_1 = '../2D_biblis/biblis_SP1.out'
-    filename_r = '../2D_biblis/biblis_SP5.out'
+    filename_1 = '../examples/2D_BIBLIS/output/biblis_SP1.out'
+    filename_r = '../examples/2D_BIBLIS/output/biblis_SP5.out'
     n_lines    = 17
 elif problem == '2D_BIBLIS_ErrorSP3':
-    filename_1 = '../2D_biblis/biblis_SP3.out'
-    filename_r = '../2D_biblis/biblis_SP5.out'
+    filename_1 = '../examples/2D_BIBLIS/output/biblis_SP3.out'
+    filename_r = '../examples/2D_BIBLIS/output/biblis_SP5.out'
     n_lines    = 17
 else:
     print('ERROR! Set a valid problem ')
