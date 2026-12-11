@@ -103,6 +103,15 @@ void test_full_spn_vtk_modes (const std::string &input_file,
   const double tol = 1e-4);
 
 /**
+ *  @brief Test the zero-flux faces of a static 1D Full SPN problem through the
+ *  .vtk output of the run of input_file just made: in every mode and group, the
+ *  nodal flux at a face with boundary condition 0 must be at most tol times the
+ *  largest absolute flux of the mode in any group.
+ */
+void test_full_spn_zero_flux_faces (const std::string &input_file,
+  const double tol = 1e-5);
+
+/**
  * @brief test_sum_vector()
  */
 void test_sum_vector ();

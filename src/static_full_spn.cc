@@ -702,6 +702,19 @@ template <int dim, int n_fe_degree>
 
     n_dofs_system = dof_handler_system.n_dofs();
 
+    // Zero-flux boundary conditions: the scalar flux components of every
+    // group are zero on the faces with boundary condition 0, as in StaticSPN.
+    constraints_system.clear();
+    ComponentMask scalar_flux_mask(n_blocks, false);
+    for (unsigned int mm = 0; mm < n_moments / 2; mm++)
+      for (unsigned int g = 0; g < n_groups; g++)
+        scalar_flux_mask.set(mm * (dim + 1) * n_groups + g, true);
+    for (unsigned int c = 0; c < boundary_conditions.size(); c++)
+      if (boundary_conditions[c] == 0)
+        DoFTools::make_zero_boundary_constraints(dof_handler_system, c,
+          constraints_system, scalar_flux_mask);
+    constraints_system.close();
+
     // Make the Sparsity Pattern and allocate the Matrices
     DynamicSparsityPattern csp1(n_dofs_system);
     DynamicSparsityPattern csp2(n_dofs_system);
@@ -933,8 +946,10 @@ template <int dim, int n_fe_degree>
 
       constraints_system.distribute_local_to_global(
         cell_A, local_dof_indices, A);
+      // No diagonal entries in the constrained rows of B, so that they only
+      // add zero eigenvalues
       constraints_system.distribute_local_to_global(
-        cell_B, local_dof_indices, B);
+        cell_B, local_dof_indices, local_dof_indices, B);
 
     }
 
