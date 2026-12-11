@@ -1,6 +1,0 @@
-
-
-- Fix VTK output in Transient Problems
-
-- Investigate how to use Mapping and non straight lines:
-  MappingQ1<dim> mapping;
