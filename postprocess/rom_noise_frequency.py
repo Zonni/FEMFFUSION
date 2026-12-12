@@ -13,7 +13,7 @@ writes three figures next to the `.out` (or into --outdir):
     <stem>_singular_values.png normalised singular values at the largest K
 
 Usage:
-    rom_noise_frequency.py 2D_C5G7_noise/NN1.1/c5g7_ref0_FE1_DIFF_ROM.out
+    rom_noise_frequency.py morereactors/2D_C5G7_noise/NN1.1/c5g7_ref0_FE1_DIFF_ROM.out
 """
 import argparse
 import os

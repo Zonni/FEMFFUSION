@@ -23,9 +23,9 @@ solve against one reduced query, and writes these figures into --outdir
 Every study is optional. Errors are relative L2 norms of the scalar-flux noise.
 
 Usage:
-    rom_noise_biblis.py --frequency 2D_biblis_noise_rom/biblis_FE3_ROM_frequency.out \\
-                        --location  2D_biblis_noise_rom/biblis_FE3_ROM_location.out \\
-                        --joint     2D_biblis_noise_rom/biblis_FE3_ROM_joint.out
+    rom_noise_biblis.py --frequency morereactors/2D_biblis_noise_rom/biblis_FE3_ROM_frequency.out \\
+                        --location  morereactors/2D_biblis_noise_rom/biblis_FE3_ROM_location.out \\
+                        --joint     morereactors/2D_biblis_noise_rom/biblis_FE3_ROM_joint.out
 """
 import argparse
 import os

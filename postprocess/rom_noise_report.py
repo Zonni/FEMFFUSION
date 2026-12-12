@@ -13,9 +13,9 @@ This script reads one such file per case, and writes into the report folder:
 
 Usage:
     rom_noise_report.py --outdir doc/reports/rb_noise_c5g7 \\
-        --case ref0diff "Diffusion, FE1" 2D_C5G7_noise/NN1.1/c5g7_ref0_FE1_DIFF_ROM.out \\
-        --case ref1diff "Diffusion, FE2" 2D_C5G7_noise/NN1.1/c5g7_ref1_FE2_DIFF_ROM.out \\
-        --case ref1sp3  "SP3, FE2"       2D_C5G7_noise/NN1.1/c5g7_ref1_FE2_DSP3_ROM.out
+        --case ref0diff "Diffusion, FE1" morereactors/2D_C5G7_noise/NN1.1/c5g7_ref0_FE1_DIFF_ROM.out \\
+        --case ref1diff "Diffusion, FE2" morereactors/2D_C5G7_noise/NN1.1/c5g7_ref1_FE2_DIFF_ROM.out \\
+        --case ref1sp3  "SP3, FE2"       morereactors/2D_C5G7_noise/NN1.1/c5g7_ref1_FE2_DSP3_ROM.out
 
 A case whose rules are split over several runs takes them comma-separated:
 
