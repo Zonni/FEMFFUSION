@@ -1,0 +1,61 @@
+# 2D BIBLIS - Reduced-basis noise model over the location of the perturbation
+# ---------------------------------------------------------------------------
+# At the 1 Hz of biblis.dyn.prm, the parameter is which of the 193 fuel
+# assemblies carries the 5 % absorption fluctuation. The full-order noise of
+# every assembly is the reference; each basis is built from K assemblies and
+# measured at all 193. Two rules pick them: a Latin hypercube on the core box,
+# each point moved to the nearest unused assembly, as MATLAB does, and a weak
+# greedy that starts at the central assembly and adds the one with the largest
+# residual.
+# MATLAB counterpart: ROM/POD_FDM_BIBLIS_NOISE/main_biblis_noise_rom.m
+
+set Dimension           = 2
+set N_Eigenvalues       = 1
+set Transport_Appr      = Diffusion
+set Energy_Groups       = 2
+set FE_Degree           = 3
+set N_Refinements       = 0
+set Mesh_Size           = 17 17
+set Cell_Pitch_x        = 17* 23.1226
+set Cell_Pitch_y        = 17* 23.1226
+set Geometry_Matrix     =	0 0 0 0 1 1 1 1 1 1 1 1 1 0 0 0 0;   \
+							0 0 1 1 1 2 2 2 2 2 2 2 1 1 1 0 0;   \
+							0 1 1 2 2 2 2 2 2 2 2 2 2 2 1 1 0;   \
+							0 1 2 2 2 2 2 2 2 2 2 2 2 2 2 1 0;   \
+							1 1 2 2 2 2 2 2 2 2 2 2 2 2 2 1 1;   \
+							1 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 1;   \
+							1 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 1;   \
+							1 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 1;   \
+							1 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 1;   \
+							1 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 1;   \
+							1 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 1;   \
+							1 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 1;   \
+							1 1 2 2 2 2 2 2 2 2 2 2 2 2 2 1 1;   \
+							0 1 2 2 2 2 2 2 2 2 2 2 2 2 2 1 0;   \
+							0 1 1 2 2 2 2 2 2 2 2 2 2 2 1 1 0;   \
+							0 0 1 1 1 2 2 2 2 2 2 2 1 1 1 0 0;   \
+			                0 0 0 0 1 1 1 1 1 1 1 1 1 0 0 0 0;   
+
+# Vacuum on every side, as the MATLAB studies
+set Boundary_Conditions = 2 2 2 2
+set Output_Flag         = false
+set Print_Grid_Flag     = false
+set XSECS_Filename      = morereactors/2D_biblis_noise_rom/biblis.xsec
+set DS_Filename         = morereactors/2D_biblis_noise_rom/biblis.dxs
+set DYN_Filename        = morereactors/2D_biblis_noise_rom/biblis.dyn.prm
+set EPS_Tolerance       = 1e-10
+
+# Reduced model. The three BIBLIS studies share every tolerance: the
+# full-order solves are the reference, and Epsilon_M, the relative singular
+# value below which a basis direction is dropped, is one decade below them, as
+# in the C5G7 studies
+set ROM_Noise                = true
+set KSP_Noise_Tolerance      = 1e-9
+set Epsilon_M                = 1e-10
+set ROM_Noise_Frequency_Min  = 0.01
+set ROM_Noise_Frequency_Max  = 100.0
+set Output_Filename     = morereactors/2D_biblis_noise_rom/biblis_FE3_ROM_location.out
+
+set ROM_Noise_Parameter         = location
+set ROM_Noise_Location_Sampling = lhs greedy
+set ROM_Noise_Location_K_List   = 8 16 32 64 128 193
