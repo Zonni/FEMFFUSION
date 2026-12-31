@@ -2484,7 +2484,14 @@ void test_keff_problem_mpi (const std::string &input_file,
   char exe[4096];
   const ssize_t exe_length = readlink("/proc/self/exe", exe, sizeof(exe) - 1);
   AssertRelease(exe_length > 0, "Cannot find the path of this executable");
+  AssertRelease(exe_length < static_cast<ssize_t>(sizeof(exe) - 1),
+    "The path of this executable is too long");
   exe[exe_length] = '\0';
+
+  // Passed in the environment, so that no character of the path (a space, $ or
+  // a quote) is read by the shell.
+  AssertRelease(setenv("FEMFFUSION_EXE", exe, 1) == 0,
+    "Cannot set the environment variable FEMFFUSION_EXE");
 
   const std::string log_file = out_file + ".mpirun.log";
   const std::string command = "/bin/sh -c '" + strip_mpi_env
@@ -2492,7 +2499,7 @@ void test_keff_problem_mpi (const std::string &input_file,
                               + num_to_str(timeout_seconds)
                               + " mpirun --oversubscribe -n "
                               + num_to_str(n_procs)
-                              + " " + std::string(exe) + " -f " + input_file
+                              + " \"$FEMFFUSION_EXE\" -f " + input_file
                               + " -out_file " + out_file
                               + " -out_flag false -s' > " + log_file + " 2>&1";
 
