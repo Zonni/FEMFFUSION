@@ -49,10 +49,10 @@ set Cell_Pitch_y        = 10* 8.0
 #
 # FILENAMES
 # Filename where it is stored the material cross section
-set XSECS_Filename      = Examples/2D_TWIGL/twigl_quarter.xsec
+set XSECS_Filename      = morereactors/2D_TWIGL/twigl_quarter.xsec
 
 # Filename where will be written the output
-set Output_Filename     = Examples/2D_TWIGL/twigl_sp1_ramp.out
+set Output_Filename     = morereactors/2D_TWIGL/twigl_sp1_ramp.out
 
 # Solver Type (power_it | gd | bifpam | bifpam)
 set Solver_Type         = gd
