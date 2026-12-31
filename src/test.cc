@@ -788,6 +788,14 @@ int run_tests ()
   test_noise_problem(input_file, 4095.69284, 4.0957e-3);
   input_file = "test/1D_noise_zero_flux/zero_flux_sp1.prm";
   test_noise_problem(input_file, 4095.69284, 4.0957e-3);
+  // Full SPN. The noise has the spatial mode of the static flux and is zero
+  // on the zero flux faces; the l2 norms are closed forms over the nodes.
+  // One group, Full SP1, faces 0 0. Zero current faces for the noise give 19276.5.
+  input_file = "test/1D_noise_zero_flux/zero_flux_fsp1.prm";
+  test_noise_problem(input_file, 7092.17914, 7.1e-3);
+  // Two groups, Full SP3, faces 0 1. Zero current faces for the noise give 1736.35.
+  input_file = "test/1D_noise_zero_flux/zero_flux_2g_fsp3.prm";
+  test_noise_problem(input_file, 1438.17572, 1.4e-3);
 
   //
   // --------------------------------------------------------------- //
