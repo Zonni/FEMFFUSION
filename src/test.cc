@@ -796,6 +796,9 @@ int run_tests ()
   // Two groups, Full SP3, faces 0 1. Zero current faces for the noise give 1736.35.
   input_file = "test/1D_noise_zero_flux/zero_flux_2g_fsp3.prm";
   test_noise_problem(input_file, 1438.17572, 1.4e-3);
+  // 2D, two groups, Full SP3, faces 0 1 1 0. Zero current faces for the noise give 5225.01.
+  input_file = "test/1D_noise_zero_flux/zero_flux_2d_2g_fsp3.prm";
+  test_noise_problem(input_file, 5630.91674, 5.6e-3);
 
   //
   // --------------------------------------------------------------- //
