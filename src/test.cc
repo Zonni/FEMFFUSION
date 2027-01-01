@@ -299,6 +299,13 @@ int run_tests ()
   input_file = "test/1D_hom_slab_8g_50cm/zeroflux_sdp1.prm";
   test_keff_problem(input_file, 2.4675623);
 
+  // TEST 1D_hom_slab_8g_200cm
+  // Alpha modes of a subcritical slab with eight groups, closed form -20016.449.
+  // Diagonal entries of the constrained rows in the velocity matrix alone gave
+  // +21617.8; in the coupling blocks too, the solver did not converge.
+  input_file = "test/1D_hom_slab_8g_200cm/zeroflux_alpha.prm";
+  test_keff_problem(input_file, -20016.449, 0.2);
+
   //
   //-----------------------------------------------------------------//
   // TEST 1D_full_spn_vtk_modes
