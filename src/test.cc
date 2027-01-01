@@ -802,6 +802,20 @@ int run_tests ()
 
   //
   // --------------------------------------------------------------- //
+  // Full SPN Noise, Borders Perturbation
+  // --------------------------------------------------------------- //
+  // Two groups in a homogeneous medium, two parallel perturbed planes with
+  // different data. The l2 norms are closed forms over the nodes, with the mean
+  // of both sides for the currents that jump at a plane. Full SP1 in a slab.
+  // With the data of face perturbation 2, the material number, on both faces: 133.993.
+  input_file = "test/noise_borders/1d_2g_fsp1.prm";
+  test_noise_problem(input_file, 113.909076, 1.2e-2);
+  // Full SP3 in a rectangle, planes normal to y. The same mistake gives 1161.82.
+  input_file = "test/noise_borders/2d_2g_fsp3.prm";
+  test_noise_problem(input_file, 1315.63907, 0.13);
+
+  //
+  // --------------------------------------------------------------- //
   // 1D SPN Noise
   // --------------------------------------------------------------- //
   // One group. Every Gauss-Seidel preconditioner is ill-posed here, because the
