@@ -1,0 +1,9 @@
+Materials
+ 1    1 1
+
+
+XSecs 1 # N Defined Materials
+# MatNum  sigma_tr  sigma_a  nu_sigma_f  k_sigma_f  sigma_12
+# Homogeneous material
+1           0.5      0.01     0.005       0.002      0.02
+            1.2      0.08     0.125       0.05

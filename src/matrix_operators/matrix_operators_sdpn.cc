@@ -959,8 +959,10 @@ template <int dim, int n_fe_degree>
                   bc_coeff = sdpn_marshack_coeff2[mi][mj];
                   cell_L.equ(sigma, cell_val, bc_coeff,
                     cell_bound);
+                  // No diagonal entries in the constrained rows,
+                  // which would couple the blocks there and add eigenvalues
                   constraints.distribute_local_to_global(cell_L,
-                    local_dof_indices,
+                    local_dof_indices, local_dof_indices,
                     *(this->matrix_blocks[gm_to_b(gi, mi)][gm_to_b(gj, mj)]));
                 }
               }
@@ -970,8 +972,10 @@ template <int dim, int n_fe_degree>
                   sigma = -sdpn_coeff2[0][mi][mj]
                           * materials.get_sigma_s(gj, gi, mat);
                   cell_L.equ(sigma, cell_val);
+                  // No diagonal entries in the constrained rows,
+                  // which would couple the blocks there and add eigenvalues
                   constraints.distribute_local_to_global(cell_L,
-                    local_dof_indices,
+                    local_dof_indices, local_dof_indices,
                     *(this->matrix_blocks[gm_to_b(gi, mi)][gm_to_b(gj, mj)]));
                 }
               }
@@ -1182,8 +1186,10 @@ template <int dim, int n_fe_degree>
               xi_nu_sigma_f = sdpn_coeff2[0][mi][mj]
                               * materials.get_xi_nu_sigma_f(gj, gi, mat);
               cell_M.equ(xi_nu_sigma_f, cell_val);
+              // No diagonal entries in the constrained rows, so that they only
+              // add zero eigenvalues
               constraints.distribute_local_to_global(cell_M,
-                local_dof_indices,
+                local_dof_indices, local_dof_indices,
                 *(this->matrix_blocks[gm_to_b(gi, mi)][gm_to_b(
                   gj, mj)]));
             }

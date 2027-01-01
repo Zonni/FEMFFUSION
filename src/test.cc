@@ -274,6 +274,40 @@ int run_tests ()
 
   //
   //-----------------------------------------------------------------//
+  // TEST 1D_hom_slab_2g_50cm
+  // Zero flux on both faces with every block assembled. Each flux moment is
+  // sin(pi x/50), so the eigenvalues are closed forms. The constrained rows must
+  // add no eigenvalue: with diagonal entries in every block they gave -29.4,
+  // -94.0, -76.4 and 5.97 in cells of this size.
+  input_file = "test/1D_hom_slab_2g_50cm/zeroflux_diffusion.prm";
+  test_keff_problem(input_file, 1.0979266);
+  input_file = "test/1D_hom_slab_2g_50cm/zeroflux_sp3.prm";
+  test_keff_problem(input_file, 1.0983059);
+  input_file = "test/1D_hom_slab_2g_50cm/zeroflux_sdp1.prm";
+  test_keff_problem(input_file, 1.0983062);
+  // Gamma modes
+  input_file = "test/1D_hom_slab_2g_50cm/zeroflux_gamma.prm";
+  test_keff_problem(input_file, 1.0515848);
+
+  // TEST 1D_hom_slab_8g_50cm
+  // The same with eight groups. Most scattering blocks are zero here, and the
+  // solver did not converge when those put ones in the constrained rows.
+  input_file = "test/1D_hom_slab_8g_50cm/zeroflux_diffusion.prm";
+  test_keff_problem(input_file, 2.4675286);
+  input_file = "test/1D_hom_slab_8g_50cm/zeroflux_sp3.prm";
+  test_keff_problem(input_file, 2.4675623);
+  input_file = "test/1D_hom_slab_8g_50cm/zeroflux_sdp1.prm";
+  test_keff_problem(input_file, 2.4675623);
+
+  // TEST 1D_hom_slab_8g_200cm
+  // Alpha modes of a subcritical slab with eight groups, closed form -20016.449.
+  // Diagonal entries of the constrained rows in the velocity matrix alone gave
+  // +21617.8; in the coupling blocks too, the solver did not converge.
+  input_file = "test/1D_hom_slab_8g_200cm/zeroflux_alpha.prm";
+  test_keff_problem(input_file, -20016.449, 0.2);
+
+  //
+  //-----------------------------------------------------------------//
   // TEST 1D_full_spn_vtk_modes
   // Full SPN .vtk output of every mode and group: with linear elements, the
   // mean of the two nodal flux values of a cell must be the flux of the cell.
