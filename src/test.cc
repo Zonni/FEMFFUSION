@@ -762,8 +762,7 @@ int run_tests ()
   // 2D Rectangular Borders Perturbation
   // --------------------------------------------------------------- //
   input_file = "test/2D_test_vibration/2D_test.prm";
-  test_noise_problem(input_file, 0.372685);
-  //test_noise_problem(input_file, 0.465861);
+  test_noise_problem(input_file, 0.465861);
 
   input_file = "test/2D_test_vibration/2D_test_ref.prm";
   test_noise_problem(input_file, 0.389968);
@@ -773,8 +772,17 @@ int run_tests ()
   // 2D Hexagonal Borders Perturbation
   // --------------------------------------------------------------- //
   input_file = "test/2D_test_vibration_hex/2D_test.prm";
-  //test_noise_problem(input_file, 0.465927);
-  test_noise_problem(input_file, 0.372745);
+  test_noise_problem(input_file, 0.465927);
+
+  //
+  // --------------------------------------------------------------- //
+  // 2D Diffusion Noise, Borders, closed form
+  // --------------------------------------------------------------- //
+  // Two groups in a homogeneous rectangle, two parallel perturbed planes with
+  // different data. The l2 norm is a closed form over the nodes. With only the
+  // diagonal of the matrix of the perturbed faces it is 14 % lower.
+  input_file = "test/noise_borders/2d_2g_diffusion.prm";
+  test_noise_problem(input_file, 1310.47882, 1.3e-2);
 
   //
   // --------------------------------------------------------------- //
