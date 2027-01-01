@@ -182,6 +182,22 @@ template <int dim, int n_fe_degree>
     dof_handler.distribute_dofs(fe_system);
     DoFRenumbering::component_wise(dof_handler);
 
+    // Zero-flux boundary conditions: the scalar flux components of every
+    // group, real and imaginary, are zero on the faces with boundary
+    // condition 0, as in StaticFullSPN.
+    constraints.clear();
+    ComponentMask scalar_flux_mask(n_blocks, false);
+    for (unsigned int cc = 0; cc < 2; cc++)
+      for (unsigned int mm = 0; mm < n_even_moments; mm++)
+        for (unsigned int g = 0; g < n_groups; g++)
+          scalar_flux_mask.set((mm * (dim + 1) * n_groups + g)
+                               + cc * n_blocks_per_gr * n_groups, true);
+    for (unsigned int c = 0; c < boundary_conditions.size(); c++)
+      if (boundary_conditions[c] == 0)
+        DoFTools::make_zero_boundary_constraints(dof_handler, c, constraints,
+          scalar_flux_mask);
+    constraints.close();
+
     DynamicSparsityPattern dsp(dof_handler.n_dofs(), dof_handler.n_dofs());
     DoFTools::make_sparsity_pattern(dof_handler, dsp);
     sp.copy_from(dsp);
@@ -1253,6 +1269,7 @@ template <int dim, int n_fe_degree>
     KSPGetConvergedReason(ksp, &reason);
     AssertRelease(reason > 0,
       "Noise KSP not converged, reason: " + num_to_str(static_cast<int>(reason)));
+    constraints.distribute(delta_phi);
 
     cout << "      delta_phi norm: " << delta_phi.l2_norm() << std::endl;
     A.clear();
