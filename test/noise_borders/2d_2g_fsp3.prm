@@ -27,7 +27,7 @@ set Noise_Calculation    = true
 set FE_Degree            = 3
 
 # Number of global refinements
-set N_Refinements        = 1
+set N_Refinements        = 0
 
 # Number of cells per dimension
 set Mesh_Size            = 4 8

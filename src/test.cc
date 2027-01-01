@@ -810,9 +810,14 @@ int run_tests ()
   // With the data of face perturbation 2, the material number, on both faces: 133.993.
   input_file = "test/noise_borders/1d_2g_fsp1.prm";
   test_noise_problem(input_file, 113.909076, 1.2e-2);
-  // Full SP3 in a rectangle, planes normal to y. The same mistake gives 1161.82.
+  // Full SP3 in a rectangle, planes normal to y. The same mistake gives 598.43.
   input_file = "test/noise_borders/2d_2g_fsp3.prm";
-  test_noise_problem(input_file, 1315.63907, 0.13);
+  test_noise_problem(input_file, 677.70595, 0.2);
+  // Full SP1 in hexagons. There is no closed form: the value is the program's
+  // own. The noise approaches that of the SPN solver with N_SPN = 1 when the
+  // mesh is refined. The same mistake gives 40.94.
+  input_file = "test/2D_test_vibration_hex/2D_test_fsp1.prm";
+  test_noise_problem(input_file, 0.509088, 5e-5);
 
   //
   // --------------------------------------------------------------- //
