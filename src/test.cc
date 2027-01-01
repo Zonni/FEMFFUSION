@@ -788,6 +788,36 @@ int run_tests ()
   test_noise_problem(input_file, 4095.69284, 4.0957e-3);
   input_file = "test/1D_noise_zero_flux/zero_flux_sp1.prm";
   test_noise_problem(input_file, 4095.69284, 4.0957e-3);
+  // Full SPN. The noise has the spatial mode of the static flux and is zero
+  // on the zero flux faces; the l2 norms are closed forms over the nodes.
+  // One group, Full SP1, faces 0 0. Zero current faces for the noise give 19276.5.
+  input_file = "test/1D_noise_zero_flux/zero_flux_fsp1.prm";
+  test_noise_problem(input_file, 7092.17914, 7.1e-3);
+  // Two groups, Full SP3, faces 0 1. Zero current faces for the noise give 1736.35.
+  input_file = "test/1D_noise_zero_flux/zero_flux_2g_fsp3.prm";
+  test_noise_problem(input_file, 1438.17572, 1.4e-3);
+  // 2D, two groups, Full SP3, faces 0 1 1 0. Zero current faces for the noise give 5225.01.
+  input_file = "test/1D_noise_zero_flux/zero_flux_2d_2g_fsp3.prm";
+  test_noise_problem(input_file, 5630.91674, 5.6e-3);
+
+  //
+  // --------------------------------------------------------------- //
+  // Full SPN Noise, Borders Perturbation
+  // --------------------------------------------------------------- //
+  // Two groups in a homogeneous medium, two parallel perturbed planes with
+  // different data. The l2 norms are closed forms over the nodes, with the mean
+  // of both sides for the currents that jump at a plane. Full SP1 in a slab.
+  // With the data of face perturbation 2, the material number, on both faces: 133.993.
+  input_file = "test/noise_borders/1d_2g_fsp1.prm";
+  test_noise_problem(input_file, 113.909076, 1.2e-2);
+  // Full SP3 in a rectangle, planes normal to y. The same mistake gives 598.43.
+  input_file = "test/noise_borders/2d_2g_fsp3.prm";
+  test_noise_problem(input_file, 677.70595, 0.2);
+  // Full SP1 in hexagons. There is no closed form: the value is the program's
+  // own. The noise approaches that of the SPN solver with N_SPN = 1 when the
+  // mesh is refined. The same mistake gives 40.94.
+  input_file = "test/2D_test_vibration_hex/2D_test_fsp1.prm";
+  test_noise_problem(input_file, 0.509088, 5e-5);
 
   //
   // --------------------------------------------------------------- //

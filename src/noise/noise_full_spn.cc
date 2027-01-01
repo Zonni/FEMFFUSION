@@ -182,6 +182,22 @@ template <int dim, int n_fe_degree>
     dof_handler.distribute_dofs(fe_system);
     DoFRenumbering::component_wise(dof_handler);
 
+    // Zero-flux boundary conditions: the scalar flux components of every
+    // group, real and imaginary, are zero on the faces with boundary
+    // condition 0, as in StaticFullSPN.
+    constraints.clear();
+    ComponentMask scalar_flux_mask(n_blocks, false);
+    for (unsigned int cc = 0; cc < 2; cc++)
+      for (unsigned int mm = 0; mm < n_even_moments; mm++)
+        for (unsigned int g = 0; g < n_groups; g++)
+          scalar_flux_mask.set((mm * (dim + 1) * n_groups + g)
+                               + cc * n_blocks_per_gr * n_groups, true);
+    for (unsigned int c = 0; c < boundary_conditions.size(); c++)
+      if (boundary_conditions[c] == 0)
+        DoFTools::make_zero_boundary_constraints(dof_handler, c, constraints,
+          scalar_flux_mask);
+    constraints.close();
+
     DynamicSparsityPattern dsp(dof_handler.n_dofs(), dof_handler.n_dofs());
     DoFTools::make_sparsity_pattern(dof_handler, dsp);
     sp.copy_from(dsp);
@@ -873,8 +889,7 @@ template <int dim, int n_fe_degree>
 
             cell_matrix_B = 0;
 
-            // Get the material coefficients:
-            const unsigned int mat_id = materials.get_material_id<dim>(cell);
+            // Get the perturbation of the face:
             for (unsigned int g1 = 0; g1 < n_groups; g1++)
               for (unsigned int g2 = 0; g2 < n_groups; g2++)
                 for (unsigned int m = 0; m < n_moments; m++)
@@ -883,21 +898,21 @@ template <int dim, int n_fe_degree>
                   {
                     if (g1 == g2)
                     {
-                      B_factor[g1][g2][m] = -pert.get_delta_sigma_r(g1, mat_id);
+                      B_factor[g1][g2][m] = -pert.get_delta_sigma_r(g1, face_pert_id);
                     }
                     else
                     {
-                      B_factor[g1][g2][m] = pert.get_delta_sigma_s(g2, g1, mat_id);
+                      B_factor[g1][g2][m] = pert.get_delta_sigma_s(g2, g1, face_pert_id);
                     }
 
                     B_factor[g1][g2][m] += prec_factor[g1]
-                                           * pert.get_delta_sigma_f(g2, mat_id)
+                                           * pert.get_delta_sigma_f(g2, face_pert_id)
                                            / keff;
                   }
                   else
                   {
                     if (g1 == g2) // Only isotropic scattering
-                      B_factor[g1][g2][m] = -pert.get_delta_sigma_t(g1, mat_id);
+                      B_factor[g1][g2][m] = -pert.get_delta_sigma_t(g1, face_pert_id);
 
                   }
                 }
@@ -984,6 +999,7 @@ template <int dim, int n_fe_degree>
 
     // Get system rhs
     B.compress(VectorOperation::add);
+    phi_crit.compress(VectorOperation::insert);
     B.vmult(system_rhs, phi_crit);
 
     ////////////////////////////////////////
@@ -1098,8 +1114,7 @@ template <int dim, int n_fe_degree>
               }
             }
 
-            // Get the material coefficients:
-            const unsigned int mat_id = materials.get_material_id<dim>(cell);
+            // Get the perturbation of the face:
             for (unsigned int g1 = 0; g1 < n_groups; g1++)
               for (unsigned int g2 = 0; g2 < n_groups; g2++)
                 for (unsigned int m = 0; m < n_moments; m++)
@@ -1108,21 +1123,21 @@ template <int dim, int n_fe_degree>
                   {
                     if (g1 == g2)
                     {
-                      B_factor[g1][g2][m] = -pert.get_delta_sigma_r(g1, mat_id);
+                      B_factor[g1][g2][m] = -pert.get_delta_sigma_r(g1, face_pert_id);
                     }
                     else
                     {
-                      B_factor[g1][g2][m] = pert.get_delta_sigma_s(g2, g1, mat_id);
+                      B_factor[g1][g2][m] = pert.get_delta_sigma_s(g2, g1, face_pert_id);
                     }
 
                     B_factor[g1][g2][m] += prec_factor[g1]
-                                           * pert.get_delta_sigma_f(g2, mat_id)
+                                           * pert.get_delta_sigma_f(g2, face_pert_id)
                                            / keff;
                   }
                   else
                   {
                     if (g1 == g2) // Only isotropic scattering
-                      B_factor[g1][g2][m] = -pert.get_delta_sigma_t(g1, mat_id);
+                      B_factor[g1][g2][m] = -pert.get_delta_sigma_t(g1, face_pert_id);
 
                   }
                 }
@@ -1209,6 +1224,7 @@ template <int dim, int n_fe_degree>
 
     // Get system rhs
     B.compress(VectorOperation::add);
+    phi_crit.compress(VectorOperation::insert);
     B.vmult(system_rhs, phi_crit);
 
     ////////////////////////////////////////
@@ -1253,6 +1269,7 @@ template <int dim, int n_fe_degree>
     KSPGetConvergedReason(ksp, &reason);
     AssertRelease(reason > 0,
       "Noise KSP not converged, reason: " + num_to_str(static_cast<int>(reason)));
+    constraints.distribute(delta_phi);
 
     cout << "      delta_phi norm: " << delta_phi.l2_norm() << std::endl;
     A.clear();
