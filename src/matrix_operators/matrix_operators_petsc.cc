@@ -1487,7 +1487,9 @@ template <int dim, int n_fe_degree>
               sigma_s = materials.get_sigma_s(gj, gi, mat);
               sigma_s += materials.get_xi_nu_sigma_f(gj, gi, mat);
               cell_L.equ(sigma_s, cell_val);
-              constraints.distribute_local_to_global(cell_L, local_dof_indices,
+              // No diagonal entries in the constrained rows, as in TransportMatrix
+              constraints.distribute_local_to_global(cell_L,
+                local_dof_indices, local_dof_indices,
                 *(this->matrix_blocks[gi][gj]));
             }
           }
@@ -2540,7 +2542,10 @@ template <int dim, int n_fe_degree>
             {
               // Get the material coefficients:
               cell_M.equ(1.0 / materials.get_velocity(mat, gi), cell_val);
-              constraints.distribute_local_to_global(cell_M, local_dof_indices,
+              // No diagonal entries in the constrained rows, which would give
+              // them eigenvalues of their own
+              constraints.distribute_local_to_global(cell_M,
+                local_dof_indices, local_dof_indices,
                 *(this->matrix_blocks[gi][gj]));
             }
           }
