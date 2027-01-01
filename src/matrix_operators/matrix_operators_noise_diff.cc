@@ -1011,6 +1011,7 @@ template <int dim, int n_fe_degree>
       this->locally_owned_dofs = dof_handler.locally_owned_dofs();
       DynamicSparsityPattern dsp(this->locally_relevant_dofs);
 
+      DoFTools::make_sparsity_pattern(dof_handler, dsp, constraints, true);
       SparsityTools::distribute_sparsity_pattern(dsp,
         this->locally_owned_dofs,
         this->comm,
