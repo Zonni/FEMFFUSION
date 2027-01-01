@@ -544,8 +544,10 @@ template <int dim, int n_fe_degree>
             {
               sigma_s = -materials.get_sigma_s(gj, gi, mat);
               cell_L.equ(sigma_s, cell_val);
+              // No diagonal entries in the constrained rows, which
+              // would couple the groups there and add eigenvalues to the problem
               constraints.distribute_local_to_global(cell_L,
-                local_dof_indices,
+                local_dof_indices, local_dof_indices,
                 *(this->matrix_blocks[gi][gj]));
             }
           }
@@ -1702,8 +1704,10 @@ template <int dim, int n_fe_degree>
             // Get the material coefficients:
             xi_nu_sigma_f = materials.get_xi_nu_sigma_f(gj, gi, mat);
             cell_M.equ(xi_nu_sigma_f, cell_val);
+            // No diagonal entries in the constrained rows, so that they only
+            // add zero eigenvalues
             constraints.distribute_local_to_global(cell_M, local_dof_indices,
-              *(this->matrix_blocks[gi][gj]));
+              local_dof_indices, *(this->matrix_blocks[gi][gj]));
           }
       }
 
@@ -2113,8 +2117,10 @@ template <int dim, int n_fe_degree>
             sigma_s = materials.get_sigma_s(gj, gi, mat);
             double coefficient = xi_nu_sigma_f + sigma_s;
             cell_M.equ(coefficient, cell_val);
+            // No diagonal entries in the constrained rows, so that they only
+            // add zero eigenvalues
             constraints.distribute_local_to_global(cell_M, local_dof_indices,
-              *(this->matrix_blocks[gi][gj]));
+              local_dof_indices, *(this->matrix_blocks[gi][gj]));
           }
       }
 
