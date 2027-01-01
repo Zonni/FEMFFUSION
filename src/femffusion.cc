@@ -101,7 +101,12 @@ void prm_declare_entries (ParameterHandler &prm)
     "Declare the geometry of a the reactor \n"
       " Set a matrix where, 0 means no materials, 1 nuclear fuel and 2 reflector");
   prm.declare_entry("Boundary_Conditions", "", Patterns::Anything(),
-    "(LEFT, RIGHT, TOP, BOTTOM, FRONT, BACK ) \n"
+    "Rectangular: one code per face, in the order x min (LEFT), x max (RIGHT),\n"
+      " y min (BOTTOM), y max (TOP), z min (FRONT), z max (BACK).\n"
+      "Hexagonal and Unstructured: one code per boundary indicator of the mesh\n"
+      " file, starting at indicator 0; a mesh extruded to 3D has indicator 1 on\n"
+      " all outer faces, so only the second code acts.\n"
+      "Composed: set in the geometry file.\n"
       "(0 Zero flux) (1 Zero current, symmetry) (2 Vacuum, Marshak)\n"
       " (>= 3 Albedo, set code - 3 of Albedo_Factors)");
   prm.declare_entry("Albedo_Factors", "", Patterns::Anything(),
@@ -373,10 +378,10 @@ void prm_declare_entries (ParameterHandler &prm)
     Patterns::Selection("POD | LUPOD | LUPOD_ext | SOPT | Random | FEM1"),
     "Activate LUPOD or LUPOD_ext techniques to optimize ROM");
   prm.declare_entry("Epsilon_N", "0.0", Patterns::Double(0, 1.0),
-    "LUPOD: truncation tolerance of the retained modes");
+    "LUPOD: tolerance of the selection of the retained rows (collocation points)");
   prm.declare_entry("Epsilon_M", "0.0", Patterns::Double(0, 1.0),
-    "LUPOD: truncation tolerance of the retained rows. ROM_Noise: relative\n"
-    "singular-value cutoff of the basis (0 means 1e-12)");
+    "POD and LUPOD: truncation tolerance of the retained modes.\n"
+    "ROM_Noise: relative singular-value cutoff of the basis (0 means 1e-12)");
   prm.declare_entry("N_LUPOD_Points", "0",
     Patterns::Integer(),
     "Number of LUPOD points retained in the cross products");

@@ -540,7 +540,7 @@ void find_max_index (
 /**
  * @brief Build a LUPOD basis over all blocks at once (monolithic).
  *
- * @p epsilon_M truncates the retained rows and @p epsilon_N the retained modes;
+ * @p epsilon_N selects the retained rows and @p epsilon_M truncates the modes;
  * the surviving rows are returned in @p points_per_block and the basis both in
  * full and in row-restricted form.
  */

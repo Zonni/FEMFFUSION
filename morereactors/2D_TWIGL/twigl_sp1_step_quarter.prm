@@ -57,6 +57,9 @@ set KSP_Tolerance = 1e-13
  
 
 # TIME PARAMETERS
+# true/false - Active transient
+set Transient           = true
+
 # Delta time of the iteration
 set Time_Delta          = 0.001
 

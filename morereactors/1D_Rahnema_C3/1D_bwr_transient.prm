@@ -42,7 +42,7 @@ set Out_Refinements     = 0
 
 # FILENAMES
 # Filename where it is stored the material cross section
-set XSECS_Filename      = 1D_BWR/1D_bwr.xsec
+set XSECS_Filename      = morereactors/1D_Rahnema_C3/1D_bwr.xsec
 
 # Solver Type (power_it | bifpam | bifpam)
 set Solver_Type         = gd
@@ -51,7 +51,7 @@ set EPS_Tolerance =1e-14
 set KSP_Tolerance =1e-15
 
 # Filename where will be written the output
-set Output_Filename     = 1D_BWR/1D_bwr_pn_transient.out
+set Output_Filename     = morereactors/1D_Rahnema_C3/1D_bwr_pn_transient.out
 
 
 # TIME PARAMETERS
@@ -73,7 +73,7 @@ set Material_Changing = 4
 
 # Type of instability Constant | Ramp
 set Perturbation_Function   = Ramp
-set Slope =0.01
+set Slope_Up =0.01
 
 
 

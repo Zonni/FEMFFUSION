@@ -66,4 +66,3 @@ set Perturbation_Type   = Cell_Wise
 # SOLVER 
 # Solver Type (power_it | bifpam | slepc_2g | slepc_7g | ks | gd | newton)
 set Solver_Type         = bifpam
-e

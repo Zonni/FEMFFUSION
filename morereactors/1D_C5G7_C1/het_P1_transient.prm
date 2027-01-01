@@ -68,6 +68,9 @@ set KSP_Tolerance=1e-14
 
 # TIME PARAMETERS
 
+# True/false - Activate the transient calculation
+set Transient           = true
+
 # Delta time of the iteration
 set Time_Delta          = 0.01
 
@@ -78,8 +81,7 @@ set Time_End            = 0.1
 # Cross Section where the Sigma_f1/Sigma_a1
 set XS_Name             = Sigma_a
 
-# Time Scheme used to solve the time equation Distributed or Point_Kinetics
-set Time_Scheme         = Distributed
+# Time Scheme used to solve the distributed time equation
 set Distributed_Time_Scheme = Semi-Implicit-Euler
 
 # Distribution of the instability: Flux_Distributed or Single_Material
@@ -89,7 +91,7 @@ set Material_Changing = 2
 
 # Type of instability Constant | Ramp
 set Perturbation_Function   = Ramp
-set Slope =0.00
+set Slope_Up =0.00
 
 
 
