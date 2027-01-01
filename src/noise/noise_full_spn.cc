@@ -889,8 +889,7 @@ template <int dim, int n_fe_degree>
 
             cell_matrix_B = 0;
 
-            // Get the material coefficients:
-            const unsigned int mat_id = materials.get_material_id<dim>(cell);
+            // Get the perturbation of the face:
             for (unsigned int g1 = 0; g1 < n_groups; g1++)
               for (unsigned int g2 = 0; g2 < n_groups; g2++)
                 for (unsigned int m = 0; m < n_moments; m++)
@@ -899,21 +898,21 @@ template <int dim, int n_fe_degree>
                   {
                     if (g1 == g2)
                     {
-                      B_factor[g1][g2][m] = -pert.get_delta_sigma_r(g1, mat_id);
+                      B_factor[g1][g2][m] = -pert.get_delta_sigma_r(g1, face_pert_id);
                     }
                     else
                     {
-                      B_factor[g1][g2][m] = pert.get_delta_sigma_s(g2, g1, mat_id);
+                      B_factor[g1][g2][m] = pert.get_delta_sigma_s(g2, g1, face_pert_id);
                     }
 
                     B_factor[g1][g2][m] += prec_factor[g1]
-                                           * pert.get_delta_sigma_f(g2, mat_id)
+                                           * pert.get_delta_sigma_f(g2, face_pert_id)
                                            / keff;
                   }
                   else
                   {
                     if (g1 == g2) // Only isotropic scattering
-                      B_factor[g1][g2][m] = -pert.get_delta_sigma_t(g1, mat_id);
+                      B_factor[g1][g2][m] = -pert.get_delta_sigma_t(g1, face_pert_id);
 
                   }
                 }
@@ -1000,6 +999,7 @@ template <int dim, int n_fe_degree>
 
     // Get system rhs
     B.compress(VectorOperation::add);
+    phi_crit.compress(VectorOperation::insert);
     B.vmult(system_rhs, phi_crit);
 
     ////////////////////////////////////////
@@ -1114,8 +1114,7 @@ template <int dim, int n_fe_degree>
               }
             }
 
-            // Get the material coefficients:
-            const unsigned int mat_id = materials.get_material_id<dim>(cell);
+            // Get the perturbation of the face:
             for (unsigned int g1 = 0; g1 < n_groups; g1++)
               for (unsigned int g2 = 0; g2 < n_groups; g2++)
                 for (unsigned int m = 0; m < n_moments; m++)
@@ -1124,21 +1123,21 @@ template <int dim, int n_fe_degree>
                   {
                     if (g1 == g2)
                     {
-                      B_factor[g1][g2][m] = -pert.get_delta_sigma_r(g1, mat_id);
+                      B_factor[g1][g2][m] = -pert.get_delta_sigma_r(g1, face_pert_id);
                     }
                     else
                     {
-                      B_factor[g1][g2][m] = pert.get_delta_sigma_s(g2, g1, mat_id);
+                      B_factor[g1][g2][m] = pert.get_delta_sigma_s(g2, g1, face_pert_id);
                     }
 
                     B_factor[g1][g2][m] += prec_factor[g1]
-                                           * pert.get_delta_sigma_f(g2, mat_id)
+                                           * pert.get_delta_sigma_f(g2, face_pert_id)
                                            / keff;
                   }
                   else
                   {
                     if (g1 == g2) // Only isotropic scattering
-                      B_factor[g1][g2][m] = -pert.get_delta_sigma_t(g1, mat_id);
+                      B_factor[g1][g2][m] = -pert.get_delta_sigma_t(g1, face_pert_id);
 
                   }
                 }
@@ -1225,6 +1224,7 @@ template <int dim, int n_fe_degree>
 
     // Get system rhs
     B.compress(VectorOperation::add);
+    phi_crit.compress(VectorOperation::insert);
     B.vmult(system_rhs, phi_crit);
 
     ////////////////////////////////////////
